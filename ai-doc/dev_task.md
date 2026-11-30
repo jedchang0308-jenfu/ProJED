@@ -78,7 +78,7 @@ Active repo：`C:\VIBE CODING\ProJED\ProJED`。不要從 `C:\VIBE CODING\ProJED`
 
 ## DEV-139：ProJED 納入 Jenfu-Platform，Cloud Run／Cloud SQL 對齊並保留 Vite
 
-- 共同架構的後續維護見[主站與 Quick 工作階段授權驗收](specs/DEV-139-main-quick-session-verification-task.md)。隨登入／協作權限改動補受影響案例，正式搬遷及換址結果沿用。
+- **2026-11-30 已結案。** [ProJED / DEV-139 主站與 Quick 工作階段授權驗收](specs/DEV-139-main-quick-session-verification-task.md#結案紀錄)完成雙入口中央撤權、本地看板降權及 Quick 回執讀回驗收，沿用正式換址收據。後續登入或協作權限改動時補驗。
 
 - 2026-11-26 登入維護切片（來源待發布）：Google 圖示／「使用 Google 帳號登入」，明確走共用登入頁的 ProJED 帳號選擇；保留舊 PWA 六欄 authorize 相容、等待鎖定與草稿。Platform 共用頁相容接線須先發布；[維護範圍](specs/SPEC-139-projed-jenfu-platform-onboarding.md#google-帳號選擇維護2026-11-26來源待發布)。
 
