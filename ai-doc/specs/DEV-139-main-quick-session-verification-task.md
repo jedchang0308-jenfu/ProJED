@@ -1,6 +1,13 @@
 # ProJED / DEV-139｜主站與 Quick 工作階段授權驗收
 
-**P2 · 架構定案 · 隨登入、外部邀請或權限異動補驗。** ProJED 負責兩入口的工作階段、工作區／看板、私人資料及交易。中央身分由 Jenfu-Platform 交接，外部資格由 OrgMaster 核准。
+**P2 · 本次主站與 Quick 工作階段授權驗收已結案（2026-11-30）。** ProJED 負責兩入口的工作階段、工作區／看板、私人資料及交易。中央身分由 Jenfu-Platform 交接，外部資格由 OrgMaster 核准。
+
+## 結案紀錄
+
+- **隔離驗收**　候選 `5f68ecf3` 的 PostgreSQL 17 與 OCI 檢查均通過。中央撤權使同帳號兩入口的舊工作階段失效，未受影響帳號仍可用。本地看板降權後，新登入保留其他獨立看板權限。主站與 Quick 的瀏覽器檢查、舊 Quick 更新及回應遺失後依原 `captureId` 讀回均已驗證。完整本機 PG18 套件在既有 Calendar 案例逾時，該套件保留原結果。[ProJED 驗收 PR #73](https://github.com/jedchang0308-jenfu/ProJED/pull/73) · [PG17 與 OCI 收據](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/46354104655) · [Platform 同批驗收](https://github.com/jedchang0308-jenfu/Jenfu-Platform/pull/255#issuecomment-7269849120)
+- **正式發布**　沿用 2026-11-26 換址收據。當次發布讀回 generation 51，`projed-prod-00025-tnt` 承接 100% 流量，已核對原帳號、既有工作區／看板、主站重載 Session 與 Quick 本機草稿。此次雙入口隔離驗收的 PR 交付測試與證據，沿用該正式發布。[ProJED 正式換址 PR #70](https://github.com/jedchang0308-jenfu/ProJED/pull/70) · [正式切流收據](https://github.com/jedchang0308-jenfu/ProJED/blob/068803e391f55b4370eb4a7d6eebac543580ae98/ai-doc/specs/SPEC-139-projed-jenfu-platform-onboarding.md#L915)
+
+後續登入、外部邀請或權限異動時，補驗兩入口受影響的案例。
 
 ## 架構定案
 
