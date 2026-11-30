@@ -12,6 +12,7 @@ async (page) => {
   let firstWithdrawal = true;
   let failList = false;
   const blocked = [];
+  const originSwitchConfigReads = [];
   const capabilities = ['read_board', 'edit_board_settings', 'move_board_between_workspaces', 'manage_board_members',
     'create_task', 'edit_task', 'move_task', 'delete_task', 'manage_task_reference', 'assign_task',
     'create_dependency', 'delete_dependency', 'read_activity', 'write_activity', 'read_audit', 'write_audit'];
@@ -42,6 +43,10 @@ async (page) => {
     const method = route.request().method();
     const json = data => route.fulfill({ status: 200, json: { data } });
     const boardId = /\/boards\/([^/]+)/.exec(path)?.[1];
+    if (path === '/api/v1/origin-switch/config' && method === 'GET') {
+      originSwitchConfigReads.push({ method, body: route.request().postData() });
+      await json(null); return;
+    }
     if (path === '/api/v1/session') { await json({ localUserId: 'owner', email: 'owner@example.invalid', displayName: 'Owner', createdAt: 1, expiresAt: Date.now() + 3600000, authContextId: 'owner-context', entry: 'main' }); return; }
     if (path === '/api/v1/workspaces') { await json([{ id: 'ws', title: 'Fixture workspace', ownerId: 'owner', sessionCapabilities: ['read_workspace'], boards: ['a', 'b'].map(id => ({ id, title: `Fixture Board ${id.toUpperCase()}`, dependencies: [], sessionCapabilities: ['read_board','manage_board_members'] })) }]); return; }
     if (path.endsWith('/access')) { await json({ workspaceId: 'ws', boardId, workspaceRole: 'owner', boardRole: 'owner', capabilities: ['read_board','manage_board_members'], canConfigureRolePermissions: true, canInviteExternal: true }); return; }
@@ -147,6 +152,9 @@ async (page) => {
   await dialog.getByRole('button', { name: '重試', exact: true }).click();
   await dialog.getByText('目前沒有待處理的加入要求。', { exact: true }).waitFor();
   record('same-scope-list-recovery', await dialog.getByText('無法讀取邀請清單，請重試。', { exact: true }).count() === 0);
+  record('origin-switch-config-is-read-only-and-bounded', originSwitchConfigReads.length >= 1
+    && originSwitchConfigReads.length <= 2
+    && originSwitchConfigReads.every(request => request.method === 'GET' && request.body === null));
   record('no-external-network-or-unhandled-api', blocked.length === 0);
   const failed = checks.filter(check => !check.ok).map(check => check.id);
   if (failed.length) throw new Error(`BOARD_SHARE_SCOPE_REGRESSION ${failed.join(', ')}`);
