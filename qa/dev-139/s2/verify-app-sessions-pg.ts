@@ -16,8 +16,8 @@ import { KernelError } from '../../../server/errors.js';
 
 const opaqueHash = () => randomBytes(32).toString('hex');
 const ORIGIN='https://projed.example.invalid';
-function intent(oldSessionHash: string | null=null): StoredLoginIntent {
-  return { tokenHash:opaqueHash(),stateHash:opaqueHash(),entry:'main',publicOrigin:ORIGIN,returnPath:'/',
+function intent(oldSessionHash: string | null=null,entry: 'main'|'quick'='main'): StoredLoginIntent {
+  return { tokenHash:opaqueHash(),stateHash:opaqueHash(),entry,publicOrigin:ORIGIN,returnPath:'/',
     oldSessionHash,codeVerifier:randomBytes(32).toString('base64url'),status:'pending',claimHash:null,
     completedSessionHash:null,expiresAtMs:Date.now()+300_000 };
 }
@@ -115,8 +115,8 @@ export async function verifyAppSessionsPostgres(database: RuntimeDatabase, confi
     principalKind:kind, employeeId:kind==='employee'?'synthetic-new-employee':null,
     verifiedEmail:'a@example.invalid', // Deliberately matches another account; never a mapping key.
   });
-  const prepare = async (proof: ProducerVerifiedIdentity) => {
-    const row=intent(); const claim=opaqueHash();
+  const prepare = async (proof: ProducerVerifiedIdentity,entry: 'main'|'quick'='main') => {
+    const row=intent(null,entry); const claim=opaqueHash();
     await store.begin(row); await store.claim(row.tokenHash,row.stateHash,claim,Date.now());
     await publishSyntheticPrincipalState(config,proof);
     return {...complete(row,claim),identity:proof};
@@ -247,25 +247,58 @@ export async function verifyAppSessionsPostgres(database: RuntimeDatabase, confi
            (SELECT count(*)::integer FROM projed_core.tenant_members WHERE tenant_id=$1::uuid AND user_id<>$3::uuid) AS other_members
   `,[inviteWorkspace.id,inviteBoard.id,recipient.localUserId]));
   assert.deepEqual(hiddenMetadata.rows,[{revisions:0,board_members:0,other_members:0}]);
-  const memberSession=await store.complete(await prepare(refreshedProof));
-  const memberActor={...refreshedActor,sessionTokenHash:memberSession.tokenHash,contextId:memberSession.contextId};
-  const access=()=>runActorTransaction(database,config,memberActor,
-    port=>reads.getCurrentBoardAccess(port,inviteWorkspace.id,inviteBoard.id));
-  const originalAccess=await access();
+  const retainedBoard=await runActorTransaction(database,config,employeeActor,
+    port=>commands.createBoard(port,inviteWorkspace.id,{title:'Retained authorization board'}));
+  const retainedToken=randomBytes(32).toString('base64url');
+  await runActorTransaction(database,config,employeeActor,port=>commands.createInvite(
+    port,inviteWorkspace.id,retainedBoard.id,{email:'fresh@example.invalid',
+      tokenHash:createHash('sha256').update(retainedToken).digest('hex'),expiresAt:inviteExpiresAt,defaultRole:'member'}));
+  const acceptedRetainedInvite=await runActorTransaction(database,config,refreshedActor,
+    port=>commands.acceptInvite(port,retainedToken,refreshedActor));
+  assert.equal(acceptedRetainedInvite.status,'accepted');
+
+  const memberSessions=await Promise.all([
+    store.complete(await prepare(refreshedProof,'main')),
+    store.complete(await prepare(refreshedProof,'quick')),
+  ]);
+  assert.deepEqual(new Set(memberSessions.map(item=>item.entry)),new Set(['main','quick']));
+  assert.equal(new Set(memberSessions.map(item=>item.localUserId)).size,1);
+  assert.equal(new Set(memberSessions.map(item=>item.identity.googleSubject)).size,1);
+  const memberActors=memberSessions.map(memberSession=>({...refreshedActor,entry:memberSession.entry,
+    sessionTokenHash:memberSession.tokenHash,contextId:memberSession.contextId,
+    accountGuardRevision:memberSession.accountGuardRevision,expiresAtMs:memberSession.expiresAtMs}));
+  const access=(memberActor: ServerActorV1,boardId=inviteBoard.id)=>runActorTransaction(database,config,memberActor,
+    port=>reads.getCurrentBoardAccess(port,inviteWorkspace.id,boardId));
+  const originalAccess=await access(memberActors[0]!);
   assert.equal(originalAccess.boardRole,'member');
   assert.ok(originalAccess.capabilities.includes('edit_task'));
+  for (const memberActor of memberActors) {
+    assert.ok((await access(memberActor,retainedBoard.id)).capabilities.includes('edit_task'));
+  }
   const matrix=await runActorTransaction(database,config,employeeActor,
     port=>reads.getBoardRolePermissions(port,inviteWorkspace.id,inviteBoard.id));
   assert.ok(!matrix.member.includes('manage_board_members'));
   const increased={...matrix,member:[...matrix.member,'manage_board_members']};
   await runActorTransaction(database,config,employeeActor,
     port=>commands.updateRolePermissions(port,inviteWorkspace.id,inviteBoard.id,increased));
-  assert.deepEqual((await access()).capabilities.sort(),originalAccess.capabilities.sort());
+  for (const memberActor of memberActors) {
+    assert.deepEqual((await access(memberActor)).capabilities.sort(),originalAccess.capabilities.sort());
+  }
   await runActorTransaction(database,config,employeeActor,port=>commands.updateRolePermissions(port,
     inviteWorkspace.id,inviteBoard.id,{...increased,member:increased.member.filter(cap=>cap!=='edit_task')}));
-  assert.ok((await store.readSession(memberSession.tokenHash))?.revokedAtMs);
-  await assert.rejects(access(),(error: unknown)=>error instanceof KernelError && error.code==='ACCESS_DENIED');
+  for (const memberSession of memberSessions) {
+    assert.ok((await store.readSession(memberSession.tokenHash))?.revokedAtMs);
+  }
+  for (const memberActor of memberActors) {
+    await assert.rejects(access(memberActor),(error: unknown)=>error instanceof KernelError && error.code==='ACCESS_DENIED');
+  }
   assert.equal((await store.readSession(employee.tokenHash))?.revokedAtMs,null);
+  const relogged=await store.complete(await prepare(refreshedProof,'quick'));
+  const reloggedActor={...refreshedActor,entry:relogged.entry,sessionTokenHash:relogged.tokenHash,
+    contextId:relogged.contextId,accountGuardRevision:relogged.accountGuardRevision,expiresAtMs:relogged.expiresAtMs};
+  assert.ok(!(await access(reloggedActor)).capabilities.includes('edit_task'));
+  assert.ok((await access(reloggedActor,retainedBoard.id)).capabilities.includes('edit_task'),
+    'A Board-local downgrade must preserve the same account authorization on an unrelated Board after login');
 
   await assert.rejects(
     runActorTransaction(database,config,refreshedActor,port=>port.query(`
@@ -394,7 +427,15 @@ export async function verifyAppSessionsPostgres(database: RuntimeDatabase, confi
       (error: unknown)=>(error as {code?:string}).code==='23514');
     await lease.client.query('ROLLBACK');
   } finally { lease.release(); }
-  const revokeSession=await store.complete(await prepare(newIdentity('personal',`central-fence-${randomUUID()}`)));
-  await verifyCentralRevocationPostgres(database,config,revokeSession);
+  const revokeProof=newIdentity('personal',`central-fence-${randomUUID()}`);
+  const revokeSessions=await Promise.all([
+    store.complete(await prepare(revokeProof,'main')),
+    store.complete(await prepare(revokeProof,'quick')),
+  ]);
+  const unaffectedSession=await store.complete(
+    await prepare(newIdentity('personal',`central-unaffected-${randomUUID()}`),'main'),
+  );
+  await verifyCentralRevocationPostgres(database,config,
+    [revokeSessions[0]!,revokeSessions[1]!],unaffectedSession);
 
 }
