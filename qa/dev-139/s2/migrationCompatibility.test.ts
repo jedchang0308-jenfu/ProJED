@@ -36,12 +36,22 @@ test('device runtime requires its complete 0054 ledger even with the origin camp
 
 test('only disabled campaign permits the pinned full 52 or 53 snapshots; default remains strict', () => {
   const accepted = acceptedMigrationLedgers(expected, config, runtimeMigrationPolicy(null));
-  assert.deepEqual(accepted.map(value => value.length), [53, 52]);
+  assert.deepEqual(accepted.map(value => value.length), [53, 52, 54]);
   assert.equal(migrationLedgerMatches(expected, accepted), true);
   assert.equal(migrationLedgerMatches(expected.slice(0, 52), accepted), true);
   for (const policy of [undefined, runtimeMigrationPolicy(campaign)] as const) {
     assert.equal(migrationLedgerMatches(expected.slice(0, 52), acceptedMigrationLedgers(expected, config, policy)), false);
     assert.equal(migrationLedgerMatches(expected, acceptedMigrationLedgers(expected, config, policy)), true);
+  }
+});
+
+test('v1 bridge accepts only the exact additive device migration after its complete ledger', () => {
+  const device = { version: '0054_remembered_device_session_v1', checksum: 'e8c1701f7feedd55f23237fcfad8ac50feee379af262b0265288b8eefa8d9d73' };
+  for (const policy of ['strict', 'origin-switch-disabled'] as const) {
+    const accepted = acceptedMigrationLedgers(expected, config, policy);
+    assert.equal(migrationLedgerMatches([...expected, device], accepted), true);
+    assert.equal(migrationLedgerMatches([...expected, { ...device, checksum: '0'.repeat(64) }], accepted), false);
+    assert.equal(migrationLedgerMatches([...expected.slice(1), device], accepted), false);
   }
 });
 
