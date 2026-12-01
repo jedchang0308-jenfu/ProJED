@@ -30,7 +30,7 @@ export function acceptedMigrationLedgers(
     // table and preserves its existing writes and session contract.
     return Object.freeze([full, Object.freeze([...full, Object.freeze({
       version: '0055_dependency_schedule_operations_v1',
-      checksum: 'd56119f9b9f9c020671547e1a271ff05ac669bdaf4f4c43b7eecec436039d33e',
+      checksum: 'd7e4dcdedf7003789da66563128c67e1add98c73c2d27b0a5e9f6d1da7fa0951',
     })])]);
   }
   if (full.length !== 53 || full[51]?.version !== '0052_orgmaster_user_directory_v1'
