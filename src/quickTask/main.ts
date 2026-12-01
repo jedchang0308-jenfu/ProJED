@@ -200,6 +200,13 @@ const setAuthStatus = (text: string, showLogin: boolean, showLogout = false) => 
     authStatus.append(logoutButton);
   }
 };
+const showMissingQuickSession = (state: ReturnType<QuickAuthApi['getQuickSessionLoadState']>) => {
+  if (state === 'unauthenticated') {
+    setAuthStatus('此快速 App 尚未登入', true);
+    return;
+  }
+  setAuthStatus(navigator.onLine ? '登入狀態待確認；服務恢復後自動同步' : '目前離線；待辦仍保留在本機', false);
+};
 const listRecoverableQuickCaptures = async () => {
   const context = await (await getAuthApi()).getQuickBindingContext().catch(() => null);
   return listQuickCaptures(authSnapshot?.accountId ?? context?.accountId ?? null, true);
@@ -345,9 +352,7 @@ const refreshAuthAndSync = async () => {
     || current.authEpoch !== snapshot.authEpoch : current !== null) return;
   updateDisplayedSession(snapshot);
   if (!snapshot) {
-    setAuthStatus(auth.getQuickSessionLoadState() === 'unreachable'
-      ? (navigator.onLine ? '登入狀態待確認；服務恢復後自動同步' : '目前離線；待辦仍保留在本機')
-      : '此快速 App 尚未登入', auth.getQuickSessionLoadState() !== 'unreachable');
+    showMissingQuickSession(auth.getQuickSessionLoadState());
     await renderRecovery();
     return;
   }
@@ -943,11 +948,9 @@ void (async () => {
   });
   authSnapshot = await auth.loadQuickSession().catch(() => null);
   if (isHttpBackend) updateDisplayedSession(authSnapshot);
-  await draftEditor.refresh().catch(() => undefined);
   if (authSnapshot) setAuthStatus('正在確認登入狀態…', false);
-  else if (auth.getQuickSessionLoadState() === 'unreachable') {
-    setAuthStatus(navigator.onLine ? '登入狀態待確認；服務恢復後自動同步' : '目前離線；待辦仍保留在本機', false);
-  } else setAuthStatus('此快速 App 尚未登入', true);
+  else showMissingQuickSession(auth.getQuickSessionLoadState());
+  await draftEditor.refresh().catch(() => undefined);
   void removeExpiredCaptures().catch(() => undefined);
   await finishClaimFromUrl();
   await renderRecovery();
@@ -958,9 +961,7 @@ void (async () => {
       void verifyAndFlush(snapshot);
     } else {
       clearRetryTimer();
-      setAuthStatus(auth.getQuickSessionLoadState() === 'unreachable'
-        ? (navigator.onLine ? '登入狀態待確認；服務恢復後自動同步' : '目前離線；待辦仍保留在本機')
-        : '此快速 App 尚未登入', auth.getQuickSessionLoadState() !== 'unreachable');
+      showMissingQuickSession(auth.getQuickSessionLoadState());
       voiceSession?.abort();
       voiceSession = null;
       void renderRecovery();

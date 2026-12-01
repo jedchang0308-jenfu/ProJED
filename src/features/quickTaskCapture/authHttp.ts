@@ -106,7 +106,8 @@ const readQuickSession = async (): Promise<QuickAuthSnapshot | null> => {
   const expectedEpoch = authEpoch;
   const isCurrent = () => loadRevision === sessionLoadRevision && authEpoch === expectedEpoch;
   const staleResult = () => getQuickAuthSnapshot();
-  sessionLoadState = 'checking';
+  // Keep the last completed status visible while another consumer rechecks.
+  // currentLoad and the load revision fence offline binding during that read.
   let observed: QuickAuthContext | undefined;
   try {
     observed = await getQuickAuthContext();
@@ -161,7 +162,7 @@ export const isQuickBindingContextCurrent = (context: QuickBindingContext) => !l
   && authEpoch === context.authEpoch
   && (cachedSnapshot
     ? cachedSnapshot.accountId === context.accountId && cachedSnapshot.accessToken === context.sessionId
-    : sessionLoadState === 'unreachable' && sessionLoadRevision === context.loadRevision);
+    : !currentLoad && sessionLoadState === 'unreachable' && sessionLoadRevision === context.loadRevision);
 
 export const getQuickBindingContext = async (): Promise<QuickBindingContext | null> => {
   if (locallyStopped) return null;
@@ -172,7 +173,7 @@ export const getQuickBindingContext = async (): Promise<QuickBindingContext | nu
   if (!validContext(context) || !context?.bindingAllowed || !context.accountId) return null;
   if (cachedSnapshot && (cachedSnapshot.accountId !== context.accountId
       || cachedSnapshot.accessToken !== context.sessionId)) return null;
-  if (!cachedSnapshot && sessionLoadState !== 'unreachable') return null;
+  if (!cachedSnapshot && (currentLoad || sessionLoadState !== 'unreachable')) return null;
   return {
     ...context,
     accountId: context.accountId,
