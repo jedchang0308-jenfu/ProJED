@@ -35,18 +35,23 @@ async function enroll(entry:'main'|'quick',rememberDevice=true,shortSource=false
 try{
  await database.assertRuntimeBoundary(config.profile.migrations.map(({version,path})=>({version,checksum:sha256(readFileSync(path))})));
  await admin.connect();checks.push('forward-migration-0054-runtime-ledger');
- const main=await enroll('main',true,true);const quick=await enroll('quick');const legacy=await enroll('main',false);
+ const main=await enroll('main',true,true);const quick=await enroll('quick',true,true);const legacy=await enroll('main',false);
  assert.equal(main.rememberedDevice,true);assert.equal(quick.rememberedDevice,true);assert.equal(legacy.rememberedDevice,undefined);
  assert.ok(main.expiresAtMs>=Date.now()+REMEMBERED_DEVICE_TTL_MS-2000);assert.equal(legacy.expiresAtMs,legacy.identity.sourceSessionExpiresAtMs);
  const snapshotBefore=await admin.query('SELECT identity,permission_snapshot,created_resource_permissions FROM projed_core.app_sessions WHERE token_hash=$1',[main.tokenHash]);
  checks.push('opt-in-main-quick-v2-and-legacy-v1');
- await wait(Math.max(0,main.identity.sourceSessionExpiresAtMs-Date.now()+20));
+ await wait(Math.max(0,Math.max(main.identity.sourceSessionExpiresAtMs, quick.identity.sourceSessionExpiresAtMs)-Date.now()+20));
  // Re-publish the original key without a source-session bearer; fresh current identity is sufficient.
  await publishSyntheticPrincipalState(config,main.identity);
  await runActorTransaction(database,config,actor(main),port=>port.query('SELECT projed_core.actor_context_valid_v1() AS valid'));
  const renewed=await store.renewSession(main,Date.now());assert.equal(renewed.contextId,main.contextId);assert.deepEqual(renewed.identity,main.identity);
  assert.ok(renewed.expiresAtMs>main.expiresAtMs);const snapshotAfter=await admin.query('SELECT identity,permission_snapshot,created_resource_permissions FROM projed_core.app_sessions WHERE token_hash=$1',[main.tokenHash]);
  assert.deepEqual(snapshotAfter.rows,snapshotBefore.rows);checks.push('source-expired-renewal-original-snapshot-and-actor');
+ await runActorTransaction(database,config,actor(quick),port=>port.query('SELECT projed_core.actor_context_valid_v1() AS valid'));
+ const renewedQuick=await store.renewSession(quick,Date.now());
+ assert.equal(renewedQuick.entry,'quick');assert.equal(renewedQuick.contextId,quick.contextId);
+ assert.equal(renewedQuick.localUserId,quick.localUserId);assert.ok(renewedQuick.expiresAtMs>quick.expiresAtMs);
+ checks.push('quick-source-expired-renewal-original-account-and-actor');
  await assert.rejects(store.renewSession(legacy,Date.now()));checks.push('legacy-cannot-renew');
  const parallel=await Promise.all([store.renewSession(main,Date.now()),store.renewSession(main,Date.now())]);
  assert.ok(parallel[1]!.expiresAtMs>=parallel[0]!.expiresAtMs);checks.push('concurrent-monotonic-renewal');
