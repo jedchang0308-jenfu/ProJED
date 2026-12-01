@@ -21,17 +21,30 @@ const config: RuntimeConfig = {
 const campaign = { campaign: 'fixture', routes: [] };
 const clone = () => expected.map(value => ({ ...value }));
 
-test('device runtime requires its complete 0054 ledger even with the origin campaign disabled', () => {
+test('the current runtime accepts only its supported complete ledgers', () => {
   const currentExpected = currentProfile.migrations.map(({ version, path }) => ({ version, checksum: sha256(readFileSync(path)) }));
   const currentConfig = { ...config, profile: currentProfile, binding: { ...config.binding,
     migrationSha256: Object.fromEntries(currentProfile.migrations.map(({ path }, index) => [path, currentExpected[index]!.checksum])) } };
   for (const policy of [undefined, 'strict', 'origin-switch-disabled'] as const) {
     const accepted = acceptedMigrationLedgers(currentExpected, currentConfig, policy);
-    assert.deepEqual(accepted.map(value => value.length), [54]);
+    assert.deepEqual(accepted.map(value => value.length), currentExpected.length === 54 ? [54, 55] : [55]);
     assert.equal(migrationLedgerMatches(currentExpected, accepted), true);
+    if (currentExpected.length === 55) assert.equal(migrationLedgerMatches(currentExpected.slice(0, 54), accepted), false);
     assert.equal(migrationLedgerMatches(currentExpected.slice(0, 53), accepted), false);
     assert.equal(migrationLedgerMatches(currentExpected.slice(0, 52), accepted), false);
   }
+});
+
+test('device predecessor accepts exactly the additive schedule receipt migration', () => {
+  const deviceProfile = { ...currentProfile, migrations: currentProfile.migrations.slice(0, 54) };
+  const ledger = deviceProfile.migrations.map(({ version, path }) => ({ version, checksum: sha256(readFileSync(path)) }));
+  const deviceConfig = { ...config, profile: deviceProfile, binding: { ...config.binding,
+    migrationSha256: Object.fromEntries(deviceProfile.migrations.map(({ path }, i) => [path, ledger[i]!.checksum])) } };
+  const accepted = acceptedMigrationLedgers(ledger, deviceConfig);
+  assert.deepEqual(accepted.map(items => items.length), [54, 55]);
+  assert.equal(migrationLedgerMatches([...ledger, { version: '0055_dependency_schedule_operations_v1', checksum: 'f'.repeat(64) }], accepted), false);
+  const next = currentProfile.migrations[54];
+  if (next) assert.equal(migrationLedgerMatches([...ledger, { version: next.version, checksum: sha256(readFileSync(next.path)) }], accepted), true);
 });
 
 test('only disabled campaign permits the pinned full 52 or 53 snapshots; default remains strict', () => {
