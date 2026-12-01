@@ -17,7 +17,8 @@ try {
   await server.listen();
   const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
   browser = await chromium.launch({ headless: true, channel: 'msedge' });
-  const page = await browser.newPage();
+  const context = await browser.newContext();
+  const page = await context.newPage();
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
     return url.origin === origin || !['https:', 'http:'].includes(url.protocol) ? route.continue() : route.abort();
