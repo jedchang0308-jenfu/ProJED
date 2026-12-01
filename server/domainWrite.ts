@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import type { ActorQueryPort } from './actorTransaction.js';
 import {
@@ -14,6 +14,7 @@ import {
 } from './domainRead.js';
 import { KernelError } from './errors.js';
 import { projectBoardTaskOrder, type BoardTaskOrderCommand, type BoardTaskOrderResult } from '../shared/boardTaskOrder.js';
+import { parseScheduleCommand, sameScheduleSnapshot, scheduleSnapshot } from '../shared/dependencySchedule.js';
 
 const UUID_RE = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -242,6 +243,105 @@ function validateCreate(input: DomainTaskCreate): void {
 
 export class DomainWriteRepository {
   constructor(private readonly readRepository = new DomainReadRepository()) {}
+
+  async commitDependencySchedule(
+    port: ActorQueryPort, workspaceRef: string, boardRef: string, input: unknown, readOnly = false,
+  ): Promise<{ status: 'applied' | 'not-applied'; nodes: DomainTask[] }> {
+    let command;
+    try { command = parseScheduleCommand(input); } catch { return invalid('Schedule command is invalid'); }
+    const board = await resolveBoard(port, workspaceRef, boardRef);
+    // Recovery is a new authorized request, even when the old operation committed.
+    await assertCapability(port, board, 'edit_task');
+    const hash = createHash('sha256').update(JSON.stringify(command)).digest('hex');
+    const readReceipt = () => port.query<{ request_hash: string }>(`
+      SELECT request_hash FROM projed_core.dependency_schedule_operations
+       WHERE actor_id = projed_core.current_actor_user_id_v1()
+         AND tenant_id = $1::uuid AND project_id = $2::uuid AND operation_id = $3
+    `, [board.tenantId, board.id, command.operationId]);
+    let receipt = await readReceipt();
+    if (receipt.rows[0] && receipt.rows[0].request_hash !== hash) {
+      throw new KernelError('OPERATION_ID_CONFLICT', 'Schedule operation changed', 409);
+    }
+    const taskIds = new Set(command.updates.map(update => update.id));
+    const canonical = async () => (await this.readRepository.listTasks(port, workspaceRef, boardRef, [...taskIds]))
+      .filter(task => taskIds.has(task.id));
+    if (readOnly || receipt.rows[0]) {
+      return { status: receipt.rows[0] ? 'applied' : 'not-applied', nodes: await canonical() };
+    }
+    const verifyGuards = async () => {
+      for (const guard of command.guards ?? []) {
+        // The normal read repository rechecks read_board for this exact source.
+        const source = (await this.readRepository.listTasks(port, guard.workspaceId, guard.boardId, [guard.id])).find(task => task.id === guard.id);
+        if (!source) notFound();
+        if (!sameScheduleSnapshot(scheduleSnapshot(source), guard.expected)) {
+          throw new KernelError('TARGET_CHANGED', 'Schedule source changed; recompute from current dates', 409);
+        }
+      }
+    };
+    await verifyGuards();
+    let before = await canonical();
+    if (before.length !== command.updates.length) notFound();
+    // Lock all targets before checking the entire group; no partial group can escape.
+    await port.query(`SELECT id FROM projed_core.wbs_items
+      WHERE tenant_id = $1::uuid AND project_id = $2::uuid AND id = ANY($3::uuid[])
+      ORDER BY id FOR UPDATE`, [board.tenantId, board.id, before.map(task => task.storageId)]);
+    // Use the lock-protected snapshot, including when another legal writer won.
+    receipt = await readReceipt();
+    if (receipt.rows[0]) {
+      if (receipt.rows[0].request_hash !== hash) throw new KernelError('OPERATION_ID_CONFLICT', 'Schedule operation changed', 409);
+      return { status: 'applied', nodes: await canonical() };
+    }
+    before = await canonical();
+    await verifyGuards();
+    if (before.length !== command.updates.length) notFound();
+    const byId = new Map(before.map(task => [task.id, task]));
+    for (const update of command.updates) {
+      const task = byId.get(update.id)!;
+      if (task.isArchived || !sameScheduleSnapshot(scheduleSnapshot(task), update.expected)) {
+        throw new KernelError('TARGET_CHANGED', 'Schedule target changed; review current dates', 409);
+      }
+      const after = { ...scheduleSnapshot(task), ...update.data };
+      if (after.startDate && after.endDate && after.startDate > after.endDate) invalid('Task date order is invalid');
+    }
+    const activityAccess = await port.query<{ allowed: boolean }>(`
+      SELECT projed_core.actor_has_board_capability_v1($1::uuid, $2::uuid, 'write_activity') AS allowed
+    `, [board.tenantId, board.id]);
+    // The receipt is immutable evidence even when independently configured
+    // activity permission is absent. No new activity grant is introduced.
+    await port.query(`INSERT INTO projed_core.dependency_schedule_operations
+      (actor_id, tenant_id, project_id, operation_id, request_hash)
+      VALUES (projed_core.current_actor_user_id_v1(), $1::uuid, $2::uuid, $3, $4)`,
+    [board.tenantId, board.id, command.operationId, hash]);
+    for (const update of command.updates) {
+      const task = byId.get(update.id)!;
+      const after = { ...scheduleSnapshot(task), ...update.data };
+      const changed = !sameScheduleSnapshot(scheduleSnapshot(task), after);
+      if (!changed) continue;
+      const result = await port.query(`UPDATE projed_core.wbs_items
+        SET start_date = $4::date, end_date = $5::date, status = $6, updated_at = now()
+        WHERE tenant_id = $1::uuid AND project_id = $2::uuid AND id = $3::uuid`,
+      [board.tenantId, board.id, task.storageId, after.startDate, after.endDate, after.status]);
+      if (result.rowCount !== 1) notFound();
+      const log = async (eventType: string, from: Record<string, unknown>, to: Record<string, unknown>) => {
+        if (activityAccess.rows[0]?.allowed !== true) return;
+        const result = await port.query(`INSERT INTO projed_core.activity_events
+          (id, tenant_id, project_id, actor_id, event_type, entity_table, entity_id, entity_ref, payload)
+          VALUES ($1::uuid, $2::uuid, $3::uuid, projed_core.current_actor_user_id_v1(), $4,
+            'wbs_items', $5::uuid, $6, $7::jsonb)`,
+        [randomUUID(), board.tenantId, board.id, eventType, task.storageId, task.id,
+          JSON.stringify({ source: 'dependency_schedule', operationId: command.operationId, taskId: task.id,
+            taskTitle: task.title, before: from, after: to })]);
+        if (result.rowCount !== 1) throw new KernelError('DB_BOUNDARY_INVALID', 'Schedule activity failed', 503);
+      };
+      if (task.startDate !== (after.startDate ?? undefined) || task.endDate !== (after.endDate ?? undefined)) {
+        await log('task_dates_changed', { startDate: task.startDate ?? null, endDate: task.endDate ?? null },
+          { startDate: after.startDate, endDate: after.endDate });
+      }
+      if (task.status !== after.status) await log('task_status_changed', { status: task.status }, { status: after.status });
+    }
+    await bumpRevision(port, board.tenantId, board.id);
+    return { status: 'applied', nodes: await canonical() };
+  }
 
   async commitBoardOrder(port: ActorQueryPort, workspaceRef: string, boardRef: string, input: Record<string, unknown>): Promise<BoardTaskOrderResult> {
     const create = input.kind === 'create';

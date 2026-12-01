@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import dayjs from 'dayjs';
 import type { ActivityEventType, Dependency, KanbanViewConfig, TaskNode, TaskNoteCompareAndSetResult, TaskNotePersistenceSnapshot, TaskStatus } from '../types';
-import { isHttpBackend, isSupabaseBackend, nodeService, dependencyService, workspaceService, boardService, tagService, eventLogService, memberService } from '../services/dataBackend';
+import { isHttpBackend, isLocalTestBackend, isSupabaseBackend, nodeService, dependencyService, workspaceService, boardService, tagService, eventLogService, memberService } from '../services/dataBackend';
 import useUndoStore from './useUndoStore';
 import useBoardStore from './useBoardStore';
 import useRecordStore from './useRecordStore';
@@ -46,6 +46,8 @@ import type {
 import { buildTaskTreeClonePlan } from '../features/taskClonePlan';
 import { compareBoardTaskOrder, type BoardTaskOrderDestination, type BoardTaskOrderIntent } from '../features/taskCreation/boardTaskOrder';
 import { areTaskNoteSnapshotsEqual, taskNoteSnapshotFromNode } from '../utils/taskNotePersistence';
+import { dependencyScheduleRecovery, configureDependencyScheduleConfirmation } from '../features/dependencySchedule/runtime';
+import { sameScheduleSnapshot, scheduleSnapshot } from '../../shared/dependencySchedule';
 
 /**
  * WbsStore 狀態定義
@@ -1640,6 +1642,7 @@ export const useWbsStore = create<WbsStore>((set, get) => ({
 
   updateNode: (id, updates, options): UpdateNodeDispatchResult => {
     const state = get();
+    const operationAccountId = useAuthStore.getState().user?.uid;
     if (!state.nodes[id]) return { accepted: false, reason: 'missing_node' };
 
     const oldNode = state.nodes[id];
@@ -1767,7 +1770,14 @@ export const useWbsStore = create<WbsStore>((set, get) => ({
         ('startDate' in normalizedUpdates && normalizedUpdates.startDate !== oldNode.startDate) ||
         ('endDate' in normalizedUpdates && normalizedUpdates.endDate !== oldNode.endDate)
     ) {
-        get()._applyDependencySchedule(id, 'node');
+        // A failed source edit must not advance dependent tasks. Ignore a stale
+        // completion when another edit replaced the triggering dates meanwhile.
+        void completion.then(result => {
+          if (result === 'persisted' && !options?.skipPersistence
+            && useAuthStore.getState().user?.uid === operationAccountId
+            && get().nodes[id]?.startDate === newNode.startDate
+            && get().nodes[id]?.endDate === newNode.endDate) get()._applyDependencySchedule(id, 'node');
+        });
     }
 
     // 紀錄上一步
@@ -2799,6 +2809,7 @@ export const useWbsStore = create<WbsStore>((set, get) => ({
   },
 
   addDependency: (dep) => {
+      const operationAccountId = useAuthStore.getState().user?.uid;
       // 確保有 id
       const finalDep = { ...dep, id: dep.id || createDependencyId() };
       if (get()._hasCycle(finalDep)) {
@@ -2806,17 +2817,23 @@ export const useWbsStore = create<WbsStore>((set, get) => ({
           return;
       }
       set(state => ({ dependencies: [...state.dependencies, finalDep] }));
-      get()._applyDependencySchedule(finalDep.fromId, 'dependency');
 
       // 非同步寫入 Firestore 
       const state = get();
       const node = state.nodes[finalDep.fromId];
       if (node && node.workspaceId && node.boardId) {
-          dependencyService.set(node.workspaceId, node.boardId, finalDep).catch(console.error);
+          dependencyService.set(node.workspaceId, node.boardId, finalDep).then(() => {
+            if (useAuthStore.getState().user?.uid !== operationAccountId) return;
+            logDependencyActivity(node, finalDep, 'dependency_created', { after: finalDep });
+            if (get().dependencies.some(item => item.id === finalDep.id)) get()._applyDependencySchedule(finalDep.fromId, 'dependency');
+          }).catch(error => {
+            console.error('[WbsStore] Dependency was not confirmed:', error);
+            if (useAuthStore.getState().user?.uid === operationAccountId) {
+              set(current => ({ dependencies: current.dependencies.filter(item => item !== finalDep),
+                error: '依賴關係尚未確認儲存，未執行連動排程。' }));
+            }
+          });
       }
-      logDependencyActivity(node, finalDep, 'dependency_created', {
-          after: finalDep,
-      });
 
       useUndoStore.getState().pushUndo({
           label: '新增連線',
@@ -2849,6 +2866,7 @@ export const useWbsStore = create<WbsStore>((set, get) => ({
 
   updateDependency: (depId, updates) => {
       const state = get();
+      const operationAccountId = useAuthStore.getState().user?.uid;
       const dep = state.dependencies.find(d => d.id === depId);
       if (!dep) return;
 
@@ -2862,16 +2880,21 @@ export const useWbsStore = create<WbsStore>((set, get) => ({
       set(s => ({
           dependencies: s.dependencies.map(d => d.id === depId ? newDep : d)
       }));
-      get()._applyDependencySchedule(newDep.fromId, 'dependency');
 
       const node = state.nodes[newDep.fromId];
       if (node && node.workspaceId && node.boardId) {
-          dependencyService.update(node.workspaceId, node.boardId, depId, updates).catch(console.error);
+          dependencyService.update(node.workspaceId, node.boardId, depId, updates).then(() => {
+            if (useAuthStore.getState().user?.uid !== operationAccountId) return;
+            logDependencyActivity(node, newDep, 'dependency_updated', { before: dep, after: newDep });
+            if (get().dependencies.some(item => item.id === depId)) get()._applyDependencySchedule(newDep.fromId, 'dependency');
+          }).catch(error => {
+            console.error('[WbsStore] Dependency update was not confirmed:', error);
+            if (useAuthStore.getState().user?.uid === operationAccountId) {
+              set(current => ({ dependencies: current.dependencies.map(item => item === newDep ? dep : item),
+                error: '依賴關係變更尚未確認儲存，未執行連動排程。' }));
+            }
+          });
       }
-      logDependencyActivity(node, newDep, 'dependency_updated', {
-          before: dep,
-          after: newDep,
-      });
 
       // 計算 oldValues
       const oldValues: Partial<Dependency> = {};
@@ -2996,6 +3019,20 @@ export const useWbsStore = create<WbsStore>((set, get) => ({
           .filter(({ data }) => Object.keys(data).some(key => (data as any)[key] !== undefined));
 
       if (updates.length === 0) return;
+
+      if (isHttpBackend || isLocalTestBackend) {
+          const accountId = useAuthStore.getState().user?.uid;
+          const record = useRecordStore.getState();
+          const segmentId = record.isMeetingMode ? record.meetingLiveCaptureRuntime?.segment.id : undefined;
+          const meeting = segmentId && record.meetingLiveCaptureRuntime ? {
+            recordId: record.meetingLiveCaptureRuntime.segment.draftId,
+            workspaceId: useBoardStore.getState().activeWorkspaceId ?? '', boardId: record.meetingLiveCaptureRuntime.segment.boardId,
+          } : undefined;
+          if (accountId && dependencyScheduleRecovery.start(accountId, state.nodes, nextNodes, changed, segmentId, state.nodes[changedNodeId], meeting)) {
+              set({ nodes: nextNodes });
+          }
+          return;
+      }
 
       set({ nodes: nextNodes });
 
@@ -3304,6 +3341,59 @@ export const useWbsStore = create<WbsStore>((set, get) => ({
   }
 
 }));
+
+configureDependencyScheduleConfirmation(async (operation, group, result) => {
+  if (useAuthStore.getState().user?.uid !== operation.accountId) return;
+  const nodes = { ...useWbsStore.getState().nodes };
+  for (const canonical of result.nodes) {
+    const current = nodes[canonical.id];
+    const planned = operation.after[canonical.id];
+    if (!current || !planned || current.workspaceId !== operation.workspaceId || current.boardId !== group.boardId) continue;
+    // Receipt replay returns today's canonical values. Apply them only if this
+    // client still displays this operation's preview, preserving later edits.
+    const prior = operation.before[canonical.id];
+    if ((sameScheduleSnapshot(scheduleSnapshot(current), scheduleSnapshot(planned)) && current.updatedAt === planned.updatedAt)
+      || (prior && sameScheduleSnapshot(scheduleSnapshot(current), scheduleSnapshot(prior)) && current.updatedAt === prior.updatedAt)) {
+      nodes[canonical.id] = { ...current, startDate: canonical.startDate, endDate: canonical.endDate,
+        status: canonical.status, updatedAt: canonical.updatedAt };
+    }
+  }
+  useWbsStore.setState({ nodes });
+  if (result.status !== 'applied') return;
+  const record = useRecordStore.getState();
+  if (!operation.segmentId) return;
+  if (operation.meeting?.boardId !== group.boardId || operation.meeting.workspaceId !== operation.workspaceId) return;
+  if (record.draft?.id !== operation.meeting.recordId) return 'meeting-pending';
+  const recordedIds = record.draft.metadata?.dependencyScheduleMutationIds;
+  const allRecorded = Array.isArray(recordedIds) && group.command.updates.every(update => recordedIds.includes(`${group.command.operationId}:${update.id}`));
+  const flushOriginalDraft = async () => {
+    const board = useBoardStore.getState();
+    if (board.activeWorkspaceId !== operation.meeting!.workspaceId || board.activeBoardId !== operation.meeting!.boardId) return false;
+    const { forceFlushMeetingDraft } = await import('../hooks/useMeetingDraftRecovery');
+    return forceFlushMeetingDraft();
+  };
+  if (allRecorded) return record.draft.status !== 'draft' || await flushOriginalDraft() ? undefined : 'meeting-pending';
+  if (record.draft.status !== 'draft' || !record.isMeetingMode || !record.meetingLiveCaptureRuntime) return 'meeting-closed';
+  if (record.meetingLiveCaptureRuntime.segment.boardId !== operation.meeting.boardId) return 'meeting-pending';
+  if (useBoardStore.getState().activeWorkspaceId !== operation.meeting.workspaceId
+    || useBoardStore.getState().activeBoardId !== operation.meeting.boardId) return 'meeting-pending';
+  for (const update of group.command.updates) {
+    const beforeNode = operation.before[update.id];
+    const afterNode = operation.after[update.id];
+    if (!beforeNode || !afterNode) continue;
+    const outcome = await record.commitMeetingTaskMutation({ mutationId: `${group.command.operationId}:${update.id}`,
+      durableMutationId: `${group.command.operationId}:${update.id}`,
+      segmentId: record.meetingLiveCaptureRuntime.segment.id, beforeNode, afterNode, changedKeys: Object.keys(update.data) as Array<keyof TaskNode> });
+    if (outcome === 'failed') throw new Error('SCHEDULE_MEETING_CONFIRMATION_FAILED');
+    const latest = useRecordStore.getState();
+    const durableIds = latest.draft?.metadata?.dependencyScheduleMutationIds;
+    if (latest.draft?.id !== operation.meeting.recordId || !Array.isArray(durableIds)
+      || !durableIds.includes(`${group.command.operationId}:${update.id}`)) return 'meeting-pending';
+  }
+  // Do not delete the schedule journal while its meeting content exists only in
+  // Zustand memory. The existing recovery owner checkpoints content and marker.
+  return await flushOriginalDraft() ? undefined : 'meeting-pending';
+});
 
 // The WBS store is the shared identity map for every task surface. Replacing
 // only part of the module graph during Vite Fast Refresh can leave mounted

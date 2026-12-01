@@ -108,6 +108,7 @@ type RecordSaveFeedback = {
 type MeetingLiveMutationInput = {
   mutationId: string;
   segmentId?: string;
+  durableMutationId?: string;
   beforeNode: TaskNode | null;
   afterNode: TaskNode;
   changedKeys?: Array<keyof TaskNode>;
@@ -1164,6 +1165,9 @@ const useRecordStore = create<RecordStoreState & RecordStoreActions>((set, get) 
     if (runtime.segment.boardId && input.afterNode.boardId !== runtime.segment.boardId) return 'ignored';
     const runCommit = async (): Promise<'committed' | 'ignored' | 'failed'> => {
       const current = get();
+      const durableIds = Array.isArray(current.draft?.metadata?.dependencyScheduleMutationIds)
+        ? (current.draft.metadata.dependencyScheduleMutationIds as unknown[]).filter((value): value is string => typeof value === 'string') : [];
+      if (input.durableMutationId && durableIds.includes(input.durableMutationId)) return 'ignored';
       if (
         !current.isMeetingMode
         || current.draft?.type !== 'meeting'
@@ -1311,6 +1315,8 @@ const useRecordStore = create<RecordStoreState & RecordStoreActions>((set, get) 
       runtime.pendingMutationIds.delete(input.mutationId);
       runtime.appliedMutationIds.add(input.mutationId);
       const nextDraft = syncDraftContentLinks(latest.draft!, lines.join('\n'));
+      if (input.durableMutationId) nextDraft.metadata = { ...nextDraft.metadata,
+        dependencyScheduleMutationIds: [...new Set([...durableIds, input.durableMutationId])] };
       set({
         draft: nextDraft,
         meetingLiveCaptureRuntime: { ...runtime, aggregates: nextAggregates },

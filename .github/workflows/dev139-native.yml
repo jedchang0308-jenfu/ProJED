@@ -31,6 +31,10 @@ on:
       - scripts/verify-dev139-cloud-run-artifact.mjs
       - scripts/verify-dev139-oci.mjs
       - scripts/verify-dev-141-manual-update.mjs
+      - scripts/verify-dev-141-safe-auto-update.mjs
+      - scripts/verify-dev-141-update-recovery.mjs
+      - scripts/pwa-safe-update-source.mjs
+      - scripts/pwa-worker-version-source.mjs
       - scripts/create-dev139-managed-binding.mjs
       - scripts/create-dev139-cloud-run-plan.mjs
       - scripts/run-dev139-managed-job.mjs
@@ -96,6 +100,15 @@ jobs:
       - name: Migration unit tests
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: npx tsx --test qa/dev-139/migration/*.test.ts
+      - name: Dependency schedule recovery contracts
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: npm run verify:dependency-schedule-recovery
+      - name: PWA live-client automatic update protocol
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: npm run verify:dev-141-safe-auto-update
+      - name: PWA manual update and load recovery contracts
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: npm run verify:dev-141-update-recovery
       - name: Managed job entry and binding unit tests
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: npm run verify:dev-139:release-unit
@@ -124,6 +137,12 @@ jobs:
           DEV139_BROWSER_SMOKE: ${{ inputs.browser_smoke || contains(github.event.head_commit.message, '[dev139-browser]') }}
           DEV139_QUICK_UPGRADE: ${{ steps.quick_base_dependencies.outcome == 'success' }}
         run: '& ./qa/dev-139/s3/verify-isolated.ps1 -DatabaseOnly:($env:DEV139_BROWSER_SMOKE -ne "true") -PostgresBin $env:PGBIN'
+      - name: Cross-board schedule recovery in the browser
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' && (inputs.browser_smoke || contains(github.event.head_commit.message, '[dev139-browser]')) }}
+        run: npm run verify:dependency-schedule-browser
+      - name: Two-release main and Quick safe automatic update
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' && (inputs.browser_smoke || contains(github.event.head_commit.message, '[dev139-browser]')) }}
+        run: npm run verify:dev-141-safe-auto-update-browser
       - name: PostgreSQL remembered-device Session regressions
         # DEV-143 uses a separate nonce fixture because its tests revoke accounts.
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
@@ -156,6 +175,7 @@ jobs:
         with:
           name: dev139-browser-smoke
           path: |
+            output/playwright/dev-141/*/result.json
             output/playwright/dev-139-http-ui/result.json
             output/playwright/dev-139-http-ui/*.png
             output/playwright/dev-139-rag-ui/result.json

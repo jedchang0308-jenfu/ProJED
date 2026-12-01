@@ -238,9 +238,14 @@
     {
       "version": "0054_remembered_device_session_v1",
       "path": "db/migrations/0054_remembered_device_session_v1.sql"
+    },
+    {
+      "version": "0055_dependency_schedule_operations_v1",
+      "path": "db/migrations/0055_dependency_schedule_operations_v1.sql"
     }
   ],
   "objectAllowlist": [
+    "projed_core.dependency_schedule_operations",
     "projed_core.task_order_reindex_guard_v1",
     "projed_core.schema_migrations",
     "projed_core.runtime_metadata",

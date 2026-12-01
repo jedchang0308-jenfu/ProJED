@@ -331,7 +331,9 @@ export class DomainReadRepository {
     return matrix as DomainRolePermissionMatrix;
   }
 
-  async listTasks(port: ActorQueryPort, workspaceRef: string, boardRef: string): Promise<DomainTask[]> {
+  async listTasks(
+    port: ActorQueryPort, workspaceRef: string, boardRef: string, taskIds?: readonly string[],
+  ): Promise<DomainTask[]> {
     const board = await resolveBoard(port, workspaceRef, boardRef);
     const result = await port.query<{
       storage_id: string; legacy_task_id: string; parent_legacy_id: string | null; title: string;
@@ -362,8 +364,9 @@ export class DomainReadRepository {
              AND assignment.item_id = item.id
         ) tags ON true
        WHERE item.tenant_id = $1::uuid AND item.project_id = $2::uuid
+         ${taskIds ? 'AND item.legacy_task_id = ANY($3::text[])' : ''}
        ORDER BY item.sort_order, item.created_at, item.id
-    `, [board.tenantId, board.id]);
+    `, taskIds ? [board.tenantId, board.id, taskIds] : [board.tenantId, board.id]);
     return result.rows.map(row => {
       if (!validTaskDetailNotes(row.detail_notes)) domainInvalid('Task detail notes are invalid');
       return {

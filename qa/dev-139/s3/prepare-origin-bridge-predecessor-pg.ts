@@ -11,9 +11,10 @@ import { verifyOriginMigrationBridgePostgres } from './verify-origin-migration-b
 const config = loadRuntimeConfig();
 assert.equal(config.env, 'disposable');
 assert.match(config.binding.databaseName, /^dev139_s3_[a-f0-9]{32}$/u);
-assert.ok(config.profile.migrations.length === 53 || config.profile.migrations.length === 54);
+assert.equal(config.profile.migrations.at(-1)?.version, '0055_dependency_schedule_operations_v1');
 assert.equal(config.profile.migrations[52]?.version, '0053_origin_switch_intents_v1');
-const predecessorCount = config.profile.migrations.length === 54 ? 53 : 52;
+const predecessorCount = 54;
+assert.equal(config.profile.migrations[predecessorCount - 1]?.version, '0054_remembered_device_session_v1');
 const url = new URL(process.env.PROJED_MIGRATOR_DATABASE_URL ?? '');
 assert.equal(url.hostname, '127.0.0.1');
 assert.equal(url.protocol, 'postgresql:');
@@ -50,6 +51,5 @@ try {
 const database = new RuntimeDatabase(config);
 try {
   await verifyOriginMigrationBridgePostgres(database, config, predecessorCount);
-  console.log(JSON.stringify({ checks: [predecessorCount === 52 ? 'real-predecessor-52-origin-migration-bridge'
-    : 'real-predecessor-53-refused-by-device-runtime'], status: 'PASS' }));
+  console.log(JSON.stringify({ checks: ['real-predecessor-54-refused-by-schedule-runtime'], status: 'PASS' }));
 } finally { await database.end(); }

@@ -1,5 +1,13 @@
 # DEV-134 PWA 恢復本地驗證
 
+## 2026-12-01 現行恢復契約及歷史測試邊界
+
+以下 2026-10-04 與更早證據維持原來源範圍。DEV-141 固定版次／手動政策已取代 DEV-134 document-only 自然邊界效果；2026-12-01 自動更新再沿 [SPEC-041 現行修訂](../specs/SPEC-041-pwa-update-notification-cache-recovery.md#dev-141-manual-app-updates)，改採同 origin 全員 fresh worker quorum。
+
+舊 `verify-dev-134-pwa-recovery.mjs` 不是目前 package／CI required 入口，其 VM fixture 仍引用已移除的 `checkAtNaturalBoundary`、缺少固定版次依賴，並含不再適用的跨分頁 failure oracle，不能以整檔歷史 PASS 代表目前版本。保留此檔作歷史證據，generated-worker identity receiver 已改為支援多個 message listener。
+
+仍相容的重要恢復案例已移到 `npm run verify:dev-141-update-recovery`，直接載入現行 production updater，9/9 本機通過：未解／無效共用交易否決自動更新、本人 failed replay／舊失敗訊息 fallback、load failure 不被偵測或 worker event 擦除、dirty retry／cache recovery 不寫入、不安全重載；安全同版手動 retry 只重載一次；快取恢復只刪目前版次檔案；manual target 變更保留再次確認；foreign completion／failed record 不掩蓋本頁 load failure。另以 `verify:dev-141-safe-auto-update` 驗 worker quorum 與競態，真實 Main／Quick／手動恢復由 `verify:dev-141-safe-auto-update-browser` 及 `verify:dev-141-manual-update` 覆蓋；兩個 unit 入口均納入 DEV-139 CI。原 DEV-134 資產保留另由現行 `verify:dev-141-version-retention` 承接。
+
 日期：2026-10-01 起，2026-10-04 更新。第一批1～3及註冊等待／worker身分補正已完成、部署live並驗收。雙origin、正式Quick選單及Main updater通過；手機Quick確認選單／最新版，Main親自按更新後回覆「已是最新版」，第一批實機流程收斂。後續4～5未要求，不計入本批。
 
 ## 2026-10-04 主程式三點按鈕正式部署與驗證

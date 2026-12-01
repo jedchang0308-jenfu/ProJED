@@ -30,6 +30,8 @@ Active repo：`C:\VIBE CODING\ProJED\ProJED`。不要從 `C:\VIBE CODING\ProJED`
 
 ## DEV-141：新版先通知，由使用者手動更新
 
+- **2026-12-01 現行修訂：全分頁確認安全後自動更新（尚未正式發布）。** 精確目標版 worker 逐一取得同 origin 所有開啟頁面的 prepare／commit 新安全回覆，只有前景發起分頁自動導航；新、未回應、舊文件、dirty、未保存／同步與既有 reservation 均阻擋。保留稍後、版次確認、固定入口、手動更新及恢復；不同 origin 分別確認。已固定在舊手動版的安裝須先正常手動更新一次，不能靠伺服器發布更換既有 JS。現行權威見 [SPEC-041 修訂](specs/SPEC-041-pwa-update-notification-cache-recovery.md#dev-141-manual-app-updates)。下列驗收與發布紀錄仍只屬原手動版。
+
 - 建立日期：2026-11-18（Asia/Taipei）。
 - 現況與證據：已實作，本機隔離的無視窗 Edge 以三個正式型前端建置驗證 A01–A07 全數通過。主程式使用測試帳號與看板，快速新增任務使用窄版畫面。讀回了啟用中的 Service Worker、各分頁實際版本、導覽次數與其他分頁的草稿。A03 包含瀏覽器程序重新啟動與繞過 Service Worker 的版本讀回。結果：[DEV-141 瀏覽器紀錄](../output/playwright/dev-141/dev141-dda88a28/result.json)（本機產物），重現命令為 `npm run verify:dev-141-manual-update`。
 - 工程契約與驗收：[SPEC-041 DEV-141 手動更新](specs/SPEC-041-pwa-update-notification-cache-recovery.md#dev-141-manual-app-updates)，A01–A04、A08 為必驗收項目。2026-11-19 補齊一般單鍵更新、安裝資訊變更及支援診斷的責任邊界，並同步 SPEC-034 與 QA-DEV-041，撤除舊文件中一般更新自動套用的相反要求。一般功能發布維持安裝 identity、名稱、圖示與 standalone；一般使用者從「⋯」按「更新」完成，不得要求開發人員選項、ADB、清除資料或重裝。

@@ -45,11 +45,15 @@ export const installQuickReloadSafety = async (getState: () => QuickReloadState)
   window.addEventListener('input', refresh, true);
   window.addEventListener('compositionstart', refresh, true);
   window.addEventListener('compositionend', refresh, true);
+  window.addEventListener('projed:quick-reload-state', refresh);
+  window.addEventListener('projed:quick-reload-state', refresh);
   refresh();
   return () => {
     window.removeEventListener('input', refresh, true);
     window.removeEventListener('compositionstart', refresh, true);
     window.removeEventListener('compositionend', refresh, true);
+    window.removeEventListener('projed:quick-reload-state', refresh);
+    window.removeEventListener('projed:quick-reload-state', refresh);
     unregister();
     safety.setPwaReloadReadiness('active-view', epoch, false);
   };

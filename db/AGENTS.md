@@ -45,3 +45,5 @@
 靜態 checker 只檢查 source／SQL 形狀，不能取代 disposable PostgreSQL catalog、RLS、pool cleanup 或 HTTP verifier。
 
 `0053` 僅保存換址短效意圖／目的端context證明，不存草稿或憑證；用途限定Session讀權必須隨期限失效，沒有同帳號Session列舉。runtime只可新增意圖與單次target context確認，不可重綁；既有Session／權限／撤銷保護沿用。0001–0052 bytes不改，不授importer新權限。
+
+`0055` 在 `projed_core.dependency_schedule_operations` 保存每個操作者、工作區、看板與操作 ID 的排程收據。只有仍可編輯該看板的原操作者能讀取其收據。runtime 只能 SELECT／INSERT，排程與收據在同一個 actor transaction 提交，活動寫入仍依原有權限。

@@ -1,3 +1,4 @@
+import { verifyDependencySchedulePostgres } from './verify-dependency-schedule-pg.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
@@ -160,6 +161,17 @@ export async function verifyTaskOrderNotesPostgres(
       await assert.rejects(port.query("SELECT set_config('projed.task_order_reindex','forged',true)"),
         (error:unknown) => error instanceof KernelError && error.code === 'TRANSACTION_USAGE_INVALID');
     });
+    await verifyDependencySchedulePostgres(clientFor(owner), clientFor(reader), ws, board.id, otherBoard.id,
+      () => runActorTransaction(database, config, owner, async port => {
+        const result = await port.query<{ count: number }>(
+          "SELECT count(*)::int AS count FROM projed_core.activity_events WHERE event_type='task_dates_changed'");
+        return result.rows[0]!.count;
+      }), enabled => runActorTransaction(database, config, owner, async port => {
+        const matrix = await reads.getBoardRolePermissions(port, ws, otherBoard.id);
+        await collaboration.updateRolePermissions(port, ws, otherBoard.id, {
+          ...matrix, member: enabled ? ['read_board', 'edit_task'] : ['read_board', 'create_task'],
+        });
+      }));
   } finally {
     try {
       if (workspaceId) await runActorTransaction(database, config, owner, port => collaboration.deleteWorkspace(port, workspaceId!));

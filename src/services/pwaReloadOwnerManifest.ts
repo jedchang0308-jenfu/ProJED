@@ -3,6 +3,7 @@ import type { ViewMode } from '../types';
 export type PwaReloadSurface = ViewMode | 'quick-task';
 
 export type PwaReloadSafetyOwnerId =
+  | 'dependency-schedule'
   | 'record-draft'
   | 'task-details'
   | 'calendar-subscription-form'
@@ -50,6 +51,12 @@ export const PWA_RELOAD_SAFETY_OWNER_MANIFEST = [
     authority: 'quick-task/main.ts local title, voice, claim and commit controller',
     surfaces: ['quick-task'],
     readiness: ['pwa-update-service'],
+  },
+  {
+    ownerId: 'dependency-schedule',
+    authority: 'DependencyScheduleRecovery / ScheduleRecoveryNotice',
+    surfaces: APP_SURFACES,
+    readiness: ['auth-gate', 'app-content'],
   },
   {
     ownerId: 'record-draft',

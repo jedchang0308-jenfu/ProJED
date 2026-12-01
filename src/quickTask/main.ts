@@ -262,6 +262,7 @@ const verifyAndFlush = async (expected: NonNullable<typeof authSnapshot>) => {
   syncRequested = false;
   clearRetryTimer();
   syncInFlight = true;
+  window.dispatchEvent(new Event('projed:quick-reload-state'));
   try {
     const auth = await getAuthApi();
     const verification = await auth.verifyQuickSessionState(expected);
@@ -333,6 +334,7 @@ const verifyAndFlush = async (expected: NonNullable<typeof authSnapshot>) => {
     }
   } finally {
     syncInFlight = false;
+    window.dispatchEvent(new Event('projed:quick-reload-state'));
     await renderRecovery();
     const latestSnapshot = authSnapshot;
     const authChanged = latestSnapshot !== null
@@ -375,11 +377,11 @@ const registerSharedRootWorker = () => {
 const installReloadSafety = async () => {
   try {
     await installQuickReloadSafety(() => ({
-      draft: Boolean(titleInput.value.trim()),
+      draft: titleInput.value.length > 0,
       composing: isComposing,
       voice: Boolean(voiceSession),
-      localCommit: localCommitInFlight,
-      claim: claimInFlight,
+      localCommit: localCommitInFlight || syncInFlight || Boolean(pendingLocalCommit),
+      claim: claimInFlight || Boolean(pendingClaim),
     }));
     return true;
   } catch {

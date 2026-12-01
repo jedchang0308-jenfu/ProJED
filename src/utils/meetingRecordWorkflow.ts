@@ -163,6 +163,8 @@ export const getRecordDraftSignature = (draft: MeetingRecordDraftLike | null) =>
     recordedBy: draft.recordedBy ?? null,
     meetingTaskReservations: getMeetingTaskReservationsForSignature(draft.metadata),
     meetingProjectChangeImport: getMeetingProjectChangeImportMetadataForSignature(draft.metadata),
+    dependencyScheduleMutationIds: Array.isArray(draft.metadata?.dependencyScheduleMutationIds)
+      ? [...draft.metadata.dependencyScheduleMutationIds].filter((id): id is string => typeof id === 'string').sort() : [],
     taskLinks: normalizeTaskLinks(draft),
   });
 };

@@ -7,7 +7,7 @@
 關聯：DEV-097、DEV-096、DEV-041、SPEC-041、ADR-037
 
 後續更新政策見 [SPEC-041 DEV-141](../specs/SPEC-041-pwa-update-notification-cache-recovery.md#dev-141-manual-app-updates)。
-DEV-141 導入後，每分頁只可在使用者確認並通過本頁安全檢查後重載；下文保留原決策及證據。
+2026-12-01 起依 SPEC-041 現行契約，允許精確目標 worker 取得同 origin 全分頁 fresh prepare／commit 且本頁安全讀回後，自動重載前景發起分頁；保留稍後、手動版次與恢復。下文保留原決策及證據。
 
 ## Context
 

@@ -363,8 +363,9 @@ await check('U03-worker-identity-installing-timeout-removes-native-listener', as
   assert.equal(f.messageChannels.length, 0);
 });
 await check('U03-worker-identity-generated-receiver-is-read-only-and-build-bound', async () => {
-  let listener; const replies = [];
-  vm.runInNewContext(createPwaWorkerVersionSource('release:A'), { self: { addEventListener(type, fn) { assert.equal(type, 'message'); listener = fn; } } });
+  const listeners = []; const replies = [];
+  vm.runInNewContext(createPwaWorkerVersionSource('release:A'), { self: { addEventListener(type, fn) { assert.equal(type, 'message'); listeners.push(fn); } } });
+  const listener = event => listeners.forEach(fn => fn(event));
   listener({ data: { type: 'SKIP_WAITING', requestId: 'x' }, ports: [{ postMessage: data => replies.push(data) }] });
   listener({ data: { type: 'PROJED_PWA_WORKER_VERSION_V1', requestId: 'x' }, ports: [] });
   listener({ data: { type: 'PROJED_PWA_WORKER_VERSION_V1', requestId: 'x' }, ports: [{ postMessage: data => replies.push(data) }] });
