@@ -101,12 +101,12 @@ assert(
     ((source.taskWorkbench.includes('boardScopeIdSet.has(task.boardId)') &&
       source.taskWorkbench.includes('isTaskEffectivelyVisible(task, nodes, { boardId: task.boardId })') &&
       source.taskWorkbench.includes('filterProjectionByBoardId.get(task.boardId)?.matchedTaskIds.has(task.id)')) ||
-      (source.taskWorkbench.includes('buildWorkbenchProjectionTasks') && source.taskWorkbench.includes('workbenchProjectionByBoardId') && source.taskWorkbench.includes('matchedTaskIds.add(taskId)'))) &&
+      (source.taskWorkbench.includes('readWorkbenchTasks(boardScopeIds)') && source.taskWorkbench.includes('workbenchProjectionByBoardId') && source.taskWorkbench.includes('matchedTaskIds.add(taskId)'))) &&
     source.taskWorkbench.includes('sortTasksByDueDate(visiblePlacedTasks)') &&
     source.taskWorkbench.includes('tasks={unplacedTasks}') &&
     source.taskWorkbench.includes('placement="placed"') &&
     (source.taskWorkbench.includes('filterProjectionByBoardId.get(task.boardId)?.matchedTaskIds.has(task.id)') ||
-      (source.taskWorkbench.includes('buildWorkbenchProjectionTasks') && source.taskWorkbench.includes('workbenchProjectionByBoardId'))) &&
+      (source.taskWorkbench.includes('readWorkbenchTasks(boardScopeIds)') && source.taskWorkbench.includes('workbenchProjectionByBoardId'))) &&
     !source.taskWorkbench.includes('mergeUnplacedTasks') &&
     !source.taskWorkbench.includes('Object.values(nodes)\n    .filter((task): task is TaskNode => Boolean(task) && !task.isArchived'),
 );

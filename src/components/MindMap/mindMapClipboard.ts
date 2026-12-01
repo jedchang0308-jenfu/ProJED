@@ -1,5 +1,5 @@
 import type { Dependency, TaskNode } from '../../types';
-import { buildTaskTreeClonePlan, type TaskTreeClonePlan } from '../../features/taskClonePlan';
+import { buildTaskTreeClonePlan, collectSourceForest, type TaskTreeClonePlan } from '../../features/taskClonePlan';
 import type { MindMapDirection } from './MindMapNode';
 
 export type MindMapCopyClipboard = Readonly<{
@@ -41,39 +41,13 @@ export const normalizeMindMapForestRoots = (
 export const collectMindMapForestTaskIds = (
   rootIds: readonly string[],
   nodes: Readonly<Record<string, TaskNode>>,
-) => {
-  const childrenByParent = new Map<string, TaskNode[]>();
-  Object.values(nodes).forEach(node => {
-    if (!node.parentId || node.isArchived) return;
-    const children = childrenByParent.get(node.parentId) || [];
-    children.push(node);
-    childrenByParent.set(node.parentId, children);
-  });
-  childrenByParent.forEach(children => children.sort((left, right) => left.order - right.order || left.id.localeCompare(right.id)));
-  const result: string[] = [];
-  const visited = new Set<string>();
-  const visit = (taskId: string) => {
-    if (visited.has(taskId)) return;
-    visited.add(taskId);
-    const node = nodes[taskId];
-    if (!node || node.isArchived) return;
-    result.push(taskId);
-    (childrenByParent.get(taskId) || []).forEach(child => visit(child.id));
-  };
-  rootIds.forEach(visit);
-  return result;
-};
+) => collectSourceForest(rootIds, nodes).map(node => node.id);
 
-export const getMindMapCutStructureFingerprint = (
-  boardId: string,
-  rootIds: readonly string[],
-  nodes: Readonly<Record<string, TaskNode>>,
-) => JSON.stringify({
+const cutFingerprint = (boardId: string, rootIds: readonly string[], forest: TaskNode[]) => JSON.stringify({
   boardId,
   placementKind: 'primary',
   rootIds: [...rootIds],
-  nodes: collectMindMapForestTaskIds(rootIds, nodes)
-    .map(id => nodes[id])
+  nodes: [...forest]
     .sort((left, right) => left.id.localeCompare(right.id))
     .map(node => ({
       id: node.id,
@@ -82,6 +56,12 @@ export const getMindMapCutStructureFingerprint = (
       isArchived: Boolean(node.isArchived),
     })),
 });
+
+export const getMindMapCutStructureFingerprint = (
+  boardId: string,
+  rootIds: readonly string[],
+  nodes: Readonly<Record<string, TaskNode>>,
+) => cutFingerprint(boardId, rootIds, collectSourceForest(rootIds, nodes));
 
 const cloneSnapshotNode = (node: TaskNode): TaskNode => JSON.parse(JSON.stringify(node)) as TaskNode;
 
@@ -153,10 +133,11 @@ const planMindMapCutPaste = (
   const { clipboard, anchorTaskId, nodes } = input;
   const anchor = nodes[anchorTaskId];
   if (!anchor || anchor.isArchived || anchor.boardId !== clipboard.boardId) throw new Error('貼上目標已失效。');
-  if (getMindMapCutStructureFingerprint(clipboard.boardId, clipboard.rootIds, nodes) !== clipboard.sourceStructureFingerprint) {
+  const forest = collectSourceForest(clipboard.rootIds, nodes);
+  if (cutFingerprint(clipboard.boardId, clipboard.rootIds, forest) !== clipboard.sourceStructureFingerprint) {
     throw new Error('剪下來源已變更，請重新剪下。');
   }
-  const forestIds = new Set(collectMindMapForestTaskIds(clipboard.rootIds, nodes));
+  const forestIds = new Set(forest.map(node => node.id));
   if (forestIds.has(anchorTaskId)) {
     throw new Error(`不能貼在剪下來源或其子任務之${placement === 'under' ? '下' : '後'}。`);
   }
@@ -168,9 +149,15 @@ const planMindMapCutPaste = (
   const updatesById: Record<string, Partial<TaskNode>> = {};
   const reindexedTaskIds = new Set<string>();
 
-  affectedParents.forEach(parentId => {
-    const rootsInScope = new Set(clipboard.rootIds.filter(rootId => (nodes[rootId]?.parentId || null) === parentId));
-    let sequence = getSiblings(nodes, clipboard.boardId, parentId).filter(node => !rootsInScope.has(node.id));
+  const movingIds = new Set(clipboard.rootIds);
+  const siblingsByParent = new Map(Array.from(affectedParents, parentId => [parentId, [] as TaskNode[]] as const));
+  for (const node of Object.values(nodes)) {
+    if (node.boardId === clipboard.boardId && !node.isArchived && !movingIds.has(node.id)) {
+      siblingsByParent.get(node.parentId || null)?.push(node);
+    }
+  }
+  siblingsByParent.forEach((siblings, parentId) => {
+    let sequence = siblings.sort((left, right) => left.order - right.order || left.id.localeCompare(right.id));
     if (parentId === destinationParentId) {
       const movingRoots = clipboard.rootIds.map(rootId => nodes[rootId]);
       if (placement === 'under') {
@@ -183,7 +170,7 @@ const planMindMapCutPaste = (
     }
     sequence.forEach((node, index) => {
       if (!Number.isSafeInteger(index)) throw new Error('排序超出安全整數範圍。');
-      const nextParentId = clipboard.rootIds.includes(node.id) ? destinationParentId : node.parentId;
+      const nextParentId = movingIds.has(node.id) ? destinationParentId : node.parentId;
       if (node.order !== index || node.parentId !== nextParentId) {
         updatesById[node.id] = { parentId: nextParentId, order: index };
         reindexedTaskIds.add(node.id);

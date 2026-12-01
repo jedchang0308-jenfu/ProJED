@@ -63,6 +63,14 @@ test('static runtime keeps main, quick and API fallback boundaries distinct', as
     assert.match(await (await fetch(`${quickBase}/`)).text(), /QUICK_SHELL/);
     assert.equal(await (await fetch(`${mainBase}/assets/app.js`)).text(), 'STATIC_ASSET');
 
+    const quickDirectory = await fetch(`${mainBase}/quick-task/`);
+    assert.equal(quickDirectory.headers.get('cache-control'), 'no-cache');
+    assert.match(await quickDirectory.text(), /QUICK_SHELL/);
+    const assetHead = await fetch(`${mainBase}/assets/app.js`, { method: 'HEAD' });
+    assert.equal(assetHead.status, 200);
+    assert.equal(assetHead.headers.get('content-type'), 'text/javascript; charset=utf-8');
+    assert.equal(await assetHead.text(), '');
+
     const missingAsset = await fetch(`${mainBase}/assets/missing.js`);
     assert.equal(missingAsset.status, 404);
     assert.equal(missingAsset.headers.get('content-type'), 'application/json; charset=utf-8');

@@ -27,11 +27,12 @@ export const TaskListNameRow = ({
   decoration, activeScopeId = null, containerProps, titleIndicator, children,
 }: Props) => {
   const progress = useWbsStore(state => state.getNodeProgress(task.id));
+  const depth = Number.isFinite(task.level) ? task.level : 0;
   const title = task.title || '未命名任務';
 
   return (
     <TaskHierarchyIndentedRow
-      depth={task.level}
+      depth={depth}
       hasChildren={hasChildren}
       expanded={!collapsed}
       onToggle={onToggle}
@@ -44,7 +45,7 @@ export const TaskListNameRow = ({
     >
       <GoalHierarchyGuides
         nodeId={rowId}
-        level={task.level}
+        level={depth}
         hasChildren={hasChildren}
         decoration={decoration}
         activeScopeId={activeScopeId}

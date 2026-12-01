@@ -29,7 +29,7 @@ const packageJson = JSON.parse(read('package.json'));
 
 assertIncludes(store, 'duplicateNodeTree', 'WBS duplicate action');
 assertIncludes(store, 'if (!sourceNode || sourceNode.isArchived) return null;', 'archived source task guard');
-assertIncludes(store, 'filter((child): child is TaskNode => Boolean(child) && !child.isArchived)', 'archived descendant exclusion');
+assertIncludes(clonePlan, 'if (!node || node.isArchived) continue;', 'archived descendant exclusion');
 assertIncludes(store, 'sourceIds.has(dep.fromId) && sourceIds.has(dep.toId)', 'internal dependency filter');
 assertIncludes(clonePlan, 'idMap.get(dependency.fromId)', 'dependency fromId remap');
 assertIncludes(clonePlan, 'idMap.get(dependency.toId)', 'dependency toId remap');

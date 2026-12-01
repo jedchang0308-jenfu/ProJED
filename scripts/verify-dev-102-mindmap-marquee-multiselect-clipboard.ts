@@ -141,6 +141,17 @@ assert.throws(() => planMindMapCutPasteAfter({
   anchorSide: 'right',
 }), /不能貼在剪下來源或其子任務之後/);
 
+const deepNodes = Array.from({ length: 8000 }, (_, i) => makeNode(`deep-${i}`, i ? `deep-${i - 1}` : null, 0));
+const deepRecord = Object.fromEntries(deepNodes.map(node => [node.id, node]));
+const deepCopy = createMindMapCopyClipboard('board-102', [deepNodes[0].id], deepRecord, [], 42);
+assert.deepEqual(Object.keys(deepCopy.nodes), deepNodes.map(node => node.id));
+const deepPlan = planMindMapCopyPasteUnder({
+  clipboard: deepCopy, anchorTaskId: 'b', currentNodes: nodes, now: 43,
+  createTaskId: () => `deep-copy-${idSequence++}`, createNoteId: () => 'unused', createDependencyId: () => 'unused',
+});
+assert.equal(deepPlan.clonePlan.nodes.length, deepNodes.length);
+assert.equal(deepPlan.clonePlan.nodes[1].parentId, deepPlan.clonePlan.nodes[0].id);
+
 const baseContext: InteractionContext = {
   interactionId: 'dev-102-menu',
   location: { hostMode: 'mindmap', origin: 'mode-primary' },
@@ -208,7 +219,7 @@ assert.match(source.actionMenu, /'task\.paste-after': '貼上'/);
 assert.match(source.catalog, /id: 'task\.paste-after', label: '貼上'/);
 assert.match(source.catalog, /defaultMenu: false/);
 assert.match(source.store, /commitNodeBatch/);
-assert.match(source.store, /NodeBatchCommitStatus = 'committed' \| 'rejected' \| 'compensated' \| 'indeterminate'/);
+assert.match(source.store, /NodeBatchCommitStatus = 'committed' \| 'rejected' \| 'compensated' \| 'reconciled' \| 'indeterminate'/);
 assert.match(source.store, /projed\.mindmap\.batch-recovery\.v1/);
 assert.match(source.store, /expectedBeforeFingerprint/);
 assert.match(source.store, /expectedAfterFingerprint/);

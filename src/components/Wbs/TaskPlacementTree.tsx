@@ -22,6 +22,7 @@ export const buildTaskPlacementTreeRows = ({
   tasksById: Readonly<Record<string, TaskNode>>;
   parentPlacementId: string | null;
 }): TaskPlacementTreeRow[] => {
+  const seen = new Set<string>();
   const rows = [
     ...primaryTasks.map(task => ({
       task,
@@ -39,7 +40,11 @@ export const buildTaskPlacementTreeRows = ({
       .filter((row): row is TaskPlacementTreeRow & { reference: TaskTrackingReference } => Boolean(row.task)),
   ]
     .filter(row => !row.task.isArchived)
-    .filter((row, index, allRows) => allRows.findIndex(candidate => candidate.placementId === row.placementId) === index)
+    .filter(row => {
+      if (seen.has(row.placementId)) return false;
+      seen.add(row.placementId);
+      return true;
+    })
     .sort((left, right) => left.order - right.order || left.placementId.localeCompare(right.placementId));
   return rows;
 };

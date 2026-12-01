@@ -57,6 +57,16 @@ const GanttView = () => {
 
     // Subscribe to nodes so GanttView re-renders when task dates or orders change
     const nodes = useWbsStore(s => s.nodes);
+    const dependencies = useWbsStore(s => s.dependencies);
+    const { markers, incomingByTask } = useMemo(() => {
+        const incomingByTask = new Map<string, typeof dependencies>();
+        for (const dep of dependencies) {
+            const incoming = incomingByTask.get(dep.toId);
+            if (incoming) incoming.push(dep);
+            else incomingByTask.set(dep.toId, [dep]);
+        }
+        return { markers: useWbsStore.getState().getDependencyMarkers(), incomingByTask };
+    }, [dependencies]);
     const trackingReferences = useWbsStore(s => s.trackingReferences);
     const projectionTasks = useMemo(
         () => buildCollapsedProjectionTasks(Object.values(nodes), trackingReferences, activeBoardId || ''),
@@ -267,6 +277,8 @@ const GanttView = () => {
                                     <GanttTaskBar
                                         key={`${item.type}-${item.id}`}
                                         item={item}
+                                        dependencyMarkers={markers}
+                                        incomingDependencies={incomingByTask.get(item.id) ?? []}
                                         colWidth={colWidth}
                                         mode={mode}
                                         gridStart={gridStart}

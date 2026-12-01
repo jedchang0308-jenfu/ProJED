@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { createReadStream, realpathSync, statSync } from 'node:fs';
+import { createReadStream } from 'node:fs';
+import { realpath, stat } from 'node:fs/promises';
+import { pipeline } from 'node:stream/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
 
@@ -103,16 +105,16 @@ function inside(root: string, candidate: string): boolean {
   return candidate === root || candidate.startsWith(prefix);
 }
 
-function resolveStaticFile(root: string, relative: string): string | null {
+async function resolveStaticFile(root: string, relative: string): Promise<string | null> {
   try {
-    const path = realpathSync(resolve(root, relative));
-    return inside(root, path) && statSync(path).isFile() ? path : null;
+    const path = await realpath(resolve(root, relative));
+    return inside(root, path) && (await stat(path)).isFile() ? path : null;
   } catch {
     return null;
   }
 }
 
-function serveStatic(config: RuntimeConfig, request: IncomingMessage, response: ServerResponse): boolean {
+async function serveStatic(config: RuntimeConfig, request: IncomingMessage, response: ServerResponse): Promise<boolean> {
   if (request.method !== 'GET' && request.method !== 'HEAD') return false;
   let relative: string;
   try {
@@ -125,12 +127,16 @@ function serveStatic(config: RuntimeConfig, request: IncomingMessage, response: 
   const exactCandidates = relative.length === 0
     ? [config.entry === 'quick' ? 'quick-task/index.html' : 'index.html']
     : [relative, ...(relative.endsWith('/') ? [`${relative}index.html`] : [])];
-  let path = exactCandidates.map(candidate => resolveStaticFile(config.staticRoot, candidate)).find(Boolean) ?? null;
+  let path: string | null = null;
+  for (const candidate of exactCandidates) {
+    path = await resolveStaticFile(config.staticRoot, candidate);
+    if (path) break;
+  }
   if (!path && extname(relative) === '' && !relative.startsWith('assets/')) {
     const fallback = config.entry === 'quick' || relative === 'quick-task' || relative.startsWith('quick-task/')
       ? 'quick-task/index.html'
       : 'index.html';
-    path = resolveStaticFile(config.staticRoot, fallback);
+    path = await resolveStaticFile(config.staticRoot, fallback);
   }
   if (!path) return false;
   const extension = extname(path).toLowerCase();
@@ -140,7 +146,14 @@ function serveStatic(config: RuntimeConfig, request: IncomingMessage, response: 
     'cache-control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
   });
   if (request.method === 'HEAD') response.end();
-  else createReadStream(path).pipe(response);
+  else {
+    try {
+      await pipeline(createReadStream(path), response);
+    } catch {
+      // Headers are committed. A disconnected client or failed read ends this response.
+      response.destroy();
+    }
+  }
   return true;
 }
 
@@ -389,7 +402,7 @@ export function createKernelHttpServer(
       json(response, 404, { error: { code: 'ENDPOINT_UNAVAILABLE', requestId, retryable: false } }, requestId);
       return;
     }
-    if (serveStatic(config, request, response)) return;
+    if (await serveStatic(config, request, response)) return;
     json(response, 404, { code: 'ENDPOINT_UNAVAILABLE', requestId }, requestId);
   });
 

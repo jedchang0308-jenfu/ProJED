@@ -164,10 +164,12 @@ export const compareBackupSemantics = async (
   const actualTagNameById = new Map(
     source.tags.map(tag => [tag.id, tag.name.trim().toLocaleLowerCase()])
   );
-  const personRetention = new Map<string, boolean[]>();
+  const personRetention = new Map<string, boolean>();
   const recordPersonRetention = (id: string | undefined, retained: boolean) => {
     if (!id) return;
-    personRetention.set(id, [...(personRetention.get(id) ?? []), retained]);
+    const previous = personRetention.get(id);
+    if (previous !== undefined && previous !== retained) valid = false;
+    personRetention.set(id, retained);
   };
 
   const expectedTasks: unknown[] = [];
@@ -235,10 +237,7 @@ export const compareBackupSemantics = async (
     });
   });
 
-  const removedPeople = Array.from(personRetention.values()).filter(states => {
-    if (states.some(Boolean) && states.some(state => !state)) valid = false;
-    return states.every(state => !state);
-  }).length;
+  const removedPeople = Array.from(personRetention.values()).filter(retained => !retained).length;
   if (removedPeople !== result.counts.unresolvedPeople) valid = false;
 
   const expectedDependencies = packageValue.payload.dependencies.map(dependency => ({
@@ -650,6 +649,25 @@ const parsePayload = (value: unknown): BackupPayloadV2 => {
   };
 };
 
+// Task and reference IDs have separate namespaces. Only reuse paths already
+// checked within the current namespace and the current backup.
+function checkParentChain(
+  row: { sourceId: string; parentSourceId?: string | null },
+  rows: ReadonlyMap<string, { parentSourceId?: string | null }>,
+  checked: Set<string>,
+  cycleMessage: () => string,
+) {
+  if (checked.has(row.sourceId)) return;
+  const path = new Set([row.sourceId]);
+  let parentId = row.parentSourceId;
+  while (parentId && rows.has(parentId) && !checked.has(parentId)) {
+    if (path.has(parentId)) throw new BackupError('INVALID_FILE', cycleMessage());
+    path.add(parentId);
+    parentId = rows.get(parentId)?.parentSourceId;
+  }
+  for (const id of path) checked.add(id);
+}
+
 export const validateBackupPayload = (payload: BackupPayloadV2): void => {
   if (!isString(payload.board.title) || !payload.board.title.trim()) {
     throw new BackupError('INVALID_FILE', '看板名稱缺少有效文字。');
@@ -709,18 +727,12 @@ export const validateBackupPayload = (payload: BackupPayloadV2): void => {
   const referenceById = new Map(
     (payload.trackingReferences ?? []).map(reference => [reference.sourceId, reference])
   );
+  const checkedReferences = new Set<string>();
   (payload.trackingReferences ?? []).forEach(reference => {
-    const visited = new Set<string>([reference.sourceId]);
-    let parentId = reference.parentSourceId;
-    while (parentId && referenceById.has(parentId)) {
-      if (visited.has(parentId)) {
-        throw new BackupError('INVALID_FILE', `追蹤副本 ${reference.sourceId} 形成父位置循環。`);
-      }
-      visited.add(parentId);
-      parentId = referenceById.get(parentId)?.parentSourceId ?? null;
-    }
+    checkParentChain(reference, referenceById, checkedReferences, () => `追蹤副本 ${reference.sourceId} 形成父位置循環。`);
   });
 
+  const checkedTasks = new Set<string>();
   const taskById = new Map(payload.tasks.map(task => [task.sourceId, task]));
   payload.tasks.forEach(task => {
     if (task.parentSourceId && !taskIds.has(task.parentSourceId)) {
@@ -745,13 +757,7 @@ export const validateBackupPayload = (payload: BackupPayloadV2): void => {
     if (task.kanbanStageSourceId && !taskIds.has(task.kanbanStageSourceId)) {
       throw new BackupError('INVALID_FILE', `任務 ${task.sourceId} 的看板階段不存在。`);
     }
-    const visited = new Set<string>([task.sourceId]);
-    let parentId = task.parentSourceId;
-    while (parentId) {
-      if (visited.has(parentId)) throw new BackupError('INVALID_FILE', `任務 ${task.sourceId} 形成父子循環。`);
-      visited.add(parentId);
-      parentId = taskById.get(parentId)?.parentSourceId ?? null;
-    }
+    checkParentChain(task, taskById, checkedTasks, () => `任務 ${task.sourceId} 形成父子循環。`);
   });
 };
 

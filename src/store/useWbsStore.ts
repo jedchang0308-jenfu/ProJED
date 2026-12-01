@@ -500,18 +500,6 @@ const getDateShift = (fromDate: string | undefined, toDate: string | undefined) 
   return dayjs(toDate).diff(dayjs(fromDate), 'day');
 };
 
-const hasIncomingDateDependency = (
-  dependencies: Dependency[],
-  nodeId: string,
-  side: Dependency['toSide'],
-  exceptDepId?: string
-) =>
-  dependencies.some(dep =>
-    dep.id !== exceptDepId &&
-    dep.toId === nodeId &&
-    dep.toSide === side
-  );
-
 type TaskActivityDescriptor = {
   eventType: ActivityEventType;
   payload: Record<string, unknown>;
@@ -1491,36 +1479,19 @@ export const useWbsStore = create<WbsStore>((set, get) => ({
     if (!sourceNode || sourceNode.isArchived) return null;
 
     const includeInternalDependencies = options.includeInternalDependencies ?? true;
-    const visited = new Set<string>();
-    const sourceTree: TaskNode[] = [];
-
-    const collectTree = (nodeId: string) => {
-      if (visited.has(nodeId)) return;
-      visited.add(nodeId);
-
-      const node = state.nodes[nodeId];
-      if (!node || node.isArchived) return;
-
-      sourceTree.push(node);
-
-      const children = (state.parentNodesIndex[nodeId] || [])
-        .map(childId => state.nodes[childId])
-        .filter((child): child is TaskNode => Boolean(child) && !child.isArchived)
-        .sort((a, b) => a.order - b.order);
-
-      children.forEach(child => collectTree(child.id));
-    };
-
-    collectTree(id);
-    if (sourceTree.length === 0) return null;
-
-    const sourceIds = new Set(sourceTree.map(node => node.id));
-    const internalDependencies = state.dependencies.filter(dep =>
-      sourceIds.has(dep.fromId) && sourceIds.has(dep.toId)
-    );
-
-    if (includeInternalDependencies && internalDependencies.length > 0 && options.canCreateDependency === false) {
-      throw new Error('複製此任務需要建立依賴關係權限，否則無法完整複製子樹內部依賴。');
+    if (includeInternalDependencies && options.canCreateDependency === false) {
+      const sourceIds = new Set<string>();
+      const pending = [id];
+      while (pending.length) {
+        const taskId = pending.pop()!;
+        const node = state.nodes[taskId];
+        if (!node || node.isArchived || sourceIds.has(taskId)) continue;
+        sourceIds.add(taskId);
+        for (const childId of state.parentNodesIndex[taskId] || []) pending.push(childId);
+      }
+      if (state.dependencies.some(dep => sourceIds.has(dep.fromId) && sourceIds.has(dep.toId))) {
+        throw new Error('複製此任務需要建立依賴關係權限，否則無法完整複製子樹內部依賴。');
+      }
     }
 
     const now = Date.now();
@@ -2702,30 +2673,31 @@ export const useWbsStore = create<WbsStore>((set, get) => ({
 
   getNodeProgress: (id) => {
     const state = get();
-    const calculateProgress = (nodeId: string, visited: Set<string>): number => {
-      const node = state.nodes[nodeId];
-      if (!node) return 0;
-      if (visited.has(nodeId)) return getStatusProgress(node.status);
-
-      const nextVisited = new Set(visited);
-      nextVisited.add(nodeId);
-      const childrenIds = (state.parentNodesIndex[nodeId] || []).filter(childId => !nextVisited.has(childId));
-
-      // 無論是 Group 還是 Task，只要沒有子節點，進度就是依賴自身狀態
-      if (childrenIds.length === 0) {
-          return getStatusProgress(node.status);
+    if (!state.nodes[id]) return 0;
+    // Progress rounds at every level. Ignore only ancestors on the current
+    // path so a shared child still contributes to each of its parents.
+    const path = new Set([id]);
+    const stack = [{ id, nextChild: 0, count: 0, total: 0 }];
+    while (stack.length) {
+      const frame = stack[stack.length - 1];
+      const children = state.parentNodesIndex[frame.id] || [];
+      if (frame.nextChild < children.length) {
+        const childId = children[frame.nextChild++];
+        if (path.has(childId)) continue;
+        frame.count++;
+        if (state.nodes[childId]) {
+          path.add(childId);
+          stack.push({ id: childId, nextChild: 0, count: 0, total: 0 });
+        }
+        continue;
       }
-
-      // 只要有子節點，進度必須由下而上(Bottom-up) 遞迴彙總
-      let totalProgress = 0;
-      childrenIds.forEach(childId => {
-          totalProgress += calculateProgress(childId, nextVisited);
-      });
-
-      return Math.round(totalProgress / childrenIds.length);
-    };
-
-    return calculateProgress(id, new Set<string>());
+      const progress = frame.count ? Math.round(frame.total / frame.count) : getStatusProgress(state.nodes[frame.id].status);
+      path.delete(frame.id);
+      stack.pop();
+      if (stack.length === 0) return progress;
+      stack[stack.length - 1].total += progress;
+    }
+    return 0;
   },
 
   recalculateAncestorStatus: (nodeId) => {
@@ -2917,29 +2889,36 @@ export const useWbsStore = create<WbsStore>((set, get) => ({
   _applyDependencySchedule: (changedNodeId, _source = 'node') => {
       const state = get();
 
-      // B1 修復：改用 BFS 展開，只收集真正涉及 changedNodeId 的依賴鏈
-      // 設計意圖：從 changedNodeId 出發，沿「fromId → toId」方向 BFS 展開，
-      // 確保只重算受影響的下游任務，避免舊版條件 (|| state.nodes[...]) 幾乎恆為 truthy 的效能問題
-      const visitedNodes = new Set<string>();
+      if (!state.dependencies.some(dep => dep.fromId === changedNodeId)) return;
+
+      const outgoing = new Map<string, Set<Dependency>>();
+      const incoming = new Map<string, Dependency[]>();
+      for (const dep of state.dependencies) {
+          const from = outgoing.get(dep.fromId);
+          if (from) from.add(dep);
+          else outgoing.set(dep.fromId, new Set([dep]));
+          const to = incoming.get(dep.toId);
+          if (to) to.push(dep);
+          else incoming.set(dep.toId, [dep]);
+      }
+
+      // Preserve breadth-first order, including parallel edges, for date propagation.
       const queue = [changedNodeId];
+      const visitedNodes = new Set(queue);
       const relevantDeps: Dependency[] = [];
-
-      while (queue.length > 0) {
-          const currentId = queue.shift()!;
-          if (visitedNodes.has(currentId)) continue;
-          visitedNodes.add(currentId);
-
-          for (const dep of state.dependencies) {
-              if (dep.fromId === currentId && !relevantDeps.includes(dep)) {
-                  relevantDeps.push(dep);
-                  queue.push(dep.toId); // 繼續向下展開
+      for (let index = 0; index < queue.length; index++) {
+          for (const dep of outgoing.get(queue[index]) ?? []) {
+              relevantDeps.push(dep);
+              if (!visitedNodes.has(dep.toId)) {
+                  visitedNodes.add(dep.toId);
+                  queue.push(dep.toId);
               }
           }
       }
+      const hasOtherIncoming = (nodeId: string, side: Dependency['toSide'], exceptId: string) =>
+          incoming.get(nodeId)?.some(dep => dep.toSide === side && dep.id !== exceptId);
 
-      if (relevantDeps.length === 0) return;
-
-      let nextNodes = { ...state.nodes };
+      const nextNodes = { ...state.nodes };
       const changed: Record<string, Partial<TaskNode>> = {};
       const maxPasses = Math.max(relevantDeps.length * 2, 1);
 
@@ -2970,7 +2949,7 @@ export const useWbsStore = create<WbsStore>((set, get) => ({
                       if (
                           dep.toSide === 'start' &&
                           toNode.endDate &&
-                          !hasIncomingDateDependency(state.dependencies, toNode.id, 'end', dep.id)
+                          !hasOtherIncoming(toNode.id, 'end', dep.id)
                       ) {
                           nodeUpdates.endDate = dayjs(toNode.endDate).add(deltaDays, 'day').format('YYYY-MM-DD');
                       }
@@ -2978,7 +2957,7 @@ export const useWbsStore = create<WbsStore>((set, get) => ({
                       if (
                           dep.toSide === 'end' &&
                           toNode.startDate &&
-                          !hasIncomingDateDependency(state.dependencies, toNode.id, 'start', dep.id)
+                          !hasOtherIncoming(toNode.id, 'start', dep.id)
                       ) {
                           nodeUpdates.startDate = dayjs(toNode.startDate).add(deltaDays, 'day').format('YYYY-MM-DD');
                       }
@@ -3001,7 +2980,7 @@ export const useWbsStore = create<WbsStore>((set, get) => ({
                   persistedUpdates.status = scheduledNode.status;
               }
 
-              nextNodes = { ...nextNodes, [toNode.id]: scheduledNode };
+              nextNodes[toNode.id] = scheduledNode;
               changed[toNode.id] = {
                   ...(changed[toNode.id] || {}),
                   ...persistedUpdates,

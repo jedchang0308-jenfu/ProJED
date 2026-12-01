@@ -2,6 +2,7 @@ import type { TaskNode } from '../../types';
 import { TaskTrackingError } from './errors';
 import {
   activeTrackingReferences,
+  collectReferenceSubtree,
   assertTrackingReferenceInvariant,
   createTrackingReferenceId,
   getReferenceSubtree,
@@ -121,19 +122,7 @@ const getStoredReferenceSubtree = (
   removed: boolean,
 ) => {
   const eligible = references.filter(reference => Boolean(reference.removedAt) === removed);
-  const byParent = new Map<string | null, TaskTrackingReference[]>();
-  eligible.forEach(reference => {
-    byParent.set(reference.parentPlacementId, [...(byParent.get(reference.parentPlacementId) ?? []), reference]);
-  });
-  const result: TaskTrackingReference[] = [];
-  const visit = (placementId: string) => {
-    const reference = eligible.find(item => item.id === placementId);
-    if (!reference) return;
-    result.push(reference);
-    (byParent.get(reference.id) ?? []).forEach(child => visit(child.id));
-  };
-  visit(rootPlacementId);
-  return result;
+  return collectReferenceSubtree(eligible, rootPlacementId, 'stored');
 };
 
 const parseSource = (sourcePlacementId: string) => {

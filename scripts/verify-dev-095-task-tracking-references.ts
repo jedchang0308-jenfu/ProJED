@@ -9,6 +9,8 @@ import {
 } from '../src/features/taskTracking/localService';
 import {
   buildProjectionNodes,
+  buildWorkbenchProjectionTasks,
+  getReferenceSubtree,
   buildCollapsedProjectionTasks,
   buildExpandedProjectionTasks,
   buildTaskFilterNodesWithTrackingReferences,
@@ -139,6 +141,17 @@ const descendantReference = {
   order: moved!.order + 2,
   revision: 1,
 };
+const primaryPreferred = buildWorkbenchProjectionTasks(tasks, [moved!, secondPlacement], ['board-b', 'board-a']);
+assert.equal(primaryPreferred.filter(task => task.id === 'task-a').length, 1);
+assert.equal(primaryPreferred.find(task => task.id === 'task-a')?.isTrackingReference, undefined);
+const cyclicReferences = [{ ...moved!, parentPlacementId: secondPlacement.id }, secondPlacement];
+assert.throws(() => getReferenceSubtree(cyclicReferences, moved!.id),
+  (error: unknown) => error instanceof TaskTrackingError && error.code === 'CYCLE_DETECTED');
+const deepReferences = Array.from({ length: 8000 }, (_, i) => ({
+  ...moved!, id: `ref-${i}`, parentPlacementId: i ? `ref-${i - 1}` : null,
+}));
+assert.deepEqual(getReferenceSubtree(deepReferences, 'ref-0').map(row => row.id), deepReferences.map(row => row.id));
+
 const archivedSourceTasks = tasks.map(task => task.id === 'task-a' ? { ...task, isArchived: true } : task);
 const archivedProjection = buildExpandedProjectionTasks(
   archivedSourceTasks,

@@ -1,7 +1,7 @@
 import type { TaskNode } from '../../types';
 import type { HierarchicalTaskViewItem } from '../../utils/taskHierarchy';
 import { buildTaskPlacementTreeRows } from '../../components/Wbs/TaskPlacementTree';
-import { isCanonicalTaskEffectivelyVisible } from '../taskTracking/model';
+import { createTaskVisibilityCheck } from '../taskTracking/model';
 import type { TaskTrackingReference } from '../taskTracking/types';
 
 export type GoalTaskRow = HierarchicalTaskViewItem & {
@@ -26,35 +26,46 @@ export function buildGoalTaskRows({
   const referencesByParent = new Map<string | null, TaskTrackingReference[]>();
   if (references.length) {
     const tasksById = new Map(Object.values(nodes).map(task => [task.id, task]));
+    const isVisible = createTaskVisibilityCheck(tasksById);
     for (const reference of references) {
       if (reference.boardId !== boardId || reference.removedAt || !visibleTaskIds.has(reference.taskId)) continue;
       const task = nodes[reference.taskId];
-      if (!task || !isCanonicalTaskEffectivelyVisible(task, tasksById)) continue;
+      if (!task || !isVisible(task)) continue;
       const group = referencesByParent.get(reference.parentPlacementId) ?? [];
       group.push(reference);
       referencesByParent.set(reference.parentPlacementId, group);
     }
   }
-  const visit = (primaryIds: readonly string[], parentPlacementId: string | null, rowParentId: string | null, level: number) => {
+  const childrenOf = (primaryIds: readonly string[], parentPlacementId: string | null) => {
     const primaryTasks = primaryIds.flatMap(id => {
       const task = nodes[id];
       return task?.boardId === boardId && visibleTaskIds.has(id) ? [task] : [];
     });
-    for (const { task, reference, placementId } of buildTaskPlacementTreeRows({
+    return buildTaskPlacementTreeRows({
       primaryTasks, trackingReferences: referencesByParent.get(parentPlacementId) ?? [], tasksById: nodes, parentPlacementId,
-    })) {
-      if (visited.has(placementId)) continue;
-      visited.add(placementId);
-      const rowId = reference?.id ?? task.id;
-      const childIds = reference ? [] : parentNodesIndex[task.id] ?? [];
-      const type = level === 0 ? 'list' : level === 1 ? 'card' : 'checklist';
-      rows.push({
-        ...task, rowId, rowParentId, reference, type, row: rows.length, level,
-        hasChildren: childIds.length > 0 || referencesByParent.has(placementId),
-      });
-      if (!collapsedIds.has(rowId)) visit(childIds, placementId, rowId, level + 1);
-    }
+    });
   };
-  visit([...(parentNodesIndex[boardId] ?? []), ...(parentNodesIndex.root ?? [])], null, null, 0);
+  const roots = [...(parentNodesIndex[boardId] ?? []), ...(parentNodesIndex.root ?? [])];
+  const pending = childrenOf(roots, null).reverse().map(placement => ({
+    placement, rowParentId: null as string | null, level: 0,
+  }));
+  while (pending.length) {
+    const { placement: { task, reference, placementId }, rowParentId, level } = pending.pop()!;
+    if (visited.has(placementId)) continue;
+    visited.add(placementId);
+    const rowId = reference?.id ?? task.id;
+    const childIds = reference ? [] : parentNodesIndex[task.id] ?? [];
+    const type = level === 0 ? 'list' : level === 1 ? 'card' : 'checklist';
+    rows.push({
+      ...task, rowId, rowParentId, reference, type, row: rows.length, level,
+      hasChildren: childIds.length > 0 || referencesByParent.has(placementId),
+    });
+    if (!collapsedIds.has(rowId) && (childIds.length || referencesByParent.has(placementId))) {
+      const children = childrenOf(childIds, placementId);
+      for (let i = children.length - 1; i >= 0; i--) {
+        pending.push({ placement: children[i], rowParentId: rowId, level: level + 1 });
+      }
+    }
+  }
   return rows;
 }

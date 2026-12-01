@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 
 const files = {
   resultProjection: 'src/features/taskFilters/resultProjection.ts',
+  optionSource: 'src/features/taskFilters/optionSource.ts',
   assigneeOptions: 'src/features/taskFilters/assigneeOptions.ts',
   index: 'src/features/taskFilters/index.ts',
   boardView: 'src/components/BoardView.tsx',
@@ -84,7 +85,7 @@ assert(
 assert(
   'Task Workbench lists filtered placed ids in the due-date sorted placed task list and keeps unplaced separate',
   source.taskWorkbench.includes('projectTaskFilterResults') &&
-    (source.taskWorkbench.includes('isTaskEffectivelyVisible') || source.taskWorkbench.includes('buildWorkbenchProjectionTasks')) &&
+    (source.taskWorkbench.includes('isTaskEffectivelyVisible') || source.taskWorkbench.includes('readWorkbenchTasks(boardScopeIds)')) &&
     source.taskWorkbench.includes('filterProjectionByBoardId') &&
     source.taskWorkbench.includes('loadedPlacedTasks') &&
     source.taskWorkbench.includes('visiblePlacedTasks') &&
@@ -95,7 +96,7 @@ assert(
     source.taskWorkbench.includes('data-task-workbench-all-task-card') &&
     source.taskWorkbench.includes('placement="placed"') &&
     (source.taskWorkbench.includes('filterProjectionByBoardId.get(task.boardId)?.matchedTaskIds.has(task.id)') ||
-      (source.taskWorkbench.includes('buildWorkbenchProjectionTasks') && source.taskWorkbench.includes('matchedTaskIds.add(taskId)'))) &&
+      (source.taskWorkbench.includes('readWorkbenchTasks(boardScopeIds)') && source.taskWorkbench.includes('matchedTaskIds.add(taskId)'))) &&
     !source.taskWorkbench.includes('mergeUnplacedTasks') &&
     !source.taskWorkbench.includes('sortTasksByDueDate(mergeUnplacedTasks') &&
     !source.taskWorkbench.includes('loadedBoardTasks.filter(task => matchesTaskFilters'),
@@ -121,10 +122,12 @@ assert(
     source.assigneeOptions.includes('member.boardId !== boardId') &&
     source.assigneeOptions.includes('node.boardId !== boardId') &&
     source.statusFilterBar.includes('createBoardAssigneeFilterOptions(activeBoardId, boardMembers, nodes, workspaceMembers, filters.people.ids)') &&
-    source.taskWorkbench.includes('createBoardAssigneeFilterOptions(selectedBoardId, filterOptionSource.boardMembers, nodes, filterOptionSource.workspaceMembers, selectedFilters.people.ids)') &&
-    source.taskWorkbench.includes('memberService.listBoardMembers(workspaceId, boardId)') &&
+    source.taskWorkbench.includes('createBoardAssigneeFilterOptions(selectedBoardId, scopedFilterOptions.boardMembers, nodes, scopedFilterOptions.workspaceMembers, selectedFilters.people.ids)') &&
+    source.taskWorkbench.includes('loadBoardFilterOptions(workspaceId, boardId,') &&
+    source.taskWorkbench.includes('listBoardMembers: memberService.listBoardMembers') &&
+    source.optionSource.includes('reads.listBoardMembers(workspaceId, boardId)') &&
     source.taskWorkbench.includes('selectedWorkspaceId: selectedBoardOption?.workspaceId ?? null') &&
-    source.taskWorkbench.includes('optionSourceBoardId: filterOptionSource.boardId'),
+    source.taskWorkbench.includes('optionSourceBoardId: scopedFilterOptions.boardId'),
 );
 
 assert(

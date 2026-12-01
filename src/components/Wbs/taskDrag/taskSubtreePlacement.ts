@@ -3,13 +3,13 @@ import type { BatchNodeUpdates } from '../../../store/useWbsStore';
 import { collectTaskDragDescendantIds } from './taskDragScope';
 
 const buildSubtreeParentIndex = (nodesRecord: Record<string, TaskNode>) => {
-  const parentIndex: Record<string, string[]> = {};
+  const parentIndex: Record<string, string[]> = Object.create(null);
   Object.values(nodesRecord)
     .filter(node => node && !node.isArchived && Boolean(node.parentId))
     .sort((left, right) => (left.order ?? 0) - (right.order ?? 0))
     .forEach((node) => {
       const parentId = node.parentId as string;
-      parentIndex[parentId] = [...(parentIndex[parentId] || []), node.id];
+      (parentIndex[parentId] ??= []).push(node.id);
     });
   return parentIndex;
 };
