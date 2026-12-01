@@ -327,7 +327,7 @@ const signInWithLocalSupabasePassword = async (): Promise<FirestoreUser> => {
 };
 
 export const authService = {
-  signInWithGoogle: async (signal?: AbortSignal): Promise<FirestoreUser | null> => {
+  signInWithGoogle: async (signal?: AbortSignal, rememberDevice = false): Promise<FirestoreUser | null> => {
     if (isLocalTestAuth()) {
       return signInWithLocalTestUser();
     }
@@ -338,7 +338,7 @@ export const authService = {
       } catch (error) {
         if (error instanceof HttpApiError && shouldStartFreshLogin(error.status, error.code)) {
           const returnPath = `${window.location.pathname}${window.location.search}`;
-          const authorizationUrl = await httpSessionService.startLogin('main', returnPath, signal);
+          const authorizationUrl = await httpSessionService.startLogin('main', returnPath, signal, rememberDevice);
           signal?.throwIfAborted();
           window.location.assign(authorizationUrl);
           return null;

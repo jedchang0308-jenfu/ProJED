@@ -6,24 +6,52 @@ import { RuntimeDatabase, type DatabaseLease, type ExpectedMigration } from '../
 import { createKernelHttpServer } from '../../../server/http.js';
 import { acceptedMigrationLedgers, migrationLedgerMatches, runtimeMigrationPolicy } from '../../../server/migrationCompatibility.js';
 
-const profile = JSON.parse(readFileSync('config/dev-139/s3-read-disposable.profile.json', 'utf8')) as SourceProfile;
+const currentProfile = JSON.parse(readFileSync('config/dev-139/s3-read-disposable.profile.json', 'utf8')) as SourceProfile;
+// Keep the exact 0052 -> 0053 bridge fixture. New device runtimes require 0054.
+const profile = { ...currentProfile, migrations: currentProfile.migrations.slice(0, 53) };
 const expected = profile.migrations.map(({ version, path }) => ({ version, checksum: sha256(readFileSync(path)) }));
-const config = {
-  env: 'disposable', entry: 'main', databaseUrl: 'postgres://unused@127.0.0.1:1/unused', profile,
-  binding: { databaseName: 'unused', runtimeRole: 'projed_runtime_disposable',
+const config: RuntimeConfig = {
+  env: 'disposable', entry: 'main', host: '127.0.0.1', port: 0,
+  databaseUrl: 'postgres://unused@127.0.0.1:1/unused', profilePath: 'fixture-profile', profile,
+  bindingPath: 'fixture-binding', staticRoot: 'fixture-static',
+  binding: { databaseName: 'unused', databasePort: 1, runtimeRole: 'projed_runtime_disposable',
+    profileSha256: 'a'.repeat(64), staticFixtureSha256: 'b'.repeat(64),
     migrationSha256: Object.fromEntries(profile.migrations.map(({ path }, index) => [path, expected[index]!.checksum])) },
-} as RuntimeConfig;
+};
 const campaign = { campaign: 'fixture', routes: [] };
 const clone = () => expected.map(value => ({ ...value }));
 
+test('device runtime requires its complete 0054 ledger even with the origin campaign disabled', () => {
+  const currentExpected = currentProfile.migrations.map(({ version, path }) => ({ version, checksum: sha256(readFileSync(path)) }));
+  const currentConfig = { ...config, profile: currentProfile, binding: { ...config.binding,
+    migrationSha256: Object.fromEntries(currentProfile.migrations.map(({ path }, index) => [path, currentExpected[index]!.checksum])) } };
+  for (const policy of [undefined, 'strict', 'origin-switch-disabled'] as const) {
+    const accepted = acceptedMigrationLedgers(currentExpected, currentConfig, policy);
+    assert.deepEqual(accepted.map(value => value.length), [54]);
+    assert.equal(migrationLedgerMatches(currentExpected, accepted), true);
+    assert.equal(migrationLedgerMatches(currentExpected.slice(0, 53), accepted), false);
+    assert.equal(migrationLedgerMatches(currentExpected.slice(0, 52), accepted), false);
+  }
+});
+
 test('only disabled campaign permits the pinned full 52 or 53 snapshots; default remains strict', () => {
   const accepted = acceptedMigrationLedgers(expected, config, runtimeMigrationPolicy(null));
-  assert.deepEqual(accepted.map(value => value.length), [53, 52]);
+  assert.deepEqual(accepted.map(value => value.length), [53, 52, 54]);
   assert.equal(migrationLedgerMatches(expected, accepted), true);
   assert.equal(migrationLedgerMatches(expected.slice(0, 52), accepted), true);
   for (const policy of [undefined, runtimeMigrationPolicy(campaign)] as const) {
     assert.equal(migrationLedgerMatches(expected.slice(0, 52), acceptedMigrationLedgers(expected, config, policy)), false);
     assert.equal(migrationLedgerMatches(expected, acceptedMigrationLedgers(expected, config, policy)), true);
+  }
+});
+
+test('v1 bridge accepts only the exact additive device migration after its complete ledger', () => {
+  const device = { version: '0054_remembered_device_session_v1', checksum: 'e8c1701f7feedd55f23237fcfad8ac50feee379af262b0265288b8eefa8d9d73' };
+  for (const policy of ['strict', 'origin-switch-disabled'] as const) {
+    const accepted = acceptedMigrationLedgers(expected, config, policy);
+    assert.equal(migrationLedgerMatches([...expected, device], accepted), true);
+    assert.equal(migrationLedgerMatches([...expected, { ...device, checksum: '0'.repeat(64) }], accepted), false);
+    assert.equal(migrationLedgerMatches([...expected.slice(1), device], accepted), false);
   }
 });
 

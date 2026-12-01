@@ -22,7 +22,7 @@ const useAuthStore = create<AuthStore>((set, get) => ({
   signingIn: false,
   error: null,
   
-  signInWithGoogle: async () => {
+  signInWithGoogle: async (rememberDevice = false) => {
     if (get().signingIn || get().loading) return;
     const generation = ++authGeneration;
     loginController = new AbortController();
@@ -36,7 +36,7 @@ const useAuthStore = create<AuthStore>((set, get) => ({
       set({ signingIn: false, error: '登入未完成，請重試。' });
     }, 60_000);
     try {
-      const user = await authService.signInWithGoogle(signal);
+      const user = await authService.signInWithGoogle(signal, rememberDevice);
       if (generation !== authGeneration) return;
       if (!user && isHttpBackend) return;
       clearLoginAttempt();
