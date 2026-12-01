@@ -81,7 +81,7 @@ const collaborationReads = new CollaborationReadRepository();
 const collaborationCommands = new CollaborationWriteRepository(repository);
 const recordActivity = new RecordActivityRepository();
 await database.assertRuntimeBoundary(expected);
-await verifyOriginMigrationBridgePostgres(database, config, config.profile.migrations.length as 53 | 54);
+await verifyOriginMigrationBridgePostgres(database, config, config.profile.migrations.length as 53 | 54 | 55);
 await verifyGoogleMappingsPostgres(database);
 await verifyAppSessionsPostgres(database,config);
 await verifyLegacyEntryMappingSessionsPostgres(config);
@@ -629,7 +629,7 @@ try {
          'unplaced_tasks', 'task_workbench_placement_operations',
          'task_tracking_references', 'task_tracking_reference_staging',
          'task_tracking_reference_operations', 'backup_import_executions',
-         'account_board_task_filter_preferences', 'calendar_subscriptions'
+         'account_board_task_filter_preferences', 'calendar_subscriptions', 'dependency_schedule_operations'
        )
      ORDER BY c.relname
   `);
@@ -637,6 +637,7 @@ try {
     { relname: 'account_board_task_filter_preferences', relrowsecurity: true, relforcerowsecurity: true },
     { relname: 'backup_import_executions', relrowsecurity: true, relforcerowsecurity: true },
     { relname: 'calendar_subscriptions', relrowsecurity: true, relforcerowsecurity: true },
+    { relname: 'dependency_schedule_operations', relrowsecurity: true, relforcerowsecurity: true },
     { relname: 'task_tracking_reference_operations', relrowsecurity: true, relforcerowsecurity: true },
     { relname: 'task_tracking_reference_staging', relrowsecurity: true, relforcerowsecurity: true },
     { relname: 'task_tracking_references', relrowsecurity: true, relforcerowsecurity: true },

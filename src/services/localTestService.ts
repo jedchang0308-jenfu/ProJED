@@ -26,9 +26,16 @@ import { getLocalTestProfileOverride } from './localTestProfileService';
 import { MeetingDraftCheckpointError } from './meetingDraftRecoveryService';
 import { projectBoardTaskOrder, type BoardTaskOrderCommand } from '../features/taskCreation/boardTaskOrder';
 import { areTaskNoteSnapshotsEqual, taskNoteSnapshotFromNode } from '../utils/taskNotePersistence';
+import { parseScheduleCommand, sameScheduleSnapshot, scheduleSnapshot, type ScheduleCommand } from '../../shared/dependencySchedule';
 
 const WORKSPACES_KEY = 'projed-local-test.workspaces';
 const NODES_KEY = 'projed-local-test.nodes';
+type ScheduleLocalEnvelope = { format: 'schedule-v1'; nodes: Record<string, TaskNode>; receipts: Record<string, string>; activities: ActivityEvent[] };
+const readNodeEnvelope = (): ScheduleLocalEnvelope => {
+  const value = readJson<ScheduleLocalEnvelope | Record<string, TaskNode>>(NODES_KEY, {});
+  if ('format' in value && value.format === 'schedule-v1') return value as ScheduleLocalEnvelope;
+  return { format: 'schedule-v1', nodes: value as Record<string, TaskNode>, receipts: {}, activities: [] };
+};
 const DEPENDENCIES_KEY = 'projed-local-test.dependencies';
 const TAGS_KEY = 'projed-local-test.tags';
 const BOARD_MEMBERS_KEY = 'projed-local-test.boardMembers';
@@ -150,13 +157,16 @@ const normalizeKanbanStageReferences = (nodes: Record<string, TaskNode>) => {
   return changed ? normalized : nodes;
 };
 const readNodes = () => {
-  const nodes = readJson<Record<string, TaskNode>>(NODES_KEY, {});
+  const nodes = readNodeEnvelope().nodes;
   const sanitized = sanitizeNodes(nodes);
   const normalized = normalizeKanbanStageReferences(sanitized);
-  if (normalized !== nodes) writeJson(NODES_KEY, normalized);
+  if (normalized !== nodes) writeNodes(normalized);
   return normalized;
 };
-const writeNodes = (nodes: Record<string, TaskNode>) => writeJson(NODES_KEY, nodes);
+const writeNodes = (nodes: Record<string, TaskNode>) => {
+  const stored = readJson<ScheduleLocalEnvelope | Record<string, TaskNode>>(NODES_KEY, {});
+  writeJson(NODES_KEY, 'format' in stored && stored.format === 'schedule-v1' ? { ...stored, nodes } : nodes);
+};
 const readDependencies = () => readJson<Dependency[]>(DEPENDENCIES_KEY, []);
 const writeDependencies = (dependencies: Dependency[]) => writeJson(DEPENDENCIES_KEY, dependencies);
 const readTags = () => readJson<TaskTag[]>(TAGS_KEY, []);
@@ -176,7 +186,10 @@ const readKnowledgeRecords = () => {
   return supportedRecords;
 };
 const writeKnowledgeRecords = (records: KnowledgeRecord[]) => writeJson(KNOWLEDGE_RECORDS_KEY, records);
-const readActivityEvents = () => readJson<ActivityEvent[]>(ACTIVITY_EVENTS_KEY, []);
+const readActivityEvents = () => {
+  const events = [...readJson<ActivityEvent[]>(ACTIVITY_EVENTS_KEY, []), ...readNodeEnvelope().activities];
+  return [...new Map(events.map(event => [event.id, event])).values()].sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
+};
 const writeActivityEvents = (events: ActivityEvent[]) => writeJson(ACTIVITY_EVENTS_KEY, events);
 const getBoardMemberKey = (workspaceId: string, boardId: string) => `${workspaceId}:${boardId}`;
 const readCurrentLocalUserId = () =>
@@ -734,6 +747,61 @@ export const localTestBoardService = {
 };
 
 export const localTestNodeService = {
+  commitDependencySchedule: async (workspaceId: string, boardId: string, input: ScheduleCommand, accountId: string, readOnly = false, canLogActivity = true) => {
+    const command = parseScheduleCommand(input);
+    const envelope = readNodeEnvelope();
+    const receiptId = `${accountId}:${workspaceId}:${boardId}:${command.operationId}`;
+    const fingerprint = JSON.stringify(command);
+    const receipt = envelope.receipts[receiptId];
+    if (receipt && receipt !== fingerprint) throw Object.assign(new Error('OPERATION_ID_CONFLICT'), { code: 'OPERATION_ID_CONFLICT' });
+    const canonical = () => command.updates.flatMap(update => {
+      const node = envelope.nodes[update.id];
+      return node?.workspaceId === workspaceId && node.boardId === boardId ? [node] : [];
+    });
+    if (readOnly && consumeTaskPersistenceReadbackFault('unavailable-once')) throw new Error('local-test schedule readback unavailable');
+    if (readOnly || receipt) return { status: receipt ? 'applied' as const : 'not-applied' as const, nodes: canonical() };
+    for (const guard of command.guards ?? []) {
+      const source = envelope.nodes[guard.id];
+      if (!source || source.workspaceId !== guard.workspaceId || source.boardId !== guard.boardId
+        || !sameScheduleSnapshot(scheduleSnapshot(source), guard.expected)) throw Object.assign(new Error('TARGET_CHANGED'), { code: 'TARGET_CHANGED' });
+    }
+    if (consumeTaskNodeFault('batch-once')) throw new Error('local-test schedule group rejected');
+    const before = canonical();
+    for (const update of command.updates) {
+      const node = before.find(task => task.id === update.id);
+      if (!node || node.isArchived || !sameScheduleSnapshot(scheduleSnapshot(node), update.expected)) {
+        throw Object.assign(new Error('TARGET_CHANGED'), { code: 'TARGET_CHANGED' });
+      }
+      const next = { ...scheduleSnapshot(node), ...update.data };
+      if (next.startDate && next.endDate && next.startDate > next.endDate) throw new Error('INVALID_SCHEDULE_DATES');
+    }
+    for (const update of command.updates) {
+      const node = envelope.nodes[update.id];
+      const after: TaskNode = { ...node, startDate: update.data.startDate === null ? undefined : update.data.startDate ?? node.startDate,
+        endDate: update.data.endDate === null ? undefined : update.data.endDate ?? node.endDate,
+        status: (update.data.status ?? node.status) as TaskNode['status'], updatedAt: Date.now() };
+      envelope.nodes[update.id] = after;
+      if (sameScheduleSnapshot(scheduleSnapshot(node), scheduleSnapshot(after))) continue;
+      const log = (eventType: ActivityEvent['eventType'], from: Record<string, unknown>, to: Record<string, unknown>) => {
+        if (!canLogActivity) return;
+        envelope.activities.push({ id: `${command.operationId}:${update.id}:${eventType}`, workspaceId, boardId, actorId: accountId,
+          eventType, entityTable: 'wbs_items', entityId: update.id, createdAt: Date.now(),
+          payload: { source: 'dependency_schedule', operationId: command.operationId, taskId: node.id, taskTitle: node.title, before: from, after: to } });
+      };
+      if (node.startDate !== after.startDate || node.endDate !== after.endDate) log('task_dates_changed',
+        { startDate: node.startDate ?? null, endDate: node.endDate ?? null }, { startDate: after.startDate ?? null, endDate: after.endDate ?? null });
+      if (node.status !== after.status) log('task_status_changed', { status: node.status }, { status: after.status });
+    }
+    envelope.receipts[receiptId] = fingerprint;
+    envelope.activities = envelope.activities.slice(-1000);
+    if (consumeTaskPersistenceFault('timeout-no-commit-once')) return new Promise<never>(() => {});
+    // One storage assignment commits tasks, activity and receipt in the simulator.
+    const serialized = JSON.stringify(envelope);
+    localStorage.setItem(NODES_KEY, serialized);
+    if (localStorage.getItem(NODES_KEY) !== serialized) throw new Error('LOCAL_SCHEDULE_WRITE_FAILED');
+    if (consumeTaskPersistenceFault('timeout-commit-once')) return new Promise<never>(() => {});
+    return { status: 'applied' as const, nodes: canonical() };
+  },
   commitBoardOrder: async (command: BoardTaskOrderCommand, canEdit: boolean) => {
     const nodes = readNodes();
     const result = projectBoardTaskOrder(command, Object.values(nodes), canEdit);

@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { getDependencyScheduleRecoverySnapshot, subscribeDependencyScheduleRecovery } from '../features/dependencySchedule/runtime';
 import useDialogStore from '../store/useDialogStore';
 import useRecordStore from '../store/useRecordStore';
 import useRagStore from '../store/useRagStore';
@@ -44,6 +45,28 @@ const isInlineEditorActive = () => {
 
 const PwaReloadSafetyOwners: React.FC<{ currentView: ViewMode; userId: string | null }> = ({ currentView, userId }) => {
   const [, setDomRevision] = useState(0);
+  const schedule = useSyncExternalStore(subscribeDependencyScheduleRecovery, getDependencyScheduleRecoverySnapshot);
+  const scheduleOwner = useMemo(() => {
+    const getSnapshot = (): PwaReloadSafetyOwnerSnapshot => {
+      const current = getDependencyScheduleRecoverySnapshot();
+      const pending = Boolean(current.inFlight || current.error || current.operations.some(op => op.accountId === userId));
+      return {
+        ownerId: 'dependency-schedule', state: pending ? 'dirty' : 'safe',
+        reasonCodes: pending ? ['PENDING_WRITE'] : [], revision: current.revision,
+      };
+    };
+    return {
+      ownerId: 'dependency-schedule' as const, getSnapshot,
+      prepareForReload: async () => {
+        const current = getSnapshot();
+        return current.state === 'safe'
+          ? { ok: true as const, revision: current.revision }
+          : { ok: false as const, code: 'OWNER_ACTION_REQUIRED' as const };
+      },
+    };
+  }, [userId]);
+  usePwaReloadSafetyOwner(scheduleOwner);
+
 
   useEffect(() => {
     const bump = () => setDomRevision(value => value + 1);
@@ -229,7 +252,7 @@ const PwaReloadSafetyOwners: React.FC<{ currentView: ViewMode; userId: string | 
 
   useEffect(() => {
     refreshPwaReloadSafety(currentView);
-  }, [backupReasons, calendarReasons, currentView, dialogReasons, inlineReasons, inviteReasons, ragReasons, recordReasons, taskDetailsReasons, taskDragReasons, userId]);
+  }, [backupReasons, calendarReasons, currentView, dialogReasons, inlineReasons, inviteReasons, ragReasons, recordReasons, schedule.revision, taskDetailsReasons, taskDragReasons, userId]);
 
   return null;
 };

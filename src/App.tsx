@@ -43,6 +43,7 @@ import { createBoardAssigneeFilterOptions } from './features/taskFilters';
 import { PwaReloadSafetyBridge, PwaReloadSafetyOwners } from './components/PwaReloadSafetyBridge';
 import { GoalCellSessionProvider, GoalCellRecoveryNotice } from './components/GoalCellSessionProvider';
 import MeetingDraftRecoveryNotice from './components/Records/MeetingDraftRecoveryNotice';
+import { ScheduleRecoveryNotice } from './components/ScheduleRecoveryNotice';
 import { getPwaReloadSafetySnapshot, refreshPwaReloadSafety } from './services/pwaReloadSafety';
 import { httpApiClient } from './services/httpApi/backend';
 
@@ -377,6 +378,7 @@ function AppContent() {
         <PwaReloadSafetyOwners currentView={currentView} userId={userId} />
         <MainLayout>
           <GoalCellRecoveryNotice />
+          <ScheduleRecoveryNotice />
           <Suspense fallback={<div className="flex h-full items-center justify-center text-sm text-slate-500">載入中...</div>}>
             {renderContent()}
           </Suspense>

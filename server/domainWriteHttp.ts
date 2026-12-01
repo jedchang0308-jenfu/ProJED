@@ -27,7 +27,7 @@ export interface DomainWriteHttpResult {
 type DomainWriteOperation =
   | { kind: 'task-create'; workspaceRef: string; boardRef: string }
   | { kind: 'task-update' | 'task-delete'; workspaceRef: string; boardRef: string; itemRef: string }
-  | { kind: 'task-batch' | 'task-order'; workspaceRef: string; boardRef: string }
+  | { kind: 'task-batch' | 'task-order' | 'task-schedule' | 'task-schedule-status'; workspaceRef: string; boardRef: string }
   | { kind: 'task-notes'; workspaceRef: string; boardRef: string; itemRef: string }
   | { kind: 'task-tags'; workspaceRef: string; boardRef: string; itemRef: string }
   | { kind: 'tag-create'; workspaceRef: string }
@@ -72,6 +72,8 @@ function operationFor(rawUrl: string | undefined, method: string | undefined): D
   if (parts.length === 8 && parts[7] === 'tasks' && method === 'POST') return { kind: 'task-create', workspaceRef, boardRef };
   if (parts.length === 8 && parts[7] === 'tasks:batch-update' && method === 'POST') return { kind: 'task-batch', workspaceRef, boardRef };
   if (parts.length === 8 && parts[7] === 'tasks:commit-order' && method === 'POST') return { kind: 'task-order', workspaceRef, boardRef };
+  if (parts.length === 8 && parts[7] === 'tasks:commit-schedule' && method === 'POST') return { kind: 'task-schedule', workspaceRef, boardRef };
+  if (parts.length === 8 && parts[7] === 'tasks:schedule-status' && method === 'POST') return { kind: 'task-schedule-status', workspaceRef, boardRef };
   if (parts.length === 8 && parts[7] === 'dependencies' && method === 'POST') {
     return { kind: 'dependency-create', workspaceRef, boardRef };
   }
@@ -96,7 +98,7 @@ function operationFor(rawUrl: string | undefined, method: string | undefined): D
 
 function isWriteShape(rawUrl: string | undefined): boolean {
   return rawUrl?.startsWith('/api/v1/workspaces/') === true
-    && (/\/(?:tasks(?::batch-update|:commit-order)?|dependencies|tags)(?:\/|$)/.test(rawUrl));
+    && (/\/(?:tasks(?::batch-update|:commit-order|:commit-schedule|:schedule-status)?|dependencies|tags)(?:\/|$)/.test(rawUrl));
 }
 
 function errorResult(error: unknown, requestId: string): DomainWriteHttpResult {
@@ -202,6 +204,8 @@ export function createDomainWriteHttpDispatcher(
           case 'task-update': return repository.updateTask(port, operation.workspaceRef, operation.boardRef, operation.itemRef, body as DomainTaskUpdate);
           case 'task-delete': return repository.deleteTask(port, operation.workspaceRef, operation.boardRef, operation.itemRef);
           case 'task-order': return repository.commitBoardOrder(port,operation.workspaceRef,operation.boardRef,body);
+          case 'task-schedule': return repository.commitDependencySchedule(port, operation.workspaceRef, operation.boardRef, body);
+          case 'task-schedule-status': return repository.commitDependencySchedule(port, operation.workspaceRef, operation.boardRef, body, true);
           case 'task-notes': return repository.compareAndSetTaskNotes(port,operation.workspaceRef,operation.boardRef,operation.itemRef,body);
           case 'task-batch': {
             if (!Array.isArray(body.updates)) throw new KernelError('DOMAIN_DATA_INVALID', 'Task updates are required', 400);

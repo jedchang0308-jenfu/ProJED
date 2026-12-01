@@ -2,8 +2,11 @@ import type { Dependency, TaskNode, TaskTag, TaskNoteCompareAndSetResult, TaskNo
 import type { BoardTaskOrderCommand, BoardTaskOrderResult } from '../../features/taskCreation/boardTaskOrder';
 import { parseHttpDependency, parseHttpTag, parseHttpTask } from './domainReadAdapter';
 import { HttpApiClient } from './httpApiClient';
+import type { ScheduleCommand } from '../../../shared/dependencySchedule';
+import type { ScheduleGroupResult } from '../../features/dependencySchedule/recovery';
 
 export interface ProjedDomainWriteAdapter {
+  commitDependencySchedule(workspaceRef: string, boardRef: string, command: ScheduleCommand, readOnly?: boolean, signal?: AbortSignal): Promise<ScheduleGroupResult>;
   commitBoardOrder(command: BoardTaskOrderCommand, signal?: AbortSignal): Promise<BoardTaskOrderResult>;
   compareAndSetNotes(workspaceRef: string, boardRef: string, taskRef: string, expected: TaskNotePersistenceSnapshot, next: TaskNotePersistenceSnapshot, signal?: AbortSignal): Promise<TaskNoteCompareAndSetResult>;
   createTask(workspaceRef: string, boardRef: string, task: TaskNode, signal?: AbortSignal): Promise<TaskNode>;
@@ -95,6 +98,12 @@ function taskUpdateBody(updates: Partial<TaskNode>): Record<string, unknown> {
 
 export function createHttpDomainWriteAdapter(client: HttpApiClient): ProjedDomainWriteAdapter {
   return {
+    async commitDependencySchedule(workspaceRef, boardRef, command, readOnly = false, signal) {
+      const result = data(await client.request<unknown>(boardPath(workspaceRef, boardRef,
+        readOnly ? 'tasks:schedule-status' : 'tasks:commit-schedule'), { method: 'POST', body: command, signal }), 'TASK_SCHEDULE') as ScheduleGroupResult;
+      if (!result || !['applied', 'not-applied'].includes(result.status) || !Array.isArray(result.nodes)) throw new Error('HTTP_API_INVALID_TASK_SCHEDULE');
+      return { status: result.status, nodes: result.nodes.map(parseHttpTask) };
+    },
     async commitBoardOrder(command, signal) {
       const body = command.kind === 'create'
         ? {kind:command.kind,node:taskCreateBody(command.node),destination:command.destination,protectedTaskIds:command.protectedTaskIds,...(command.reopenParent === undefined ? {} : {reopenParent:command.reopenParent})}

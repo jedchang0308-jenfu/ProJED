@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build } from 'vite';
+import { verifySafeAutoUpdate } from './lib/verify-safe-auto-update.mjs';
 import { retainVersionHistory } from './release/version-retention.mjs';
 import { verifyQuickUpgradeSources, runQuickBackendUpgrade } from './lib/dev139-quick-backend-upgrade.mjs';
 import { createQuickUpgradeApiProxy } from './lib/dev139-quick-upgrade-proxy.mjs';
@@ -21,6 +22,7 @@ const cliPlaywright = (process.env.PATH || '').split(path.delimiter)
 const { chromium } = require(process.env.PROJED_PLAYWRIGHT_MODULE || cliPlaywright || 'playwright');
 const artifactArgument = process.argv.slice(2).find(argument => !argument.startsWith('--'));
 const reused = artifactArgument ? path.resolve(artifactArgument) : null;
+const autoOnly = process.argv.includes('--safe-auto');
 const singleButtonOnly = process.argv.includes('--single-button');
 const backendUpgradeOnly = process.argv.includes('--quick-backend-upgrade');
 const legacySourceRoot = process.argv.find(value => value.startsWith('--legacy-source-root='))?.split('=').slice(1).join('=');
@@ -116,7 +118,7 @@ try {
     process.env.VITE_SUPABASE_AUTO_TEST_LOGIN = 'false';
     if (process.env.PROJED_DEV139_QUICK_PG_BASE) upgradeApiProxy = createQuickUpgradeApiProxy(process.env.PROJED_DEV139_QUICK_PG_BASE);
   }
-  for (const [index, name] of (backendUpgradeOnly ? ['A', 'B'] : ['A', 'B', 'C']).entries()) {
+  for (const [index, name] of (backendUpgradeOnly || autoOnly ? ['A', 'B'] : ['A', 'B', 'C']).entries()) {
     const dir = path.join(reused || output, name);
     if (reused) {
       assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'app-shell-meta.json'), 'utf8')).version, version(name));
@@ -154,6 +156,11 @@ try {
   server = http.createServer(async (request, response) => {
     if (upgradeApiProxy && await upgradeApiProxy(request, response)) return;
     const url = new URL(request.url, 'http://localhost');
+    if (url.pathname === '/__old.html') {
+      response.writeHead(200, { 'content-type': 'text/html', 'cache-control': 'no-store' });
+      response.end('<!doctype html><title>Older client</title><main>Older client fixture</main>');
+      return;
+    }
     const root = artifacts[active];
     let relative = decodeURIComponent(url.pathname).slice(1);
     if (!relative || relative === 'index.html') relative = 'index.html';
@@ -170,6 +177,13 @@ try {
   await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
   const origin = 'http://127.0.0.1:' + server.address().port;
   if (!singleButtonOnly && !backendUpgradeOnly) {
+    context = await chromium.launchPersistentContext(path.join(output, 'safe-auto-profile'), { channel: 'msedge', headless: true });
+    await context.addInitScript(seedLocalSession);
+    await verifySafeAutoUpdate({ context, origin, publish, loaded, state, version, workerVersion, refreshCheck, observe, record });
+    await context.close();
+    context = null;
+  }
+  if (!autoOnly && !singleButtonOnly && !backendUpgradeOnly) {
   const profile = path.join(output, 'profile');
   const launch = () => chromium.launchPersistentContext(profile, { channel: 'msedge', headless: true, viewport: { width: 1280, height: 800 } });
   context = await launch();
@@ -299,9 +313,11 @@ try {
   await loaded(delaying, 'A');
   await delaying.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
   publish('B');
+  await delaying.locator('#quick-task-title').fill('defer this update');
   await refreshCheck(delaying);
   await openMenu(delaying, true);
   await delaying.locator('[data-quick-update-later]').click();
+  await delaying.locator('#quick-task-title').fill('');
   const activeAfterB = await workerVersion(delaying, 'B', 'waiting');
   await context.close();
   publish('C');
@@ -351,6 +367,7 @@ try {
   await loaded(retarget, 'A');
   await retarget.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
   publish('B');
+  await retarget.evaluate(target => localStorage.setItem('projed.pwa-update.dismissed-target.v1', target), version('B'));
   await refreshCheck(retarget);
   await workerVersion(retarget, 'B', 'waiting');
   await openMenu(retarget, true);
@@ -401,7 +418,7 @@ try {
     }
     record('A06-installation-parity', { installationParity, originPreserved: true,
       browserProfilePreserved: true, physicalInstalledPwa: 'NOT_RUN', reinstallation: 'NOT_REQUIRED' });
-  } else {
+  } else if (!autoOnly) {
   for (const quickEntry of [false, true]) {
     for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 812 }]) {
      for (const controlled of [false, true]) {
@@ -432,7 +449,8 @@ try {
         await subject.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
       }
       publish('B');
-      // Simulate returning to the foreground. Only the actual UI button applies B.
+      // A previously deferred target remains available through the explicit update button.
+      await subject.evaluate(target => localStorage.setItem('projed.pwa-update.dismissed-target.v1', target), version('B'));
       await subject.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
       await openMenu(subject, quickEntry);
       const update = subject.locator(quickEntry ? '[data-quick-update-reload]' : '[data-app-update-reload]');

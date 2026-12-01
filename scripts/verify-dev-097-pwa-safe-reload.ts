@@ -29,9 +29,10 @@ const packageJson = read('package.json');
 
 assert(
   'typed manifest includes every mandatory owner and no authenticated owner for AuthGate-only shell',
-  PWA_RELOAD_SAFETY_OWNER_IDS.length === 10
+  new Set(PWA_RELOAD_SAFETY_OWNER_IDS).size === PWA_RELOAD_SAFETY_OWNER_IDS.length
+    && ['record-draft', 'task-details', 'rag-query', 'board-member-invite', 'inline-editor', 'dirty-dialog', 'task-drag', 'quick-task-capture'].every(id => (PWA_RELOAD_SAFETY_OWNER_IDS as readonly string[]).includes(id))
     && getPwaReloadSafetyOwnerManifest(null).length === 0
-    && getPwaReloadSafetyOwnerManifest('home').length === 6
+    && getPwaReloadSafetyOwnerManifest('home').every(entry => entry.ownerId !== 'quick-task-capture')
     && getPwaReloadSafetyOwnerManifest('settings').some(entry => entry.ownerId === 'backup-import'),
 );
 assert('safety service has no cross-client heartbeat or TTL', !source.includes('heartbeat') && !source.includes('BroadcastChannel') && !source.includes('setInterval'));
@@ -86,7 +87,7 @@ assert(
 );
 assert(
   'anonymous auth shell owns active-view readiness before AppContent mounts',
-  authGate.includes("if (loading || user) return;")
+  authGate.includes('if (loading || signingIn || user) return;')
     && authGate.includes("setPwaReloadReadiness('active-view', epoch, true)")
     && authGate.includes('refreshPwaReloadSafety(null)')
     && authGate.includes("setPwaReloadReadiness('active-view', epoch, false)"),

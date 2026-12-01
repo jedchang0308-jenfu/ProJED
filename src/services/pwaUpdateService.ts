@@ -28,6 +28,7 @@ import {
   type PwaReloadBoundary,
 } from './pwaReloadSafety';
 import type { ViewMode } from '../types';
+import { installAutomaticPwaUpdate } from './pwaAutomaticUpdate';
 
 export type PwaUpdateStatus =
   | 'idle'
@@ -129,6 +130,14 @@ let testControlsInstalled = false;
 let memoryTabId: string | null = null;
 let normalReloadRequested = false;
 let safetySubscriptionBound = false;
+let automaticUpdate: ReturnType<typeof installAutomaticPwaUpdate> | null = null;
+let automaticAttemptTimer: ReturnType<typeof setTimeout> | undefined;
+
+const scheduleAutomaticUpdate = () => {
+  if (!automaticUpdate || documentSuspended) return;
+  clearTimeout(automaticAttemptTimer);
+  automaticAttemptTimer = setTimeout(() => { void automaticUpdate?.attempt(); }, 500);
+};
 
 let updateState: PwaUpdateState = {
   check: { requestId: 0, phase: 'idle', currentVersion: null, latestVersion: null, startedAt: null, finishedAt: null, errorCode: null },
@@ -273,6 +282,11 @@ const readTransaction = () => {
   } catch {
     return null;
   }
+};
+
+const hasUnresolvedUpdateTransaction = () => {
+  try { return Boolean(localStorage.getItem(TRANSACTION_KEY)); }
+  catch { return true; }
 };
 
 const readCompletedVersion = () => {
@@ -866,7 +880,9 @@ export const checkPwaUpdate = async (options?: { deadlineAt?: number }): Promise
 };
 const checkForAppShellUpdate = async (requireWorker = false) => {
   if (documentSuspended || isLocalUpdateBusy()) return false;
-  return (await detectUpdate(requireWorker).promise).phase === 'available';
+  const available = (await detectUpdate(requireWorker).promise).phase === 'available';
+  if (available) scheduleAutomaticUpdate();
+  return available;
 };
 const checkWhenVisible = () => {
   if (!documentSuspended && document.visibilityState === 'visible') void checkForAppShellUpdate();
@@ -1357,7 +1373,10 @@ const setupCrossTabSync = () => {
   if ('BroadcastChannel' in window) {
     try {
       updateChannel = new BroadcastChannel(CROSS_TAB_CHANNEL_NAME);
-      updateChannel.addEventListener('message', () => reconcilePendingTransaction());
+      updateChannel.addEventListener('message', event => {
+        reconcilePendingTransaction();
+        if (event.data?.type === 'safety-changed') scheduleAutomaticUpdate();
+      });
     } catch {
       updateChannel = null;
     }
@@ -1601,14 +1620,21 @@ export const setupPwaLifecycle = () => {
   if (!safetySubscriptionBound) {
     safetySubscriptionBound = true;
     let lastView = getPwaReloadSafetySnapshot().currentView;
+    let lastSafetyState = getPwaReloadSafetySnapshot().state;
     subscribePwaReloadSafety((nextState) => {
       const viewChanged = lastView !== nextState.currentView;
+      const becameSafe = lastSafetyState !== 'safe' && nextState.state === 'safe';
       lastView = nextState.currentView;
+      lastSafetyState = nextState.state;
       setUpdateState({
         reloadSafetyState: nextState.state,
         reloadSafetyCode: nextState.code,
         pendingBoundary: nextState.pendingBoundary,
       });
+      if (becameSafe) {
+        scheduleAutomaticUpdate();
+        try { updateChannel?.postMessage({ type: 'safety-changed' }); } catch { /* A future foreground/check can retry. */ }
+      }
       if (viewChanged && import.meta.env.PROD) checkWhenVisible();
     });
   }
@@ -1622,6 +1648,27 @@ export const setupPwaLifecycle = () => {
     setPwaReloadReadiness('version-shell', `mode:${import.meta.env.MODE}`, true);
   }
   if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
+
+  automaticUpdate = installAutomaticPwaUpdate({
+    currentVersion: getCurrentAppVersion,
+    targetVersion: () => updateState.updateAvailable ? updateState.targetVersion || updateState.latestVersion : null,
+    eligible: () => !documentSuspended && navigator.onLine && !isLocalUpdateBusy()
+      && !hasUnresolvedUpdateTransaction()
+      && !updateState.failureKind && !updateState.errorMessage && updateState.status !== 'failed'
+      && !getPwaReloadReservation() && !getSessionValue('projed:pwa:version-navigation:v1')
+      && (!updateState.updateAvailable || dismissedTarget() !== (updateState.targetVersion || updateState.latestVersion)),
+    safe: async () => (await requestPwaReloadBoundary('foreground', getCurrentViewIntent())).ok,
+    worker: async targetVersion => {
+      const registration = registeredServiceWorker;
+      if (!registration) return null;
+      for (const worker of [registration.waiting, registration.active]) {
+        if (worker && await readWorkerVersion(worker, Date.now() + 2000).catch(() => null) === targetVersion) return worker;
+      }
+      return null;
+    },
+    navigate: targetVersion => reloadAtOwnBoundary(targetVersion),
+  });
+  window.addEventListener('online', checkWhenVisible);
 
   workbox = new Workbox('/sw.js', { scope: '/' });
   workbox.addEventListener('waiting', () => {
