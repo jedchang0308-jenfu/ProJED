@@ -345,6 +345,10 @@ const main = async () => {
     const matching = await compareBackupSemantics(packageValue, actual, result);
     assert.equal(matching.valid, true);
     assert.equal(matching.expectedFingerprint, matching.actualFingerprint);
+    const sharedAssignee = structuredClone(packageValue);
+    sharedAssignee.payload.tasks[1].assigneeIds = [...(sharedAssignee.payload.tasks[0].assigneeIds ?? [])];
+    const partial = await compareBackupSemantics(sharedAssignee, actual, result);
+    assert.equal(partial.valid, false, 'one person cannot be retained for one task and removed for another');
     actual.tasks[1].title = 'Corrupted after write';
     const corrupted = await compareBackupSemantics(packageValue, actual, result);
     assert.notEqual(corrupted.expectedFingerprint, corrupted.actualFingerprint);

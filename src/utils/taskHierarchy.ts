@@ -37,47 +37,6 @@ export const buildHierarchicalTaskItems = ({
 
   const items: HierarchicalTaskViewItem[] = [];
   const groups: HierarchicalTaskGroup[] = [];
-  let currentRow = 0;
-
-  const traverse = (nodeId: string, level: number) => {
-    const node = nodes[nodeId];
-    if (!node || node.isArchived || node.boardId !== activeBoardId) return -1;
-    if (!visibleTaskIds.has(node.id)) return -1;
-
-    const startRow = currentRow;
-    const type = level === 0 ? 'list' : level === 1 ? 'card' : 'checklist';
-    items.push({
-      ...node,
-      type,
-      row: currentRow++,
-      level,
-    });
-
-    const isCollapsed = collapsedIds.has(nodeId);
-    const childIds = parentNodesIndex[nodeId] || [];
-    if (!isCollapsed && childIds.length > 0) {
-      childIds
-        .map(id => nodes[id])
-        .filter((child): child is TaskNode => Boolean(child))
-        .sort((left, right) => left.order - right.order)
-        .forEach(child => traverse(child.id, level + 1));
-    }
-
-    const endRow = currentRow - 1;
-    if (endRow > startRow && (!isCollapsed || childIds.length > 0)) {
-      groups.push({
-        start: startRow,
-        end: endRow,
-        id: node.id,
-        level,
-        startDate: node.startDate,
-        endDate: node.endDate,
-      });
-    }
-
-    return startRow;
-  };
-
   const rootIds = parentNodesIndex[activeBoardId] || [];
   const orphanRootIds = parentNodesIndex.root || [];
   const rootNodes = Array.from(new Set([...rootIds, ...orphanRootIds]))
@@ -85,7 +44,30 @@ export const buildHierarchicalTaskItems = ({
     .filter((node): node is TaskNode => Boolean(node) && !node.isArchived && node.boardId === activeBoardId)
     .sort((left, right) => left.order - right.order);
 
-  rootNodes.forEach(rootNode => traverse(rootNode.id, 0));
+  // Add rows on entry and close each group after its last visible descendant.
+  type Frame = { node: TaskNode; level: number; startRow?: number };
+  const pending: Frame[] = rootNodes.reverse().map(node => ({ node, level: 0 }));
+  const ancestors = new Set<string>();
+  while (pending.length) {
+    const { node, level, startRow } = pending.pop()!;
+    if (startRow !== undefined) {
+      ancestors.delete(node.id);
+      if (items.length - 1 > startRow) groups.push({
+        start: startRow, end: items.length - 1, id: node.id, level,
+        startDate: node.startDate, endDate: node.endDate,
+      });
+      continue;
+    }
+    if (node.isArchived || node.boardId !== activeBoardId || !visibleTaskIds.has(node.id) || ancestors.has(node.id)) continue;
+    const row = items.length;
+    items.push({ ...node, type: level === 0 ? 'list' : level === 1 ? 'card' : 'checklist', row, level });
+    const childIds = parentNodesIndex[node.id];
+    if (collapsedIds.has(node.id) || !childIds?.length) continue;
+    ancestors.add(node.id);
+    pending.push({ node, level, startRow: row });
+    const children = childIds.map(id => nodes[id]).filter(Boolean).sort((left, right) => left.order - right.order);
+    for (let i = children.length - 1; i >= 0; i--) pending.push({ node: children[i], level: level + 1 });
+  }
 
   return { items, groups };
 };
@@ -107,11 +89,11 @@ export const buildAncestorPath = (
     const parent: TaskNode | undefined = nodes[currentParentId];
     if (!parent || parent.isArchived) break;
 
-    ancestors.unshift(parent);
+    ancestors.push(parent);
     currentParentId = parent.parentId;
   }
 
-  return ancestors;
+  return ancestors.reverse();
 };
 
 export const formatTaskLocation = (

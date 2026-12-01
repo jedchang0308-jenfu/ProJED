@@ -68,7 +68,7 @@ import { useTaskGestureSurface } from './Wbs/taskDrag/useTaskGestureSurface';
 import TaskConditionFilterControls from './ui/TaskConditionFilterControls';
 import { getTaskFilterTriggerClass, taskFilterFieldClass } from './ui/taskConditionFilterStyles';
 import { getSharedInlinePanelWidthStyle } from '../features/layout/preferences';
-import { buildWorkbenchProjectionTasks } from '../features/taskTracking/model';
+import { createWorkbenchProjectionReader } from '../features/taskTracking/model';
 import { isHttpBackend, memberService, tagService } from '../services/dataBackend';
 import { filterReadIdentity, loadBoardFilterOptions } from '../features/taskFilters/optionSource';
 
@@ -1092,17 +1092,21 @@ const TaskWorkbenchPanel: React.FC<{
     optionSourceWorkspaceId: scopedFilterOptions.workspaceId,
     optionSourceBoardId: scopedFilterOptions.boardId,
   });
+  const readWorkbenchTasks = React.useMemo(
+    () => createWorkbenchProjectionReader(Object.values(nodes), trackingReferences),
+    [nodes, trackingReferences],
+  );
   const workbenchProjectionTasks = React.useMemo(
-    () => buildWorkbenchProjectionTasks(Object.values(nodes), trackingReferences, boardScopeIds),
-    [boardScopeIds, nodes, trackingReferences],
+    () => readWorkbenchTasks(boardScopeIds),
+    [boardScopeIds, readWorkbenchTasks],
   );
   const workbenchProjectionByBoardId = React.useMemo(() => {
     const lookup = new Map<string, TaskNode[]>();
     boardOptions.forEach(option => {
-      lookup.set(option.boardId, buildWorkbenchProjectionTasks(Object.values(nodes), trackingReferences, [option.boardId]));
+      lookup.set(option.boardId, readWorkbenchTasks([option.boardId]));
     });
     return lookup;
-  }, [boardOptions, nodes, trackingReferences]);
+  }, [boardOptions, readWorkbenchTasks]);
   const filterProjectionByBoardId = React.useMemo(() => {
     const lookup = new Map<string, ReturnType<typeof projectTaskFilterResults>>();
     boardOptions.forEach(option => {

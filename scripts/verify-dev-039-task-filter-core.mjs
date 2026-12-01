@@ -24,6 +24,7 @@ const files = {
   localTestEnvironment: 'src/utils/localTestEnvironment.ts',
   taskWorkbench: 'src/components/TaskWorkbenchPanel.tsx',
   taskWorkbenchPlacement: 'src/features/taskWorkbench/placement.ts',
+  legacyInboxMigration: 'src/features/taskWorkbench/legacyInboxMigration.ts',
   quickCaptureStore: 'src/store/useQuickCaptureStore.ts',
   wbsListView: 'src/components/Wbs/WbsListView.tsx',
   wbsNodeItem: 'src/components/Wbs/WbsNodeItem.tsx',
@@ -130,9 +131,8 @@ assert(
     source.mainLayout.includes('onApplyPendingUpdate={handleApplyTaskFilterRefresh}') &&
     source.statusFilterBar.includes('data-task-filter-control-group="true"') &&
     source.statusFilterBar.includes('data-task-filter-control-pending=') &&
-    source.statusFilterBar.includes('border-l border-primary/25') &&
+    source.statusFilterBar.includes('onClick={onApplyPendingUpdate}') &&
     source.statusFilterBar.includes('<span className="hidden sm:inline">更新</span>') &&
-    source.statusFilterBar.includes('data-task-filter-update-count="true"') &&
     source.statusFilterBar.includes('data-task-filter-update-count="true"') &&
     source.statusFilterBar.includes('className="sm:hidden"') &&
     source.statusFilterBar.includes("更新篩選結果（' + pendingUpdateCount"),
@@ -202,7 +202,7 @@ assert(
     source.taskWorkbench.includes('data-task-workbench-filter-panel="true"') &&
     source.taskWorkbench.includes('data-task-workbench-task-card="true"') &&
     (source.taskWorkbench.includes('filterProjectionByBoardId.get(task.boardId)?.matchedTaskIds.has(task.id)') ||
-      (source.taskWorkbench.includes('buildWorkbenchProjectionTasks') && source.taskWorkbench.includes('matchedTaskIds.add(taskId)'))) &&
+      (source.taskWorkbench.includes('readWorkbenchTasks(boardScopeIds)') && source.taskWorkbench.includes('matchedTaskIds.add(taskId)'))) &&
     source.taskWorkbench.includes("source: 'task-workbench'") &&
     source.boardView.includes('<TaskWorkbenchPanel') &&
     source.boardView.includes("activeData?.source === 'task-workbench'") &&
@@ -261,8 +261,10 @@ assert(
     source.taskWorkbench.includes('data-task-workbench-placed-board-lane="true"') &&
     source.taskWorkbench.includes('data-task-workbench-unplaced-task-card') &&
     source.taskWorkbench.includes('data-task-workbench-placed-task-card') &&
-    source.taskWorkbench.includes("item.captureStatus === 'untriaged'") &&
-    source.taskWorkbench.includes('!item.promotedTaskNodeId') &&
+    source.taskWorkbench.includes('selectOwnedLegacyInboxItems(inboxItems, accountId)') &&
+    source.legacyInboxMigration.includes('item.createdBy === accountId') &&
+    source.legacyInboxMigration.includes("item.captureStatus === 'untriaged'") &&
+    source.legacyInboxMigration.includes('!item.promotedTaskNodeId') &&
     source.taskWorkbench.includes('createUnplacedTaskNodeFromInboxItem') &&
     source.taskWorkbenchPlacement.includes('TASK_WORKBENCH_UNPLACED_BOARD_ID') &&
     source.quickCaptureStore.includes("const QUICK_CAPTURE_STORAGE_KEY = 'projed.quickCapture.inboxItems'") &&

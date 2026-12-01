@@ -2,7 +2,8 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Link } from 'lucide-react';
 import dayjs from 'dayjs';
-import { useWbsStore } from '../../store/useWbsStore';
+import type { Dependency } from '../../types';
+import { useWbsStore, type WbsBoardActions } from '../../store/useWbsStore';
 import useBoardStore from '../../store/useBoardStore';
 import { useBoardPermissions } from '../../hooks/useBoardPermissions';
 import { useCoarsePointer } from '../../hooks/useCoarsePointer';
@@ -26,6 +27,8 @@ interface TaskItem {
 
 interface GanttTaskBarProps {
     item: TaskItem;
+    dependencyMarkers: ReturnType<WbsBoardActions['getDependencyMarkers']>;
+    incomingDependencies: Dependency[];
     colWidth: number;
     mode: string;
     gridStart: dayjs.Dayjs;
@@ -43,11 +46,10 @@ interface GanttTaskBarProps {
 }
 
 const GanttTaskBar: React.FC<GanttTaskBarProps> = ({
-    item, colWidth, mode, gridStart, gridEnd, activeBoard, activeWorkspaceId,
+    item, dependencyMarkers, incomingDependencies, colWidth, mode, gridStart, gridEnd, activeBoard, activeWorkspaceId,
     setSimulatedDates, simulatedDates, showDependencies, viewport, scrollAreaRef, taskListRef, onItemClick, rowHeight = BAR_HEIGHT
 }) => {
     const updateNode = useWbsStore(s => s.updateNode);
-    const wbsDependencies = useWbsStore(s => s.dependencies);
     const selectedTaskId = useBoardStore(s => s.selectedTaskId);
     const { canEditTask, canMoveTask } = useBoardPermissions();
     const isCoarsePointer = useCoarsePointer();
@@ -121,7 +123,7 @@ const GanttTaskBar: React.FC<GanttTaskBarProps> = ({
     // Dependencies Logic
     // D3, M2 修復：統一使用 useWbsStore 的鎖定邏輯與標籤
     const getNodeLockStatus = useWbsStore((s) => s.getNodeLockStatus);
-    const lockStatus = getNodeLockStatus(item.id, wbsDependencies);
+    const lockStatus = getNodeLockStatus(item.id, incomingDependencies);
     const isLeftLocked = lockStatus.startLocked || item.isDurationLocked;
     const isRightLocked = lockStatus.endLocked || item.isDurationLocked;
     const isMoveLocked = lockStatus.moveLocked;
@@ -291,7 +293,6 @@ const GanttTaskBar: React.FC<GanttTaskBarProps> = ({
 
 
     const renderDependencies = () => {
-        const dependencyMarkers = useWbsStore.getState().getDependencyMarkers();
         const startMarkers = dependencyMarkers[`${item.id}_start`] || [];
         const endMarkers = dependencyMarkers[`${item.id}_end`] || [];
 

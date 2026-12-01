@@ -21,7 +21,7 @@ export type BuildTaskTreeClonePlanInput = Readonly<{
   includeInternalDependencies?: boolean;
 }>;
 
-const collectSourceForest = (
+export const collectSourceForest = (
   sourceRootIds: readonly string[],
   sourceNodes: Readonly<Record<string, TaskNode>>,
 ) => {
@@ -35,25 +35,29 @@ const collectSourceForest = (
   childrenByParent.forEach(children => children.sort((left, right) => left.order - right.order || left.id.localeCompare(right.id)));
   const visited = new Set<string>();
   const result: TaskNode[] = [];
-  const visit = (nodeId: string) => {
-    if (visited.has(nodeId)) return;
+  const pending = [...sourceRootIds].reverse();
+  while (pending.length) {
+    const nodeId = pending.pop()!;
+    if (visited.has(nodeId)) continue;
     visited.add(nodeId);
     const node = sourceNodes[nodeId];
-    if (!node || node.isArchived) return;
+    if (!node || node.isArchived) continue;
     result.push(node);
-    (childrenByParent.get(nodeId) || []).forEach(child => visit(child.id));
-  };
-  sourceRootIds.forEach(visit);
+    const children = childrenByParent.get(nodeId);
+    if (children) {
+      for (let i = children.length - 1; i >= 0; i--) pending.push(children[i].id);
+    }
+  }
   return result;
 };
 
 export const buildTaskTreeClonePlan = (input: BuildTaskTreeClonePlanInput): TaskTreeClonePlan => {
   const sourceRootIds = Array.from(new Set(input.sourceRootIds));
   const sourceForest = collectSourceForest(sourceRootIds, input.sourceNodes);
-  if (sourceForest.length === 0 || sourceRootIds.some(rootId => !sourceForest.some(node => node.id === rootId))) {
+  const sourceIds = new Set(sourceForest.map(node => node.id));
+  if (sourceForest.length === 0 || sourceRootIds.some(rootId => !sourceIds.has(rootId))) {
     throw new Error('複製來源森林不完整。');
   }
-  const sourceIds = new Set(sourceForest.map(node => node.id));
   const idMap = new Map(sourceForest.map(node => [node.id, input.createTaskId()]));
   if (new Set(idMap.values()).size !== idMap.size) throw new Error('複製計畫產生重複任務識別碼。');
   const rootSet = new Set(sourceRootIds);

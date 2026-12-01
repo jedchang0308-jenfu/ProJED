@@ -91,7 +91,7 @@ const main = async () => {
     assert.equal(workbenchTasks.find(task => task.id === 'cross-mode-a')?.isTrackingReference, true);
     assert.match(read('src/components/BoardView.tsx'), /task-workbench-placed-board-lane/);
     assert.match(read('src/components/BoardView.tsx'), /moveTrackingReference/);
-    assert.match(read('src/components/TaskWorkbenchPanel.tsx'), /buildWorkbenchProjectionTasks/);
+    assert.match(read('src/components/TaskWorkbenchPanel.tsx'), /readWorkbenchTasks\(boardScopeIds\)/);
     assert.match(read('src/components/TaskWorkbenchPanel.tsx'), /data-task-workbench-tracking-reference/);
   });
 

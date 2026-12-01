@@ -119,13 +119,17 @@ export const getTaskSubtreeIds = (
 
   const orderedIds: string[] = [];
   const visited = new Set<string>();
-  const visit = (nodeId: string) => {
-    if (visited.has(nodeId)) return;
+  const pending = [rootTaskId];
+  while (pending.length) {
+    const nodeId = pending.pop()!;
+    if (visited.has(nodeId)) continue;
     visited.add(nodeId);
     orderedIds.push(nodeId);
-    (childrenByParent.get(nodeId) || []).forEach(child => visit(child.id));
-  };
-  visit(rootTaskId);
+    const children = childrenByParent.get(nodeId);
+    if (children) {
+      for (let i = children.length - 1; i >= 0; i--) pending.push(children[i].id);
+    }
+  }
   return orderedIds;
 };
 

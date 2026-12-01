@@ -26,6 +26,7 @@ const resolver = read('src/interactions/task/resolveTaskInteraction.ts');
 const pwaManifest = read('src/services/pwaReloadOwnerManifest.ts');
 const pwaUpdate = read('src/services/pwaUpdateService.ts');
 const localTest = read('src/utils/localTestEnvironment.ts');
+const taskNameRow = read('src/components/Wbs/TaskListNameRow.tsx');
 const hierarchyLayoutPath = 'src/components/Wbs/TaskHierarchyIndentedRow.tsx';
 const hierarchyLayout = existsSync(resolve(hierarchyLayoutPath)) ? read(hierarchyLayoutPath) : '';
 
@@ -71,10 +72,10 @@ check('P23', 'goal headers use flat labels and compact task-name width while own
   && !goalHeaderMarkup.includes('<div') && goal.includes('min-w-[252px]') && goal.includes('GOAL_TASK_COLUMN_WIDTH_PX = 252') && goal.includes('goalTableMinWidth') && goal.includes('任務名稱、任務目的、會議紀錄、負責人、狀態、開始日期、結束日期與工期') && !goal.includes('>任務目標</th>') && goal.includes('data-goal-content-scroll') && goal.includes('GOAL_CONTENT_ROW_HEIGHT_PX') && goal.includes('overflow-y-auto'));
 check('P24', 'goal keeps its internal value while exposing the consolidated list mode label', layout.includes("{ value: 'goal', label: '清單模式'") && !layout.includes("{ value: 'goal', label: 'OKR模式'") && !layout.includes("{ value: 'goal', label: '目標模式'"));
 check('P25', 'mode switcher removes the visible introduction row but keeps an accessible menu name', modeSwitcher.includes('aria-label="切換模式"') && !modeSwitcher.includes('data-mode-switcher-close') && !modeSwitcher.includes('>切換模式</div>'));
-check('P26', 'goal uses the shared hierarchy indentation component', hierarchyLayout.includes('task-hierarchy-indented-row') && hierarchyLayout.includes('data-task-hierarchy-disclosure') && goal.includes("from './Wbs/TaskHierarchyIndentedRow'") && !goal.includes('row.level * 16'));
-check('P27', 'goal includes progress and owns task capabilities', goal.includes('useTaskPlacementController') && goal.includes('DesktopTaskDragHost') && !goal.includes('<DndContext') && goal.includes('data-task-progress-indicator') && goal.includes('getNodeProgress(node.id)') && goal.includes('<TagChip') && goal.includes('<TaskAssignmentPicker') && goal.includes('showIcon={false}') && goal.includes('data-goal-planning-control') && !hierarchyLayout.includes('TaskAssignmentPicker') && !hierarchyLayout.includes('TagChip'));
+check('P26', 'goal uses the shared hierarchy indentation component', hierarchyLayout.includes('task-hierarchy-indented-row') && hierarchyLayout.includes('data-task-hierarchy-disclosure') && goal.includes('<TaskListNameRow') && taskNameRow.includes('<TaskHierarchyIndentedRow') && !goal.includes('row.level * 16'));
+check('P27', 'goal includes progress and owns task capabilities', goal.includes('useTaskPlacementController') && goal.includes('DesktopTaskDragHost') && !goal.includes('<DndContext') && taskNameRow.includes('data-task-progress-indicator') && taskNameRow.includes('getNodeProgress(task.id)') && goal.includes('<TagChip') && goal.includes('<TaskAssignmentPicker') && goal.includes('showIcon={false}') && goal.includes('data-goal-planning-control') && !hierarchyLayout.includes('TaskAssignmentPicker') && !hierarchyLayout.includes('TagChip'));
 check('P29', 'goal date inputs do not use an extra row layout wrapper', !goal.includes('relative flex h-8 min-w-0 items-center') && goal.includes('data-goal-column="end-date"') && goal.includes('type="date"'));
-check('P30', 'goal task title does not use a redundant text wrapper', goal.includes('task-title-text min-w-0 flex-1 truncate') && !goal.includes('task-title-text relative flex min-w-0 flex-1 items-center gap-[2px]'));
+check('P30', 'goal task title does not use a redundant text wrapper', taskNameRow.includes('task-title-text min-w-0 truncate') && !taskNameRow.includes('task-title-text relative flex min-w-0 flex-1 items-center gap-[2px]'));
 const taskDragManifestStart = pwaManifest.indexOf("ownerId: 'task-drag'");
 const taskDragManifest = taskDragManifestStart >= 0 ? pwaManifest.slice(taskDragManifestStart) : '';
 check('P28', 'goal drag participates in the existing PWA task-drag owner', taskDragManifest.includes("surfaces: ['list', 'mindmap', 'board', 'goal', 'gantt', 'calendar']"));

@@ -40,46 +40,68 @@ export const activeTrackingReferences = (
  * ancestor remain active.  This mirrors the filter visibility rule and keeps
  * stale references from leaking a descendant of an archived source subtree.
  */
+export function createTaskVisibilityCheck(taskById: ReadonlyMap<string, TaskNode>) {
+  const known = new Map<TaskNode, boolean>();
+  return (task: TaskNode | null | undefined): boolean => {
+    if (!task || task.isArchived) return false;
+    const cached = known.get(task);
+    if (cached !== undefined) return cached;
+    const canonical = taskById.get(task.id) === task;
+    const path: TaskNode[] = [];
+    const ids = new Set<string>();
+    let current: TaskNode | undefined = task;
+    let visible = false;
+    while (current && !current.isArchived && !ids.has(current.id)) {
+      const result = canonical ? known.get(current) : undefined;
+      if (result !== undefined) { visible = result; break; }
+      ids.add(current.id);
+      path.push(current);
+      if (!current.parentId) { visible = true; break; }
+      current = taskById.get(current.parentId);
+    }
+    if (canonical) for (const item of path) known.set(item, visible);
+    return visible;
+  };
+}
+
 export const isCanonicalTaskEffectivelyVisible = (
   task: TaskNode | null | undefined,
   taskById: ReadonlyMap<string, TaskNode>,
-) => {
-  if (!task || task.isArchived) return false;
-  const visited = new Set<string>([task.id]);
-  let parentId = task.parentId || null;
-  while (parentId) {
-    if (visited.has(parentId)) return false;
-    visited.add(parentId);
-    const parent = taskById.get(parentId);
-    if (!parent || parent.isArchived) return false;
-    parentId = parent.parentId || null;
+) => createTaskVisibilityCheck(taskById)(task);
+
+export function collectReferenceSubtree(
+  eligible: readonly TaskTrackingReference[],
+  rootPlacementId: string,
+  order: 'placement' | 'stored',
+) {
+  const root = eligible.find(reference => reference.id === rootPlacementId);
+  if (!root) return [];
+  const byParent = new Map<string | null, TaskTrackingReference[]>();
+  for (const reference of eligible) {
+    const siblings = byParent.get(reference.parentPlacementId);
+    if (siblings) siblings.push(reference);
+    else byParent.set(reference.parentPlacementId, [reference]);
   }
-  return true;
-};
+  const result: TaskTrackingReference[] = [];
+  const visited = new Set<string>();
+  const pending = [root];
+  while (pending.length) {
+    const reference = pending.pop()!;
+    if (visited.has(reference.id)) throw new TaskTrackingError('CYCLE_DETECTED', '追蹤副本子樹含有重複位置。');
+    visited.add(reference.id);
+    result.push(reference);
+    const children = byParent.get(reference.id);
+    if (!children) continue;
+    if (order === 'placement') children.sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
+    for (let i = children.length - 1; i >= 0; i--) pending.push(children[i]);
+  }
+  return result;
+}
 
 export const getReferenceSubtree = (
   references: readonly TaskTrackingReference[],
   rootPlacementId: string,
-) => {
-  const active = activeTrackingReferences(references);
-  const byParent = new Map<string | null, TaskTrackingReference[]>();
-  active.forEach(reference => {
-    const siblings = byParent.get(reference.parentPlacementId) ?? [];
-    siblings.push(reference);
-    byParent.set(reference.parentPlacementId, siblings);
-  });
-  const result: TaskTrackingReference[] = [];
-  const visit = (placementId: string) => {
-    const reference = active.find(item => item.id === placementId);
-    if (!reference) return;
-    result.push(reference);
-    (byParent.get(reference.id) ?? [])
-      .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
-      .forEach(child => visit(child.id));
-  };
-  visit(rootPlacementId);
-  return result;
-};
+) => collectReferenceSubtree(activeTrackingReferences(references), rootPlacementId, 'placement');
 
 export const assertTrackingReferenceInvariant = (
   references: readonly TaskTrackingReference[],
@@ -106,8 +128,9 @@ export const buildProjectionNodes = (
   access: { canEditCanonicalTask: boolean; canManageReferenceHere: boolean },
 ): TaskProjectionNode[] => {
   const taskById = new Map(tasks.map(task => [task.id, task]));
+  const isVisible = createTaskVisibilityCheck(taskById);
   const primaries = tasks
-    .filter(task => task.boardId === boardId && isCanonicalTaskEffectivelyVisible(task, taskById))
+    .filter(task => task.boardId === boardId && isVisible(task))
     .map(task => {
       const placement = toPrimaryPlacement(task);
       return {
@@ -126,7 +149,7 @@ export const buildProjectionNodes = (
   const projections = activeTrackingReferences(references, undefined, boardId)
     .map(reference => {
       const task = taskById.get(reference.taskId);
-      if (!task || !isCanonicalTaskEffectivelyVisible(task, taskById)) return null;
+      if (!task || !isVisible(task)) return null;
       return {
         placementId: reference.id,
         taskId: reference.taskId,
@@ -155,34 +178,57 @@ export const buildCollapsedProjectionTasks = (
   references: readonly TaskTrackingReference[],
   boardId: string,
 ): TaskNode[] => {
-  const result = new Map<string, TaskNode>();
-  const taskById = new Map(tasks.map(task => [task.id, task]));
-  tasks
-    .filter(task => task.boardId === boardId && isCanonicalTaskEffectivelyVisible(task, taskById))
-    .forEach(task => result.set(task.id, task));
-  const referenceById = new Map(activeTrackingReferences(references).map(reference => [reference.id, reference]));
-  activeTrackingReferences(references, undefined, boardId).forEach(reference => {
-    const task = tasks.find(item => item.id === reference.taskId);
-    if (!task || !isCanonicalTaskEffectivelyVisible(task, taskById) || result.has(task.id)) return;
-    const parentPlacement = reference.parentPlacementId;
-    const parentId = parentPlacement
-      ? parentPlacement.startsWith(PRIMARY_PLACEMENT_PREFIX)
-        ? parentPlacement.slice(PRIMARY_PLACEMENT_PREFIX.length)
-        : referenceById.get(parentPlacement)?.taskId ?? null
-      : null;
-    result.set(task.id, {
-      ...task,
-      boardId,
-      parentId,
-      order: reference.order,
-      kanbanStageId: reference.kanbanStageId,
-      isTrackingReference: true,
-      trackingReferenceId: reference.id,
-      trackingReferenceParentPlacementId: reference.parentPlacementId,
-    });
-  });
-  return [...result.values()].sort((left, right) => left.order - right.order || left.id.localeCompare(right.id));
+  return collapsedTasksForBoards(tasks, references)(boardId);
 };
+
+function groupByBoard<T extends { boardId: string }>(rows: readonly T[]) {
+  const groups = new Map<string, T[]>();
+  for (const row of rows) {
+    const group = groups.get(row.boardId);
+    if (group) group.push(row);
+    else groups.set(row.boardId, [row]);
+  }
+  return groups;
+}
+
+function collapsedTasksForBoards(tasks: readonly TaskNode[], references: readonly TaskTrackingReference[]) {
+  const taskById = new Map(tasks.map(task => [task.id, task]));
+  const isVisible = createTaskVisibilityCheck(taskById);
+  const tasksByBoard = groupByBoard(tasks);
+  const active = activeTrackingReferences(references);
+  const referencesByBoard = groupByBoard(active);
+  const referenceById = new Map(active.map(reference => [reference.id, reference]));
+  return (boardId: string) => {
+    const result = new Map<string, TaskNode>();
+    for (const task of tasksByBoard.get(boardId) ?? []) {
+      if (isVisible(task)) result.set(task.id, task);
+    }
+    const boardReferences = boardId ? referencesByBoard.get(boardId) ?? [] : active;
+    boardReferences.forEach(reference => {
+      const task = taskById.size === tasks.length
+        ? taskById.get(reference.taskId)
+        : tasks.find(item => item.id === reference.taskId);
+      if (!task || !isVisible(task) || result.has(task.id)) return;
+      const parentPlacement = reference.parentPlacementId;
+      const parentId = parentPlacement
+        ? parentPlacement.startsWith(PRIMARY_PLACEMENT_PREFIX)
+          ? parentPlacement.slice(PRIMARY_PLACEMENT_PREFIX.length)
+          : referenceById.get(parentPlacement)?.taskId ?? null
+        : null;
+      result.set(task.id, {
+        ...task,
+        boardId,
+        parentId,
+        order: reference.order,
+        kanbanStageId: reference.kanbanStageId,
+        isTrackingReference: true,
+        trackingReferenceId: reference.id,
+        trackingReferenceParentPlacementId: reference.parentPlacementId,
+      });
+    });
+    return [...result.values()].sort((left, right) => left.order - right.order || left.id.localeCompare(right.id));
+  };
+}
 
 /**
  * Workbench is a cross-board task surface: a canonical task with any number
@@ -190,24 +236,35 @@ export const buildCollapsedProjectionTasks = (
  * it is available; otherwise retain the first visible reference projection so
  * a derived-only reader can still see the task without source-board access.
  */
+export function createWorkbenchProjectionReader(tasks: readonly TaskNode[], references: readonly TaskTrackingReference[]) {
+  const forBoard = collapsedTasksForBoards(tasks, references);
+  const cachedBoards = new Map<string, TaskNode[]>();
+  return (boardIds: readonly string[]): TaskNode[] => {
+    const byTaskId = new Map<string, TaskNode>();
+    boardIds.forEach(boardId => {
+      let tasksForBoard = cachedBoards.get(boardId);
+      if (!tasksForBoard) {
+        tasksForBoard = forBoard(boardId);
+        cachedBoards.set(boardId, tasksForBoard);
+      }
+      tasksForBoard.forEach(task => {
+        const existing = byTaskId.get(task.id);
+        if (!existing || (existing.isTrackingReference && !task.isTrackingReference)) {
+          byTaskId.set(task.id, task);
+        }
+      });
+    });
+    return [...byTaskId.values()].sort((left, right) => (
+      (left.order ?? 0) - (right.order ?? 0) || left.id.localeCompare(right.id)
+    ));
+  };
+}
+
 export const buildWorkbenchProjectionTasks = (
   tasks: readonly TaskNode[],
   references: readonly TaskTrackingReference[],
   boardIds: readonly string[],
-): TaskNode[] => {
-  const byTaskId = new Map<string, TaskNode>();
-  boardIds.forEach(boardId => {
-    buildCollapsedProjectionTasks(tasks, references, boardId).forEach(task => {
-      const existing = byTaskId.get(task.id);
-      if (!existing || (existing.isTrackingReference && !task.isTrackingReference)) {
-        byTaskId.set(task.id, task);
-      }
-    });
-  });
-  return [...byTaskId.values()].sort((left, right) => (
-    (left.order ?? 0) - (right.order ?? 0) || left.id.localeCompare(right.id)
-  ));
-};
+): TaskNode[] => createWorkbenchProjectionReader(tasks, references)(boardIds);
 
 /**
  * Mind Map (like Board/List) is a placement surface: a task may appear more
@@ -225,14 +282,15 @@ export const buildExpandedProjectionTasks = (
 ): TaskNode[] => {
   if (!boardId) return [];
   const taskById = new Map(tasks.map(task => [task.id, task]));
+  const isVisible = createTaskVisibilityCheck(taskById);
   const referenceById = new Map(activeTrackingReferences(references).map(reference => [reference.id, reference]));
   const primaryTasks = tasks
-    .filter(task => task.boardId === boardId && isCanonicalTaskEffectivelyVisible(task, taskById))
+    .filter(task => task.boardId === boardId && isVisible(task))
     .map(task => ({ ...task }));
   const referenceTasks = activeTrackingReferences(references, undefined, boardId)
     .map(reference => {
       const task = taskById.get(reference.taskId);
-      if (!task || !isCanonicalTaskEffectivelyVisible(task, taskById)) return null;
+      if (!task || !isVisible(task)) return null;
       const parentPlacementId = reference.parentPlacementId;
       const parentId = parentPlacementId
         ? parentPlacementId.startsWith(PRIMARY_PLACEMENT_PREFIX)
@@ -260,9 +318,9 @@ export const buildExpandedProjectionTasks = (
 
 export const buildProjectionParentIndex = (tasks: readonly TaskNode[]) => tasks.reduce<Record<string, string[]>>((index, task) => {
   const key = task.parentId || 'root';
-  index[key] = [...(index[key] ?? []), task.id];
+  (index[key] ??= []).push(task.id);
   return index;
-}, {});
+}, Object.create(null));
 
 /**
  * Filter consumers that still render the canonical WBS rows need a board-local
@@ -276,11 +334,12 @@ export const buildTaskFilterNodesWithTrackingReferences = (
 ) => {
   const nodes = Object.fromEntries(tasks.map(task => [task.id, task])) as Record<string, TaskNode>;
   const taskById = new Map(tasks.map(task => [task.id, task]));
+  const isVisible = createTaskVisibilityCheck(taskById);
   const referenceById = new Map(activeTrackingReferences(references).map(reference => [reference.id, reference]));
 
   activeTrackingReferences(references, undefined, boardId).forEach(reference => {
     const task = taskById.get(reference.taskId);
-    if (!task || !isCanonicalTaskEffectivelyVisible(task, taskById) || task.boardId === boardId) return;
+    if (!task || !isVisible(task) || task.boardId === boardId) return;
     const parentPlacementId = reference.parentPlacementId;
     const parentId = parentPlacementId
       ? parentPlacementId.startsWith(PRIMARY_PLACEMENT_PREFIX)

@@ -1087,17 +1087,6 @@ const GoalView: React.FC<GoalViewProps> = ({ boardId }) => {
     ),
     [boardId, nodes, references, taskFilters],
   );
-  const hierarchy = React.useMemo(
-    () => buildGoalTaskRows({
-      nodes,
-      parentNodesIndex,
-      boardId,
-      references,
-      visibleTaskIds: filterProjection.visibleTaskIds,
-      collapsedIds,
-    }),
-    [boardId, collapsedIds, filterProjection.visibleTaskIds, nodes, parentNodesIndex, references],
-  );
   const fullyExpandedHierarchy = React.useMemo(
     () => buildGoalTaskRows({
       nodes,
@@ -1108,6 +1097,17 @@ const GoalView: React.FC<GoalViewProps> = ({ boardId }) => {
       collapsedIds: EMPTY_COLLAPSED_IDS,
     }),
     [boardId, filterProjection.visibleTaskIds, nodes, parentNodesIndex, references],
+  );
+  const hierarchy = React.useMemo(
+    () => collapsedIds.size === 0 ? fullyExpandedHierarchy : buildGoalTaskRows({
+      nodes,
+      parentNodesIndex,
+      boardId,
+      references,
+      visibleTaskIds: filterProjection.visibleTaskIds,
+      collapsedIds,
+    }),
+    [boardId, collapsedIds, fullyExpandedHierarchy, filterProjection.visibleTaskIds, nodes, parentNodesIndex, references],
   );
   const hierarchyDecorations = React.useMemo(
     () => buildGoalHierarchyDecorations({

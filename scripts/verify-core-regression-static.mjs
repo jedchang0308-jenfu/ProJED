@@ -84,10 +84,12 @@ const checks = [
   },
   {
     name: 'shared task sidebar guards node level and consumes the shared hierarchy token',
-    ok: includes('src/components/SharedTaskSidebar.tsx', 'Number.isFinite(item.level) ? item.level : 0') &&
-      includes('src/components/SharedTaskSidebar.tsx', "'--task-hierarchy-depth': level") &&
-      includes('src/components/SharedTaskSidebar.tsx', "'--task-hierarchy-base': '10px'") &&
-      includes('src/components/SharedTaskSidebar.tsx', 'task-hierarchy-indented-row'),
+    ok: includes('src/components/SharedTaskSidebar.tsx', '<TaskListNameRow') &&
+      includes('src/components/Wbs/TaskListNameRow.tsx', 'Number.isFinite(task.level) ? task.level : 0') &&
+      includes('src/components/Wbs/TaskListNameRow.tsx', 'depth={depth}') &&
+      includes('src/components/Wbs/TaskHierarchyIndentedRow.tsx', "'--task-hierarchy-depth': depth") &&
+      includes('src/components/Wbs/TaskHierarchyIndentedRow.tsx', "'--task-hierarchy-base': baseInset") &&
+      includes('src/components/Wbs/TaskHierarchyIndentedRow.tsx', 'task-hierarchy-indented-row'),
   },
 ];
 
