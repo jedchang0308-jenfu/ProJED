@@ -367,8 +367,9 @@ function loginRequest(
   entry: 'main' | 'quick',
   cookie?: string,
   returnPath?: string,
+  accountSelection?: unknown,
 ): IncomingMessage {
-  const body = JSON.stringify({ entry, ...(returnPath === undefined ? {} : { returnPath }) });
+  const body = JSON.stringify({ entry, ...(returnPath === undefined ? {} : { returnPath }), ...(accountSelection === undefined ? {} : { accountSelection }) });
   return request('POST', '/api/v1/session/login', {
     origin: publicOrigin,
     host: host(publicOrigin),
@@ -432,6 +433,24 @@ function intentFrom(f: Fixture, cookie: string): StoredLoginIntent {
   return intent;
 }
 
+test('Google account selection routes Main and Quick through the shared login without changing the PKCE callback', async () => {
+  for (const entry of ['main', 'quick'] as const) {
+    const f = fixture();
+    const login = await f.service.dispatchAuth(loginRequest(f.origins[entry], entry, undefined, '/', true), 'select-google');
+    const url = authorizationFrom(login);
+    assert.equal(url.origin, BROKER_ORIGIN);
+    assert.equal(url.pathname, '/login');
+    assert.equal(url.searchParams.get('reason'), 'account-selection');
+    const nested = new URL(url.searchParams.get('returnTo')!, url.origin);
+    assert.equal(nested.pathname, '/api/sso/authorize');
+    assert.equal(nested.searchParams.get('client_id'), 'projed');
+    assert.equal(nested.searchParams.get('redirect_uri'), `${f.origins[entry]}/api/auth/jenfu-sso/callback`);
+    const callback = await f.service.dispatchAuth(callbackRequest(f.origins[entry], cookieValue(login), nested.searchParams.get('state')!), 'google-callback');
+    assert.equal(callback.status, 303);
+    assert.equal(callback.headers?.location, `${f.origins[entry]}/`);
+  }
+});
+
 test('personal login creates exact authorize URL and one callback yields an eight-hour AppSession', async () => {
   const f = fixture();
   const login = await start(f, 'main', undefined, '/boards?view=mine');
@@ -442,6 +461,7 @@ test('personal login creates exact authorize URL and one callback yields an eigh
     'response_type', 'client_id', 'redirect_uri', 'state', 'code_challenge', 'code_challenge_method',
   ]);
   assert.equal(authorize.searchParams.get('client_id'), 'projed');
+  assert.equal(authorize.searchParams.has('prompt'), false, 'older installed PWAs keep their strict six-field URL');
   assert.equal(authorize.searchParams.get('response_type'), 'code');
   assert.equal(authorize.searchParams.get('redirect_uri'), `${MAIN_ORIGIN}/api/auth/jenfu-sso/callback`);
   assert.equal(authorize.searchParams.get('code_challenge_method'), 'S256');
@@ -752,6 +772,54 @@ test('login preserves a valid same-origin Session cookie and cancellation remove
   assert.notEqual(f.store.sessions.get(digest(oldToken))?.revokedAtMs, null);
 });
 
+test('a shared fresh login cookie cannot replace the OAuth state while another PWA window is signing in', async () => {
+  const f = fixture({ origins: { main: MAIN_ORIGIN, quick: MAIN_ORIGIN } });
+  const oldToken = Buffer.alloc(32, 71).toString('base64url');
+  const oldIdentity = f.identity();
+  f.store.seedSession({
+    tokenHash: digest(oldToken), publicOrigin: MAIN_ORIGIN, entry: 'main', localUserId: USER_ID,
+    contextId: CONTEXT_ID, accountGuardRevision: '3', identity: oldIdentity,
+    expiresAtMs: f.now() + 60 * 60 * 1000, revokedAtMs: null,
+  });
+  const oldCookie = setSessionCookie({
+    environment: 'test', publicOrigin: MAIN_ORIGIN, sessionToken: oldToken,
+    expiresAtMs: f.now() + 60 * 60 * 1000, sourceSessionExpiresAtMs: oldIdentity.sourceSessionExpiresAtMs,
+    nowMs: f.now(),
+  }).split(';', 1)[0]!;
+
+  const first = await start(f, 'main', oldCookie);
+  assert.equal(first.status, 200);
+  const firstCookie = cookieValue(first);
+  const firstIntent = intentFrom(f, firstCookie);
+  const firstUrl = authorizationFrom(first);
+
+  const competing = await start(f, 'main', firstCookie);
+  assert.equal(competing.status, 409);
+  assert.equal((competing.body as { error: { code: string } }).error.code, 'DB_BUSY');
+  assert.equal(competing.headers?.['set-cookie'], undefined);
+  assert.equal(f.store.intents.get(firstIntent.tokenHash)?.status, 'pending');
+
+  const completed = await f.service.dispatchAuth(
+    callbackRequest(MAIN_ORIGIN, firstCookie, firstUrl.searchParams.get('state')!),
+    'first-window-callback',
+  );
+  assert.equal(completed.status, 303);
+  assert.equal(f.counts().producerCallCount, 1);
+});
+
+test('an abandoned login can be replaced after the bounded restart fence', async () => {
+  const f = fixture({ origins: { main: MAIN_ORIGIN, quick: MAIN_ORIGIN } });
+  const first = await start(f, 'main');
+  const firstCookie = cookieValue(first);
+  const firstIntent = intentFrom(f, firstCookie);
+
+  f.setNow(f.now() + 60_001);
+  const replacement = await start(f, 'main', firstCookie);
+  assert.equal(replacement.status, 200);
+  assert.equal(f.store.intents.get(firstIntent.tokenHash)?.status, 'cancelled');
+  assert.notEqual(intentFrom(f, cookieValue(replacement)).tokenHash, firstIntent.tokenHash);
+});
+
 test('bad origin, state or issuer fails without consuming producer proof or replacing the old cookie', async () => {
   const f = fixture();
   const forgedOrigin = await f.service.dispatchAuth(loginRequest(QUICK_ORIGIN, 'main'), 'bad-origin');
@@ -799,7 +867,7 @@ test('bad origin, state or issuer fails without consuming producer proof or repl
   assert.equal(f.counts().producerCallCount, 0);
 });
 
-test('an existing login nonce is cancelled before a replacement starts and fences an in-flight callback', async () => {
+test('an existing login nonce is cancelled after the restart fence and fences an in-flight callback', async () => {
   const f = fixture();
   const first = await start(f);
   const firstUrl = authorizationFrom(first);
@@ -818,6 +886,8 @@ test('an existing login nonce is cancelled before a replacement starts and fence
   );
   await started;
 
+  f.setNow(f.now() + 60_001);
+  f.setIdentity(identityAt(f.now()));
   const second = await start(f, 'main', firstCookie);
   assert.equal(second.status, 200);
   const secondCookie = cookieValue(second);

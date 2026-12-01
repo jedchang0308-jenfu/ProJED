@@ -110,7 +110,7 @@ try {
   await choice.waitFor();
   check('main-remember-device-default-off', !await choice.isChecked());
   await choice.check();
-  await page.getByRole('button', { name: '檢查 Jenfu-Platform 登入' }).click();
+  await page.getByRole('button', { name: '使用 Google 帳號登入' }).click();
   await page.waitForURL('**/api/sso/authorize?**');
   check('main-login-forwards-explicit-choice', logins.at(-1)?.rememberDevice === true && logins.at(-1)?.entry === 'main');
 
@@ -127,12 +127,12 @@ try {
   const mainRenewal = page.waitForResponse(response => response.url() === origin + '/api/v1/session/renew' && response.status() === 200);
   await page.goto(origin);
   await mainRenewal;
-  check('remembered-main-renews-without-showing-login', await page.getByRole('button', { name: '檢查 Jenfu-Platform 登入' }).count() === 0);
+  check('remembered-main-renews-without-showing-login', await page.getByRole('button', { name: '使用 Google 帳號登入' }).count() === 0);
   renewalStatus = 503;
   const temporaryFailure = page.waitForResponse(response => response.url() === origin + '/api/v1/session/renew' && response.status() === 503);
   await page.reload();
   await temporaryFailure;
-  check('temporary-main-renewal-failure-keeps-current-session', await page.getByRole('button', { name: '檢查 Jenfu-Platform 登入' }).count() === 0);
+  check('temporary-main-renewal-failure-keeps-current-session', await page.getByRole('button', { name: '使用 Google 帳號登入' }).count() === 0);
   renewalStatus = 200;
   const before = renewals;
   await page.goto(origin + '/quick-task/');

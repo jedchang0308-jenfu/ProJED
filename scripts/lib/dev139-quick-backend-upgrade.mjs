@@ -54,7 +54,7 @@ export async function runQuickBackendUpgrade({ context, origin, output, publish,
   };
   let httpAccount = other;
   let sourceUnavailable = false;
-  const sourceCalls = [], targetCalls = [], unexpected = [], pageErrors = [];
+  const sourceCalls = [], targetCalls = [], unexpected = [], pageErrors = [], originSwitchConfigReads = [];
   const receipts = new Map();
   let targetEffects = 0;
   const page = context.pages()[0];
@@ -96,6 +96,11 @@ export async function runQuickBackendUpgrade({ context, origin, output, publish,
         return route.fulfill({ status: 503, headers, json: { message: 'ISOLATED_SOURCE_UNAVAILABLE' } });
       }
     } else if (url.origin === origin) {
+      if (url.pathname === '/api/v1/origin-switch/config' && request.method() === 'GET') {
+        originSwitchConfigReads.push({ method: request.method(), body: request.postData() });
+        if (liveBackend) return route.continue();
+        return route.fulfill({ json: { data: null } });
+      }
       if (url.pathname === '/api/v1/session' && liveBackend) return route.continue();
       if (url.pathname === '/api/v1/session') return route.fulfill({ json: { data: { localUserId: httpAccount,
         authContextId: httpAccount, entry: 'main', createdAt: 1704067200000, expiresAt: Date.now() + 600000,
@@ -252,12 +257,17 @@ export async function runQuickBackendUpgrade({ context, origin, output, publish,
   assert.ok(sameOriginal(reloaded.captures[0]) && reloaded.captures[0].receipt?.status === 'committed');
   if (!liveBackend) assert.equal(targetEffects, 1);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
+  assert.ok(originSwitchConfigReads.length >= 1 && originSwitchConfigReads.length <= 4,
+    'The candidate made an unbounded number of origin-switch config reads');
+  assert.ok(originSwitchConfigReads.every(request => request.method === 'GET' && request.body === null),
+    'The origin-switch config lookup must remain a bodyless read');
   assert.deepEqual(unexpected, []);
   assert.deepEqual(pageErrors, []);
   await page.screenshot({ path: image('http-recovered') });
   record('A06-backend-upgrade-recovered', { scenario, sourceBackend: 'supabase', targetBackend: 'http',
     originalIdAccountContentAndTimePreserved: true, receiptPersistedAfterReload: true,
     sourceRpcRequests: sourceCalls.length, sourceCommitted, responseDropped: sourceCommitted,
+    originSwitchConfigReads: originSwitchConfigReads.length,
     sourceUnavailableDuringUpdate: true,
     ...(liveBackend ? { realHttpRequests: targetCalls.length, productSubmissions: 1, explicitQaReplays: 1 }
       : { syntheticTargetRequests: targetCalls.length, syntheticTargetEffects: targetEffects }),
