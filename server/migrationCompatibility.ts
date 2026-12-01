@@ -18,7 +18,7 @@ export function acceptedMigrationLedgers(
 ): readonly (readonly ExpectedMigration[])[] {
   const full = Object.freeze(expected.map(item => Object.freeze({ ...item })));
   const profile = config.profile.migrations;
-  const eligible = policy === 'origin-switch-disabled' && full.length === 53 && profile?.length === 53
+  const eligible = full.length === 53 && profile?.length === 53
     && full[51]?.version === '0052_orgmaster_user_directory_v1'
     && full[52]?.version === '0053_origin_switch_intents_v1'
     && full.every((item, index) => item.version.startsWith(`${String(index + 1).padStart(4, '0')}_`)
@@ -26,7 +26,16 @@ export function acceptedMigrationLedgers(
       && profile[index]?.version === item.version
       && profile[index]?.path === `db/migrations/${item.version}.sql`
       && config.binding.migrationSha256[profile[index]!.path] === item.checksum);
-  return Object.freeze(eligible ? [full, Object.freeze(full.slice(0, 52))] : [full]);
+  if (!eligible) return Object.freeze([full]);
+  // This predecessor only issues v1 sessions. 0054 preserves their schema and
+  // semantics. Accept the exact forward migration before enabling v2 issuance.
+  const afterDeviceMigration = Object.freeze([...full, Object.freeze({
+    version: '0054_remembered_device_session_v1',
+    checksum: 'e8c1701f7feedd55f23237fcfad8ac50feee379af262b0265288b8eefa8d9d73',
+  })]);
+  return Object.freeze(policy === 'origin-switch-disabled'
+    ? [full, Object.freeze(full.slice(0, 52)), afterDeviceMigration]
+    : [full, afterDeviceMigration]);
 }
 
 export function migrationLedgerMatches(
