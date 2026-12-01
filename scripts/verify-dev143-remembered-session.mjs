@@ -43,7 +43,12 @@ const cleanupOwnedProfile = (profilePath, outputPath) => {
   }
   fs.rmSync(ownedProfile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 };
+let originUnavailable = false;
 const server = http.createServer(async (request, response) => {
+  if (originUnavailable) {
+    request.socket.destroy();
+    return;
+  }
   const url = new URL(request.url, 'http://127.0.0.1');
   const json = (code, body) => {
     response.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
@@ -97,8 +102,7 @@ try {
     const browserContext = await chromium.launchPersistentContext(profile, { channel: 'msedge', headless: true,
       viewport: { width: 390, height: 844 } });
     // No external identity or model calls are allowed in this synthetic test.
-    await browserContext.route('**/*', route => new URL(route.request().url()).origin === origin
-      ? route.continue() : route.abort());
+    await browserContext.route(url => url.origin !== origin, route => route.abort());
     return browserContext;
   };
   context = await launch();
@@ -165,6 +169,9 @@ try {
   renewalStatus = 503;
   await page.reload();
   await page.locator('#quick-task-auth-status').filter({ hasText: '此快速 App 已登入' }).waitFor();
+  await page.waitForFunction(async () => Boolean(navigator.serviceWorker.controller
+    && (await caches.match('/quick-task/', { ignoreSearch: true })
+      || await caches.match('/quick-task/index.html', { ignoreSearch: true }))), undefined, { timeout: 30_000 });
   await context.setOffline(true);
   const title = 'DEV143 offline local draft ' + randomUUID();
   const titleInput = page.getByRole('textbox', { name: '任務名稱' });
@@ -173,16 +180,19 @@ try {
   check('offline-input-remains-editable', await titleInput.inputValue() === title);
   await context.close(); context = undefined;
   // Restart a real browser process with the same isolated profile and cached PWA.
+  originUnavailable = true;
   context = await launch();
-  await context.setOffline(true);
   const reopened = context.pages()[0];
   const cachedStart = performance.now();
-  await reopened.goto(origin + '/quick-task/');
+  const coldResponse = await reopened.goto(origin + '/quick-task/', { waitUntil: 'commit' });
+  assert.equal(coldResponse?.fromServiceWorker(), true);
+  await context.setOffline(true);
   await reopened.getByRole('textbox', { name: '任務名稱' }).waitFor();
   timings.cachedOfflineEditableMs = Math.round(performance.now() - cachedStart);
   await reopened.waitForFunction(value => document.querySelector('#quick-task-title')?.value === value
     || Array.from(document.querySelectorAll('input')).some(input => input.value === value), title);
   check('browser-restart-offline-restores-draft', await reopened.getByRole('textbox', { name: '任務名稱' }).inputValue() === title);
+  originUnavailable = false;
   await context.setOffline(false);
   renewalStatus = 401;
   status = 200;
