@@ -2,7 +2,6 @@ import React from 'react';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
 import {
   ChevronLeft,
-  RotateCcw,
   SlidersHorizontal,
 } from 'lucide-react';
 import useBoardStore from '../store/useBoardStore';
@@ -23,9 +22,7 @@ import {
   type TaskFilterQuery,
 } from '../features/taskFilters';
 import {
-  readTaskWorkbenchFilterPrefs,
   readTaskWorkbenchPanelPrefs,
-  writeTaskWorkbenchFilterPrefs,
   writeTaskWorkbenchPanelPrefs,
   clampTaskWorkbenchPanelWidth,
   clampTaskWorkbenchUnplacedRatio,
@@ -35,6 +32,8 @@ import {
   MIN_TASK_WORKBENCH_UNPLACED_RATIO,
   type TaskWorkbenchPanelPrefs,
 } from '../features/taskWorkbench/preferences';
+import { initializeWorkbenchFilters, readWorkbenchFilters, saveWorkbenchSelection, saveWorkbenchBoardFilters, WORKBENCH_BOARD_FILTER_KEY } from '../features/taskWorkbench/filterPreferences';
+import { getAccountScopedStorageKey } from '../utils/accountScopedStorage';
 import { TaskPlacementPendingIndicator } from './Wbs/taskDrag/TaskPlacementPendingIndicator';
 import { selectOwnedLegacyInboxItems } from '../features/taskWorkbench/legacyInboxMigration';
 import {
@@ -661,7 +660,7 @@ const WorkbenchFilterControls: React.FC<{
   onSelectedBoardChange: (boardId: string | null) => void;
   onShowContainersInAllTasksChange: (show: boolean) => void;
   updateFilters: (filters: TaskFilterQuery) => void;
-  resetFilters: () => void;
+  onRetry: () => void;
   disabled?: boolean;
   warning?: string | null;
   peopleOptionsStatus?: 'ready' | 'loading' | 'error';
@@ -676,7 +675,7 @@ const WorkbenchFilterControls: React.FC<{
   onSelectedBoardChange,
   onShowContainersInAllTasksChange,
   updateFilters,
-  resetFilters,
+  onRetry,
   disabled = false,
   warning = null,
   peopleOptionsStatus = 'ready',
@@ -684,28 +683,18 @@ const WorkbenchFilterControls: React.FC<{
 }) => {
   return (
     <div className="space-y-3 rounded-lg border border-slate-200 bg-white p-3 shadow-xl" data-task-workbench-filter-panel="true">
-      <section className="flex items-center justify-between gap-2">
-        <div className="text-xs font-bold text-slate-600">過濾器</div>
-        <button
-          type="button"
-          onClick={resetFilters}
-          disabled={disabled}
-          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-500 hover:border-primary/30 hover:text-primary"
-          title="重設過濾器"
-        >
-          <RotateCcw size={13} />
-          重設
-        </button>
-      </section>
-
       <section className="space-y-1.5">
         <label className="block text-[11px] font-bold text-slate-400">看板</label>
         <select
+          disabled={disabled}
           value={selectedBoardId || ''}
           onChange={event => onSelectedBoardChange(event.target.value || null)}
           className={`${taskFilterFieldClass} w-full`}
           data-task-workbench-board-select="true"
         >
+          {selectedBoardId && !boardOptions.some(option => option.boardId === selectedBoardId) ? (
+            <option value={selectedBoardId}>等待看板清單</option>
+          ) : null}
           {boardOptions.map(option => (
             <option key={option.boardId} value={option.boardId}>{option.path}</option>
           ))}
@@ -736,7 +725,7 @@ const WorkbenchFilterControls: React.FC<{
         peopleOptionsStatus={peopleOptionsStatus}
         tagOptionsStatus={tagOptionsStatus}
       />
-      {warning ? <p className="text-xs text-amber-700" role="alert">{warning}</p> : null}
+      {warning ? <p className="text-xs text-amber-700" role="alert">{warning} <button type="button" onClick={onRetry} className="underline">重試</button></p> : null}
     </div>
   );
 };
@@ -761,12 +750,33 @@ const TaskWorkbenchPanel: React.FC<{
   const resizeCleanupRef = React.useRef<(() => void) | null>(null);
   const laneResizeCleanupRef = React.useRef<(() => void) | null>(null);
   const laneStackRef = React.useRef<HTMLDivElement>(null);
-  const [selectedBoardId, setSelectedBoardId] = React.useState<string | null>(() => readTaskWorkbenchFilterPrefs(accountId).selectedBoardId);
-  const [filtersByBoardId, setFiltersByBoardId] = React.useState<Record<string, TaskFilterQuery>>(() => readTaskWorkbenchFilterPrefs(accountId).filtersByBoardId);
+  const [selectedBoardId, setSelectedBoardId] = React.useState<string | null>(null);
+  const [rememberedBoardId, setRememberedBoardId] = React.useState<string | null>(null);
+  const [filtersByBoardId, setFiltersByBoardId] = React.useState<Record<string, TaskFilterQuery>>({});
   const selectedBoardIdRef = React.useRef(selectedBoardId);
   const filtersByBoardIdRef = React.useRef(filtersByBoardId);
-  const [filtersLocked, setFiltersLocked] = React.useState(() => Boolean(readTaskWorkbenchFilterPrefs(accountId).locked));
-  const [filterWarning, setFilterWarning] = React.useState<string | null>(() => readTaskWorkbenchFilterPrefs(accountId).warning ?? null);
+  const [filtersLocked, setFiltersLocked] = React.useState(true);
+  const [filterWarning, setFilterWarning] = React.useState<string | null>(null);
+  const pendingFilters = React.useRef(new Map<string, TaskFilterQuery>());
+  const pendingSelection = React.useRef<string | null | undefined>(undefined);
+  const workspaceLoadAccountId = useBoardStore(state => state.workspaceLoadAccountId);
+  const workspaceLoadStatus = useBoardStore(state => state.workspaceLoadStatus);
+  const [preferencesAccountId, setPreferencesAccountId] = React.useState<string | null>(null);
+  const boardsReady = preferencesAccountId === accountId && workspaceLoadAccountId === accountId && workspaceLoadStatus === 'ready';
+  const accountIsCurrent = React.useCallback(() => Boolean(accountId && useAuthStore.getState().user?.uid === accountId), [accountId]);
+  const loadFilterPreferences = React.useCallback(async () => {
+    if (!accountId) return;
+    const prefs = await initializeWorkbenchFilters(accountId);
+    if (useAuthStore.getState().user?.uid !== accountId) return;
+    setPreferencesAccountId(accountId);
+    setRememberedBoardId(prefs.selectedBoardId);
+    setSelectedBoardId(prefs.selectedBoardId);
+    selectedBoardIdRef.current = prefs.selectedBoardId;
+    filtersByBoardIdRef.current = prefs.filtersByBoardId;
+    setFiltersByBoardId(prefs.filtersByBoardId);
+    setFiltersLocked(Boolean(prefs.locked));
+    setFilterWarning(prefs.warning ?? null);
+  }, [accountId]);
   const [workbenchSourceStatus, setWorkbenchSourceStatus] = React.useState<'loading' | 'ready' | 'error'>('loading');
   const [unplacedLoad, setUnplacedLoad] = React.useState<{
     identity: string | null;
@@ -824,13 +834,12 @@ const TaskWorkbenchPanel: React.FC<{
     setPanelWidth(nextPanelPrefs.width);
     unplacedRatioRef.current = nextPanelPrefs.unplacedRatio;
     setUnplacedRatio(nextPanelPrefs.unplacedRatio);
-    const filterPrefs = readTaskWorkbenchFilterPrefs(accountId);
-    selectedBoardIdRef.current = filterPrefs.selectedBoardId;
-    filtersByBoardIdRef.current = filterPrefs.filtersByBoardId;
-    setSelectedBoardId(filterPrefs.selectedBoardId);
-    setFiltersByBoardId(filterPrefs.filtersByBoardId);
-    setFiltersLocked(Boolean(filterPrefs.locked));
-    setFilterWarning(filterPrefs.warning ?? null);
+    setFiltersLocked(true);
+    setFiltersByBoardId({});
+    setRememberedBoardId(null);
+    pendingFilters.current.clear();
+    pendingSelection.current = undefined;
+    void loadFilterPreferences();
     setUnboundTaskCount(readUnboundTaskWorkbenchUnplacedTasks().length);
     setUnboundClaimStatus('idle');
 
@@ -867,7 +876,7 @@ const TaskWorkbenchPanel: React.FC<{
     return () => {
       cancelled = true;
     };
-  }, [accountId]);
+  }, [accountId, loadFilterPreferences]);
 
   React.useEffect(() => {
     selectedBoardIdRef.current = selectedBoardId;
@@ -980,12 +989,37 @@ const TaskWorkbenchPanel: React.FC<{
   }, [boardOptions, boardScopeIds, filterIdentity, setNodes]);
 
   React.useEffect(() => {
-    if (filtersLocked || (selectedBoardId && boardOptions.some(option => option.boardId === selectedBoardId))) return;
-    const nextSelectedBoardId = activeBoardId || boardOptions[0]?.boardId || null;
-    selectedBoardIdRef.current = nextSelectedBoardId;
-    setSelectedBoardId(nextSelectedBoardId);
-    writeTaskWorkbenchFilterPrefs({ selectedBoardId: nextSelectedBoardId, filtersByBoardId: filtersByBoardIdRef.current }, accountId);
-  }, [accountId, activeBoardId, boardOptions, filtersByBoardId, filtersLocked, selectedBoardId]);
+    if (filtersLocked || !boardsReady) return;
+    const nextBoardId = boardOptions.some(option => option.boardId === rememberedBoardId)
+      ? rememberedBoardId
+      : boardOptions.find(option => option.boardId === activeBoardId)?.boardId ?? boardOptions[0]?.boardId ?? null;
+    selectedBoardIdRef.current = nextBoardId;
+    setSelectedBoardId(nextBoardId);
+  }, [activeBoardId, boardOptions, boardsReady, filtersLocked, rememberedBoardId]);
+
+  React.useEffect(() => {
+    if (!accountId) return;
+    const prefix = `${getAccountScopedStorageKey(WORKBENCH_BOARD_FILTER_KEY, accountId)}:board:`;
+    const refresh = (event: StorageEvent) => {
+      if (!event.key?.startsWith(prefix) || !accountIsCurrent()) return;
+      const prefs = readWorkbenchFilters(accountId);
+      if (prefs.locked) { setFiltersLocked(true); setFilterWarning(prefs.warning ?? null); return; }
+      const next = { ...prefs.filtersByBoardId, ...Object.fromEntries(pendingFilters.current) };
+      filtersByBoardIdRef.current = next;
+      setFiltersByBoardId(next);
+    };
+    window.addEventListener('storage', refresh);
+    return () => window.removeEventListener('storage', refresh);
+  }, [accountId, accountIsCurrent]);
+
+  const retrySave = () => {
+    if (!accountId || !accountIsCurrent()) return;
+    for (const [boardId, filters] of pendingFilters.current) {
+      if (saveWorkbenchBoardFilters(accountId, boardId, filters)) pendingFilters.current.delete(boardId);
+    }
+    if (pendingSelection.current !== undefined && saveWorkbenchSelection(accountId, pendingSelection.current)) pendingSelection.current = undefined;
+    setFilterWarning(pendingFilters.current.size || pendingSelection.current !== undefined ? '此變更尚未儲存' : null);
+  };
 
   const selectedFilters = React.useMemo(
     () => selectedBoardId ? (filtersByBoardId[selectedBoardId] || createDefaultTaskFilters()) : createDefaultTaskFilters(),
@@ -993,21 +1027,27 @@ const TaskWorkbenchPanel: React.FC<{
   );
 
   const handleSelectedBoardChange = React.useCallback((boardId: string | null) => {
-    if (filtersLocked) return;
+    if (filtersLocked || !boardsReady || !accountId || useAuthStore.getState().user?.uid !== accountId) return;
+    setRememberedBoardId(boardId);
     selectedBoardIdRef.current = boardId;
     setSelectedBoardId(boardId);
-    writeTaskWorkbenchFilterPrefs({ selectedBoardId: boardId, filtersByBoardId: filtersByBoardIdRef.current }, accountId);
-  }, [accountId, filtersLocked]);
+    pendingSelection.current = saveWorkbenchSelection(accountId, boardId) ? undefined : boardId;
+    setFilterWarning(pendingSelection.current !== undefined || pendingFilters.current.size ? '此變更尚未儲存' : null);
+  }, [accountId, boardsReady, filtersLocked]);
 
   const applyFilterSnapshot = React.useCallback((boardId: string, snapshot: TaskFilterQuery) => {
+    if (!accountId || useAuthStore.getState().user?.uid !== accountId) return;
     const restored = { ...filtersByBoardIdRef.current, [boardId]: snapshot };
     filtersByBoardIdRef.current = restored;
     setFiltersByBoardId(restored);
-    writeTaskWorkbenchFilterPrefs({ selectedBoardId: selectedBoardIdRef.current, filtersByBoardId: restored }, accountId);
+    if (saveWorkbenchBoardFilters(accountId, boardId, snapshot)) pendingFilters.current.delete(boardId);
+    else pendingFilters.current.set(boardId, snapshot);
+    setFilterWarning(pendingFilters.current.size || pendingSelection.current !== undefined ? '此變更尚未儲存' : null);
   }, [accountId]);
 
   const updateSelectedFilters = React.useCallback((nextFilters: TaskFilterQuery) => {
-    if (!selectedBoardId || filtersLocked) return;
+    if (!selectedBoardId || filtersLocked || !boardsReady) return;
+    if (rememberedBoardId !== selectedBoardId) handleSelectedBoardChange(selectedBoardId);
     const currentFilters = filtersByBoardIdRef.current[selectedBoardId] || createDefaultTaskFilters();
     const normalizedNext = normalizeTaskFilters(nextFilters);
     if (JSON.stringify(currentFilters) === JSON.stringify(normalizedNext)) return;
@@ -1019,12 +1059,7 @@ const TaskWorkbenchPanel: React.FC<{
       undo: () => applyFilterSnapshot(selectedBoardId, currentFilters),
       redo: () => applyFilterSnapshot(selectedBoardId, normalizedNext),
     });
-  }, [applyFilterSnapshot, filtersLocked, selectedBoardId]);
-
-  const resetSelectedFilters = React.useCallback(() => {
-    if (!selectedBoardId || filtersLocked) return;
-    updateSelectedFilters(createDefaultTaskFilters());
-  }, [filtersLocked, selectedBoardId, updateSelectedFilters]);
+  }, [applyFilterSnapshot, boardsReady, filtersLocked, handleSelectedBoardChange, rememberedBoardId, selectedBoardId]);
 
   const selectedBoardActiveFilterCount = React.useMemo(() => countActiveTaskFilters(selectedFilters), [selectedFilters]);
   const selectedBoardOption = React.useMemo(
@@ -1463,8 +1498,8 @@ const TaskWorkbenchPanel: React.FC<{
                 onSelectedBoardChange={handleSelectedBoardChange}
                 onShowContainersInAllTasksChange={showContainersInAllTasks => patchPanelPrefs({ showContainersInAllTasks })}
                 updateFilters={updateSelectedFilters}
-                resetFilters={resetSelectedFilters}
-                disabled={filtersLocked}
+                disabled={filtersLocked || !boardsReady}
+                onRetry={() => filtersLocked ? void loadFilterPreferences() : retrySave()}
                 warning={filterWarning}
                 peopleOptionsStatus={selectedOptionStatus}
                 tagOptionsStatus={selectedOptionStatus}
@@ -1478,6 +1513,8 @@ const TaskWorkbenchPanel: React.FC<{
           className="flex min-h-0 flex-1 flex-col overflow-hidden bg-slate-200"
           data-task-workbench-lane-stack="true"
         >
+          {filterWarning && !panelPrefs.filtersOpen ? <div role="alert" className="m-3 text-xs text-amber-800">{filterWarning} <button type="button" onClick={() => filtersLocked ? void loadFilterPreferences() : retrySave()}>重試</button></div> : null}
+          {!boardsReady ? <div role="status" className="m-3 text-sm text-slate-500">{workspaceLoadStatus === 'error' ? '看板清單載入失敗' : '載入看板清單中…'}</div> : null}
           {filtersLocked ? (
             <div
               className="m-3 flex min-h-32 items-center justify-center rounded-md border border-amber-300 bg-amber-50 px-4 text-center text-sm font-semibold text-amber-800"
@@ -1486,7 +1523,7 @@ const TaskWorkbenchPanel: React.FC<{
             >
               {filterWarning || '所有任務篩選偏好無法載入，請重新載入後再試。'}
             </div>
-          ) : (
+          ) : boardsReady ? (
           <>
           {accountId && unboundTaskCount > 0 ? (
             <div
@@ -1592,7 +1629,7 @@ const TaskWorkbenchPanel: React.FC<{
             </div>
           </div>
           </>
-          )}
+          ) : null}
         </div>
 
         </div>

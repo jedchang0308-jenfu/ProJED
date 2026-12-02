@@ -26,7 +26,6 @@ interface WbsListViewProps {
 export const WbsListView: React.FC<WbsListViewProps> = ({ boardId }) => {
   const activeWorkspaceId = useBoardStore(s => s.activeWorkspaceId);
   const taskFilters = useTaskFilterStore(s => s.filters);
-  const resetTaskFilters = useTaskFilterStore(s => s.resetFilters);
   const taskFilterResultError = useTaskFilterStore(selectTaskFilterResultError);
   const dependencySelection = useBoardStore(s => s.dependencySelection);
   const setDependencySelection = useBoardStore(s => s.setDependencySelection);
@@ -241,7 +240,6 @@ export const WbsListView: React.FC<WbsListViewProps> = ({ boardId }) => {
           projection={filterProjection}
           loading={taskLoading}
           error={taskResultError}
-          onReset={resetTaskFilters}
           onCreate={handleCreateRootNode}
           canCreate={canCreateTask}
         />

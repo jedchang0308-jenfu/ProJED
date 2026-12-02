@@ -26,7 +26,6 @@ const GanttView = () => {
         showDependencies,
     } = useBoardStore();
     const taskFilters = useTaskFilterStore(state => state.filters);
-    const resetTaskFilters = useTaskFilterStore(state => state.resetFilters);
     const taskFilterResultError = useTaskFilterStore(selectTaskFilterResultError);
 
     const [isTaskListOpen, setIsTaskListOpen] = useState(true);
@@ -234,7 +233,6 @@ const GanttView = () => {
                 projection={filterProjection}
                 loading={taskLoading}
                 error={taskResultError}
-                onReset={resetTaskFilters}
             />
             {showTimeline ? <div className="relative min-h-0 flex-1 [container-type:inline-size]">
                 {!hasScheduledItems ? (

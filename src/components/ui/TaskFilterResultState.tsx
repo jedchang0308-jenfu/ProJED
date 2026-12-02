@@ -27,7 +27,6 @@ type TaskFilterResultStateProps = {
   projection: TaskFilterResultProjection;
   loading?: boolean;
   error?: string | null;
-  onReset: () => void;
   onCreate?: () => void;
   canCreate?: boolean;
   className?: string;
@@ -37,7 +36,6 @@ export const TaskFilterResultState: React.FC<TaskFilterResultStateProps> = ({
   projection,
   loading = false,
   error = null,
-  onReset,
   onCreate,
   canCreate = false,
   className,
@@ -73,7 +71,6 @@ export const TaskFilterResultState: React.FC<TaskFilterResultStateProps> = ({
       {state === 'filtered-zero' ? (
         <>
           <p>沒有符合目前篩選的任務</p>
-          <Button variant="secondary" onClick={onReset} data-task-filter-empty-reset="true">清除篩選</Button>
         </>
       ) : null}
     </div>

@@ -11,7 +11,7 @@
  *
  * 重要：查詢不使用 orderBy（避免 Composite Index），改在 client 端排序。
  */
-import { useEffect, useRef, useMemo } from 'react';
+import { useEffect, useRef, useMemo, useCallback } from 'react';
 import { 
   collection, query, where, onSnapshot, Unsubscribe
 } from 'firebase/firestore';
@@ -28,7 +28,17 @@ function sortByOrder<T extends { order?: number }>(arr: T[]): T[] {
 
 export function useFirestoreSync(options: { enabled?: boolean } = {}) {
   const enabled = options.enabled ?? true;
+  const boardSnapshots = useRef(new Set<string>());
+  const workspaceSnapshotReady = useRef(false);
   const user = useAuthStore(s => s.user);
+  const userId = user?.uid;
+  const markWorkspaceReady = useCallback(() => {
+    const current = useBoardStore.getState();
+    if (useAuthStore.getState().user?.uid !== userId) return;
+    if (workspaceSnapshotReady.current && current.workspaces.every(ws => boardSnapshots.current.has(ws.id))) {
+      useBoardStore.setState({ workspaceLoadAccountId: userId ?? null, workspaceLoadStatus: 'ready' });
+    }
+  }, [userId]);
   const activeBoardId = useBoardStore(s => s.activeBoardId);
   const workspaces = useBoardStore(s => s.workspaces);
 
@@ -57,14 +67,13 @@ export function useFirestoreSync(options: { enabled?: boolean } = {}) {
   // =============================
   useEffect(() => {
     if (!enabled) {
-      useBoardStore.setState({ workspaces: [] });
       unsubWorkspaces.current?.();
       unsubBoardsMap.current.forEach(unsub => unsub());
       unsubBoardsMap.current.clear();
       return;
     }
 
-    if (!user) {
+    if (!userId) {
       useBoardStore.setState({ workspaces: [] });
       // 清除所有 boards 監聽
       unsubBoardsMap.current.forEach(unsub => unsub());
@@ -72,10 +81,13 @@ export function useFirestoreSync(options: { enabled?: boolean } = {}) {
       return;
     }
 
+    workspaceSnapshotReady.current = false;
+    boardSnapshots.current.clear();
+    useBoardStore.setState({ workspaceLoadAccountId: userId, workspaceLoadStatus: 'loading' });
     const firestoreDb = requireFirebaseDb();
     const q = query(
       collection(firestoreDb, 'workspaces'),
-      where('members', 'array-contains', user.uid)
+      where('members', 'array-contains', userId)
     );
 
     unsubWorkspaces.current = onSnapshot(q, (snapshot) => {
@@ -94,15 +106,18 @@ export function useFirestoreSync(options: { enabled?: boolean } = {}) {
         return existing ? { ...ws, boards: existing.boards } : ws;
       });
 
-      useBoardStore.setState({ workspaces: merged });
+      workspaceSnapshotReady.current = true;
+      useBoardStore.setState({ workspaces: merged, workspaceLoadStatus: 'loading' });
+      markWorkspaceReady();
     }, (error) => {
+      useBoardStore.setState({ workspaceLoadAccountId: userId, workspaceLoadStatus: 'error' });
       console.error('[useFirestoreSync] Workspaces snapshot error:', error);
     });
 
     return () => {
       unsubWorkspaces.current?.();
     };
-  }, [enabled, user?.uid]);
+  }, [enabled, userId, markWorkspaceReady]);
 
   // =============================
   // 2. 監聽 Boards — 為每個 workspace 建立獨立監聽器
@@ -117,7 +132,10 @@ export function useFirestoreSync(options: { enabled?: boolean } = {}) {
       return;
     }
 
-    const currentWsIds = new Set(workspaces.map(ws => ws.id));
+    const currentWorkspaces = useBoardStore.getState().workspaces;
+    const snapshots = boardSnapshots.current;
+    const subscriptions = unsubBoardsMap.current;
+    const currentWsIds = new Set(currentWorkspaces.map(ws => ws.id));
     const subscribedWsIds = new Set(unsubBoardsMap.current.keys());
 
     // 移除已不存在的 workspace 的監聽器
@@ -130,7 +148,7 @@ export function useFirestoreSync(options: { enabled?: boolean } = {}) {
 
     // 為新的 workspace 建立監聽器
     const firestoreDb = requireFirebaseDb();
-    workspaces.forEach(ws => {
+    currentWorkspaces.forEach(ws => {
       if (unsubBoardsMap.current.has(ws.id)) return; // 已有監聽器
 
       const unsub = onSnapshot(
@@ -153,13 +171,17 @@ export function useFirestoreSync(options: { enabled?: boolean } = {}) {
               : b;
           });
 
+          boardSnapshots.current.add(ws.id);
           useBoardStore.setState(state => ({
             workspaces: state.workspaces.map(w =>
               w.id === ws.id ? { ...w, boards: mergedBoards } : w
             )
           }));
+          markWorkspaceReady();
         },
         (error) => {
+          boardSnapshots.current.delete(ws.id);
+          useBoardStore.setState({ workspaceLoadAccountId: userId ?? null, workspaceLoadStatus: 'error' });
           console.error(`[useFirestoreSync] Boards snapshot error for ws ${ws.id}:`, error);
         }
       );
@@ -168,11 +190,12 @@ export function useFirestoreSync(options: { enabled?: boolean } = {}) {
     });
 
     return () => {
+      snapshots.clear();
       // 元件卸載時清除所有 boards 監聽
-      unsubBoardsMap.current.forEach(unsub => unsub());
-      unsubBoardsMap.current.clear();
+      subscriptions.forEach(unsub => unsub());
+      subscriptions.clear();
     };
-  }, [enabled, workspaceIds]); // 只在 workspace ID 清單變動時重新評估（改用穩定 useMemo 變數）
+  }, [enabled, workspaceIds, userId, markWorkspaceReady]); // 只在 workspace ID 清單變動時重新評估（改用穩定 useMemo 變數）
 
   // =============================
   // 3. 監聯 Lists / Cards / Dependencies（進入看板時）

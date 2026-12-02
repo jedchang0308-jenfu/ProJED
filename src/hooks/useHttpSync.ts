@@ -69,6 +69,7 @@ function handleReadError(error: unknown, snapshots: BoardSnapshots, boardRead: b
 
 function clearPublishedReads(preserveSelection: boolean) {
   useBoardStore.setState({ workspaces: [], selectedTaskId: null,
+    workspaceLoadAccountId: useAuthStore.getState().user?.uid ?? null, workspaceLoadStatus: 'loading',
     ...(!preserveSelection && { activeWorkspaceId: null, activeBoardId: null }) });
   useWbsStore.setState({ nodes: {}, dependencies: [], boardNodesIndex: {}, parentNodesIndex: {}, loadedBoardIds: [],
     trackingReferences: [], stagedTrackingReferences: [], kanbanConfigs: {}, pendingPlacementNodeIds: {}, loading: false, error: null });
@@ -78,7 +79,13 @@ function clearPublishedReads(preserveSelection: boolean) {
 }
 
 async function refreshWorkspaceIndex(isCurrent: () => boolean, snapshots: BoardSnapshots) {
-  const workspaces = await httpDomainReadService.listWorkspaces();
+  let workspaces;
+  try {
+    workspaces = await httpDomainReadService.listWorkspaces();
+  } catch (error) {
+    if (isCurrent()) useBoardStore.setState({ workspaceLoadStatus: 'error' });
+    throw error;
+  }
   if (!isCurrent()) return;
   const current = useBoardStore.getState();
   const activeWorkspaceId = workspaces.some(workspace => workspace.id === current.activeWorkspaceId)
@@ -95,7 +102,8 @@ async function refreshWorkspaceIndex(isCurrent: () => boolean, snapshots: BoardS
     }
   }
   discardBoardSnapshots(snapshots, removedBoardIds);
-  useBoardStore.setState({ workspaces, activeWorkspaceId, activeBoardId });
+  useBoardStore.setState({ workspaces, activeWorkspaceId, activeBoardId,
+    workspaceLoadAccountId: useAuthStore.getState().user?.uid ?? null, workspaceLoadStatus: 'ready' });
 }
 
 async function refreshActiveScope(isCurrent: () => boolean, snapshots: BoardSnapshots, selectingBoard = false) {

@@ -171,7 +171,6 @@ const CalendarView = () => {
         activeBoardId,
     } = useBoardStore();
     const taskFilters = useTaskFilterStore(state => state.filters);
-    const resetTaskFilters = useTaskFilterStore(state => state.resetFilters);
     const taskFilterResultError = useTaskFilterStore(selectTaskFilterResultError);
 
     const [isTaskListOpen, setIsTaskListOpen] = useState(true);
@@ -316,7 +315,6 @@ const CalendarView = () => {
                 projection={filterProjection}
                 loading={taskLoading}
                 error={taskResultError}
-                onReset={resetTaskFilters}
             />
 
             {/* ── 主體 ── */}

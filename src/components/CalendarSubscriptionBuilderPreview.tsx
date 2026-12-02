@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, Copy, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Copy, SlidersHorizontal, X } from 'lucide-react';
 import {
   countActiveTaskFiltersV5,
   matchesTaskFilters,
@@ -396,18 +396,6 @@ const CalendarSubscriptionBuilderPreview: React.FC<Props> = ({
     });
   };
 
-  const resetSelectedFilters = () => {
-    if (!selectedBoard) return;
-    setBoardFilters(current => ({
-      ...current,
-      [selectedBoard.id]: {
-        ...(current[selectedBoard.id] ?? { included: true, date_types: ['due_date'], filters: selectedFilters }),
-        date_types: ['due_date'],
-        filters: createCalendarSafeDefaultTaskFilters(currentUserId),
-      },
-    }));
-  };
-
   const toggleSelectedIncluded = () => {
     if (!selectedBoard) return;
     setBoardFilters(current => ({
@@ -506,15 +494,6 @@ const CalendarSubscriptionBuilderPreview: React.FC<Props> = ({
             <div className="mb-3 flex items-center justify-between gap-2">
               <div className="text-xs font-bold text-slate-700">過濾器</div>
               <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={resetSelectedFilters}
-                  className="inline-flex h-8 items-center gap-1 rounded-md border border-slate-200 px-2 text-xs font-semibold text-slate-500 hover:text-primary"
-                  title="重設目前看板過濾器"
-                >
-                  <RotateCcw size={13} />
-                  重設
-                </button>
                 <button
                   type="button"
                   onClick={() => {

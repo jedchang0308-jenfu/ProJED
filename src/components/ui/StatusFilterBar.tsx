@@ -53,7 +53,6 @@ export const StatusFilterBar: React.FC<StatusFilterBarProps> = ({
   const setQuery = useTaskFilterStore(s => s.setQuery);
   const clearAssigneeFilters = useTaskFilterStore(s => s.clearAssigneeFilters);
   const clearTagFilters = useTaskFilterStore(s => s.clearTagFilters);
-  const resetFilters = useTaskFilterStore(s => s.resetFilters);
   const retrySync = useTaskFilterStore(s => s.retrySync);
   const syncStatus = useTaskFilterStore(s => s.syncStatus);
   const syncWarning = useTaskFilterStore(s => s.warning);
@@ -259,19 +258,6 @@ export const StatusFilterBar: React.FC<StatusFilterBarProps> = ({
               </button>
             </div>
           </div>
-
-          {hasActiveFilter ? (
-            <div className="border-t border-slate-200/80 px-3 py-3">
-              <button
-                type="button"
-                onClick={resetFilters}
-                className="h-8 w-full rounded-lg border border-slate-200 bg-slate-50 px-2 text-xs font-semibold text-slate-600 hover:border-slate-300 hover:bg-slate-100"
-                data-task-filter-reset="true"
-              >
-                清除全部篩選
-              </button>
-            </div>
-          ) : null}
         </div>,
         document.body,
       )}
