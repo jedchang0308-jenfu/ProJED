@@ -147,6 +147,8 @@ const pushBoardDisplayUndo = (set, label, before, after) => {
 
 const useBoardStore = create<BoardStore>()(
     (set, get) => ({
+        workspaceLoadAccountId: null,
+        workspaceLoadStatus: 'loading',
         workspaces: [],
         activeWorkspaceId: reloadLocation ? reloadLocation.workspaceId : getStoredId(WS_STORAGE_KEY),
         activeBoardId: reloadLocation ? reloadLocation.boardId : getStoredId(BOARD_STORAGE_KEY),

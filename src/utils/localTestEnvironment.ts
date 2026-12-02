@@ -1,3 +1,4 @@
+import useAuthStore from '../store/useAuthStore';
 import dayjs from 'dayjs';
 import useBoardStore from '../store/useBoardStore';
 import { useWbsStore } from '../store/useWbsStore';
@@ -247,6 +248,8 @@ export const seedLocalTestEnvironment = (options: SeedOptions = {}) => {
   localStorage.setItem('projed-last-view', nextView);
 
   useBoardStore.setState({
+    workspaceLoadAccountId: useAuthStore.getState().user?.uid ?? null,
+    workspaceLoadStatus: 'ready',
     workspaces: nextWorkspaces,
     activeWorkspaceId: nextActiveWorkspaceId,
     activeBoardId: nextActiveBoardId,

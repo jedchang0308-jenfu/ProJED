@@ -1304,7 +1304,6 @@ const BoardView = () => {
     const taskLoading = useWbsStore(s => s.loading);
     const taskLoadError = useWbsStore(s => s.error);
     const taskFilters = useTaskFilterStore(s => s.filters);
-    const resetTaskFilters = useTaskFilterStore(s => s.resetFilters);
     const taskFilterResultError = useTaskFilterStore(selectTaskFilterResultError);
     const taskResultError = taskLoadError || taskFilterResultError;
     const filterProjection = useMemo(
@@ -2138,7 +2137,6 @@ const BoardView = () => {
                             projection={filterProjection}
                             loading={taskLoading}
                             error={taskResultError}
-                            onReset={resetTaskFilters}
                             className="w-full min-w-[18rem] self-stretch"
                         />
                         {!taskLoading && !taskResultError && (filterProjection.matchedTaskIds.size > 0 || rootTrackingReferences.length > 0) ? <SortableContext items={boardRootRows.map(row => row.kind === 'primary' ? primaryPlacementId(row.node.id) : row.reference.id)} strategy={horizontalListSortingStrategy}>

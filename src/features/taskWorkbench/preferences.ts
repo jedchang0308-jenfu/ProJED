@@ -1,7 +1,6 @@
 import {
   BOARD_TASK_FILTER_PREFS_VERSION,
   decodePersistedTaskFilters,
-  normalizeTaskFilters,
   type TaskFilterQuery,
 } from '../taskFilters';
 import {
@@ -136,6 +135,7 @@ export const writeTaskWorkbenchPanelPrefs = (
 
 export const readTaskWorkbenchFilterPrefs = (
   accountId: string | null | undefined,
+  preserveLegacy = false,
 ): TaskWorkbenchFilterPrefs => {
   const scopedKey = getAccountScopedStorageKey(TASK_WORKBENCH_FILTER_PREFS_KEY, accountId);
   const readRaw = (key: string | null) => {
@@ -174,7 +174,13 @@ export const readTaskWorkbenchFilterPrefs = (
   const candidate = legacyCandidates.find(entry => entry.value);
   const legacy = candidate?.value;
   if (!legacy || !candidate) return { ...DEFAULT_FILTER_PREFS, filtersByBoardId: {} };
+  if (typeof legacy !== 'object' || Array.isArray(legacy)) {
+    return { ...DEFAULT_FILTER_PREFS, filtersByBoardId: {}, locked: true, warning: '所有任務舊版篩選偏好格式無法讀取' };
+  }
   const legacyRecord = legacy as Partial<TaskWorkbenchFilterPrefs>;
+  if (legacyRecord.filtersByBoardId !== undefined && (!legacyRecord.filtersByBoardId || typeof legacyRecord.filtersByBoardId !== 'object' || Array.isArray(legacyRecord.filtersByBoardId))) {
+    return { ...DEFAULT_FILTER_PREFS, filtersByBoardId: {}, locked: true, warning: '所有任務舊版篩選偏好格式無法讀取' };
+  }
   if (candidate.version === 5 && (legacy as { version?: unknown }).version !== 5) {
     return { ...DEFAULT_FILTER_PREFS, filtersByBoardId: {}, locked: true, warning: '所有任務舊版篩選偏好格式無法讀取' };
   }
@@ -198,7 +204,7 @@ export const readTaskWorkbenchFilterPrefs = (
     const readback = decodeEnvelope(readStorageJson<unknown>(scopedKey), 6);
     if (readback && JSON.stringify(readback.filtersByBoardId) === JSON.stringify(migrated.filtersByBoardId) && readback.selectedBoardId === migrated.selectedBoardId) {
       migratedAndVerified = true;
-      legacyCandidates.forEach(candidate => {
+      if (!preserveLegacy) legacyCandidates.forEach(candidate => {
         if (candidate.value) removeStorageKey(candidate.key);
       });
     }
@@ -209,23 +215,6 @@ export const readTaskWorkbenchFilterPrefs = (
     locked: false,
     warning: migratedAndVerified ? null : '所有任務篩選偏好尚未儲存到新版格式',
   };
-};
-
-export const writeTaskWorkbenchFilterPrefs = (
-  prefs: TaskWorkbenchFilterPrefs,
-  accountId: string | null | undefined,
-): boolean => {
-  if (prefs.locked) return false;
-  const key = getAccountScopedStorageKey(TASK_WORKBENCH_FILTER_PREFS_KEY, accountId);
-  const payload = {
-    version: BOARD_TASK_FILTER_PREFS_VERSION,
-    selectedBoardId: prefs.selectedBoardId,
-    filtersByBoardId: Object.fromEntries(Object.entries(prefs.filtersByBoardId).map(([boardId, filters]) => [boardId, normalizeTaskFilters(filters)])),
-    updatedAt: Date.now(),
-  };
-  if (!writeStorageJson(key, payload)) return false;
-  const readback = readStorageJson<typeof payload>(key);
-  return readback?.version === 6 && readback.selectedBoardId === payload.selectedBoardId && JSON.stringify(readback.filtersByBoardId) === JSON.stringify(payload.filtersByBoardId);
 };
 
 export const createDefaultTaskWorkbenchPanelPrefs = (): TaskWorkbenchPanelPrefs => ({

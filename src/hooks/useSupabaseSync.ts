@@ -43,6 +43,7 @@ export function useSupabaseSync(options: { enabled?: boolean } = {}) {
     if (!enabled) return;
 
     if (!isSupabaseConfigured) {
+      useBoardStore.setState({ workspaceLoadAccountId: userId ?? null, workspaceLoadStatus: 'error' });
       console.warn('[useSupabaseSync] Supabase backend selected but VITE_SUPABASE_URL or VITE_SUPABASE_ANON_KEY is missing.');
       useBoardStore.setState({ workspaces: [] });
       return;
@@ -54,6 +55,7 @@ export function useSupabaseSync(options: { enabled?: boolean } = {}) {
       return;
     }
 
+    useBoardStore.setState({ workspaceLoadAccountId: userId, workspaceLoadStatus: 'loading' });
     let cancelled = false;
     const loadWorkspaces = async () => {
       const nextWorkspaces = await supabaseWorkspaceService.list();
@@ -76,6 +78,8 @@ export function useSupabaseSync(options: { enabled?: boolean } = {}) {
       const nextActiveBoardId = boardExists ? storedBoardId : null;
 
       useBoardStore.setState({
+        workspaceLoadAccountId: userId,
+        workspaceLoadStatus: 'ready',
         workspaces: nextWorkspaces,
         activeWorkspaceId: nextActiveWorkspaceId,
         activeBoardId: nextActiveBoardId,
@@ -83,7 +87,10 @@ export function useSupabaseSync(options: { enabled?: boolean } = {}) {
     };
 
     const workspaceRefresh = createCoalescedAsyncRefresh(loadWorkspaces, {
-      onError: error => console.error('[useSupabaseSync] Workspace load error:', error),
+      onError: error => {
+        if (!cancelled) useBoardStore.setState({ workspaceLoadAccountId: userId, workspaceLoadStatus: 'error' });
+        console.error('[useSupabaseSync] Workspace load error:', error);
+      },
     });
     workspaceRefresh.request({ immediate: true });
 

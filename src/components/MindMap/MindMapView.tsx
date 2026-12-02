@@ -310,7 +310,6 @@ const MindMapView: React.FC = () => {
   const commitNodeForestCreate = useWbsStore(state => state.commitNodeForestCreate);
   const getNodeLockStatus = useWbsStore(state => state.getNodeLockStatus);
   const taskFilters = useTaskFilterStore(state => state.filters);
-  const resetTaskFilters = useTaskFilterStore(state => state.resetFilters);
   const taskFilterResultError = useTaskFilterStore(selectTaskFilterResultError);
   const taskResultError = taskLoadError || taskFilterResultError;
   const showStartDate = useBoardStore(state => state.showStartDate);
@@ -2711,7 +2710,6 @@ const MindMapView: React.FC = () => {
             projection={filterProjection}
             loading={taskLoading}
             error={taskResultError}
-            onReset={resetTaskFilters}
             onCreate={handleCreateRoot}
             canCreate={canCreateTask}
           />

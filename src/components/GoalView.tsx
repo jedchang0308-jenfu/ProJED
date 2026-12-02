@@ -948,7 +948,6 @@ const GoalView: React.FC<GoalViewProps> = ({ boardId }) => {
   const taskLoading = useWbsStore(state => state.loading);
   const taskError = useWbsStore(state => state.error);
   const taskFilters = useTaskFilterStore(state => state.filters);
-  const resetTaskFilters = useTaskFilterStore(state => state.resetFilters);
   const taskFilterResultError = useTaskFilterStore(selectTaskFilterResultError);
   const boardMembers = useMemberStore(state => state.boardMembers);
   const membersLoading = useMemberStore(state => state.loading);
@@ -1448,7 +1447,6 @@ const GoalView: React.FC<GoalViewProps> = ({ boardId }) => {
       ) : hasNoFilteredTasks ? (
         <div className="mx-3 flex min-h-[220px] flex-col items-center justify-center gap-3 rounded-md border border-dashed border-slate-300 bg-white p-6 text-sm text-slate-500 sm:mx-5">
           <span>目前篩選沒有符合的任務</span>
-          <button type="button" onClick={resetTaskFilters} className="rounded border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50">清除篩選</button>
         </div>
       ) : (
         <DesktopTaskDragHost

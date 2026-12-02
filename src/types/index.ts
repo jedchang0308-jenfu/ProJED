@@ -766,6 +766,8 @@ export interface PendingBoardTitleEdit {
 }
 
 export interface BoardState {
+    workspaceLoadAccountId: string | null;
+    workspaceLoadStatus: 'loading' | 'ready' | 'error';
   workspaces: Workspace[];
   activeWorkspaceId: string | null;
   activeBoardId: string | null;
