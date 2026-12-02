@@ -1455,7 +1455,7 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
     const nextEnd = field === 'endDate' ? value : shiftedEnd ?? endDate;
 
     if (nextStart && nextEnd && nextStart > nextEnd) {
-      window.alert('開始日期不能晚於結束日期。');
+      toast.error('開始日期不能晚於結束日期。');
       return;
     }
 
@@ -1511,7 +1511,7 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
     if (!Number.isInteger(val) || val < 0) return;
 
     if (!startDate) {
-      alert('防呆機制：請先設定開始日期，才能計算工期');
+      toast.error('防呆機制：請先設定開始日期，才能計算工期');
       setDurationDraft(null);
       return;
     }
@@ -1533,7 +1533,7 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
   const handleToggleDurationLock = () => {
     if (!canEditTask || isClosePending || isDiscarding) return;
     if (!draftNode.isDurationLocked && (!startDate || !dayjs(startDate).isValid())) {
-      window.alert('防呆機制：請先設定開始日期，再固定工期。');
+      toast.error('防呆機制：請先設定開始日期，再固定工期。');
       return;
     }
     updateFieldDraft({ isDurationLocked: !draftNode.isDurationLocked });
@@ -1945,6 +1945,7 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
                         <input
                           type="date"
                           value={startDate}
+                          aria-label="開始日期"
                           onChange={(event) => handleDateChange('startDate', event)}
                           max={!draftNode.isDurationLocked ? (endDate || undefined) : undefined}
                           readOnly={isStartDateReadOnly}
@@ -1989,6 +1990,7 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
                         <input
                           type="date"
                           value={endDate}
+                          aria-label="結束日期"
                           onChange={(event) => handleDateChange('endDate', event)}
                           min={startDate || undefined}
                           readOnly={isEndDateReadOnly}
