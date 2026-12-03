@@ -10,6 +10,7 @@ import { validateNormalizedIdentity, type ProducerVerifiedIdentity } from './ide
 import { resolveGoogleMappingInTransaction } from './principalMappings.js';
 import { captureSessionPermissions } from './sessionPermissions.js';
 import type { ApplicationAdministratorReader } from './applicationAdministration.js';
+import {assertLoginPrincipalFence} from './loginPrincipalFence.js';
 import { createPlatformPrincipalStateReader, PLATFORM_PROJED_PRINCIPAL_STATE_CONTRACT } from './platformPrincipalState.js';
 
 const HASH = /^[a-f0-9]{64}$/u;
@@ -124,6 +125,7 @@ export class PostgresAppSessionStore implements AppSessionStore {
     if (intent.status !== 'pending' || intent.claimHash !== null || intent.completedSessionHash !== null
         || intent.codeVerifier === null || intent.expiresAtMs <= this.#now()) conflict();
     await this.#transaction(intent.tokenHash,intent.oldSessionHash,false,async client => {
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended('projed:runtime-transaction:v1',0))");
       if (intent.oldSessionHash !== null) {
         // Serialize start/complete on the original Session before locking an
         // intent. A lost begin response is recoverable with the old cookie.
@@ -236,6 +238,7 @@ export class PostgresAppSessionStore implements AppSessionStore {
           || intent.entry !== input.entry || input.sessionTokenHash === intent.oldSessionHash
           || first.entry !== intent.entry || first.publicOrigin !== intent.publicOrigin
           || first.oldSessionHash !== intent.oldSessionHash) conflict();
+      await assertLoginPrincipalFence(client,proof.principalId);
 
       // Serialize first-login enrollment by the immutable provider subject. Under
       // READ COMMITTED, the next proof lookup sees a concurrent winner's commit.

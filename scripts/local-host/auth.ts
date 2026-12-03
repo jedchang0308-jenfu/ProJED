@@ -14,6 +14,7 @@ import { parseCentralProof, validateCentralBinding, type CentralBinding, type Ce
 import { googleCallback } from './google-session.js';
 import { readLocalCalendarAdministration } from './administration.js';
 import { readApplicationAdministrator, type ApplicationAdministratorGrant } from '../../server/applicationAdministration.js';
+import {assertLoginPrincipalFence} from '../../server/loginPrincipalFence.js';
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const nonce = () => randomBytes(32).toString('base64url');
@@ -76,6 +77,11 @@ export function createLocalAuth(_config: RuntimeConfig, database: RuntimeDatabas
       const row = person.rows[0];
       if (proof && (row.identity_subject !== proof.identity.identitySubject || row.principal_id !== proof.identity.principalId
         || row.mapping_revision !== proof.mappingRevision || Number(row.auth_epoch) !== proof.authState.authEpoch)) throw invalid();
+      if(proof){
+        if(!intent)throw invalid();
+        await client.query("SELECT set_config('projed.login_token_hash',$1,true)",[intent.tokenHash]);
+        await assertLoginPrincipalFence(client,proof.identity.principalId);
+      }
       await client.query("SELECT set_config('projed.actor_local_user_id',$1,true)",[row.local_user_id]);
       const guard = await client.query('SELECT revision::text FROM projed_core.account_authorization_guards WHERE local_user_id=$1 AND active',[row.local_user_id]);
       if (guard.rowCount !== 1) throw invalid();
@@ -185,7 +191,11 @@ export function createLocalAuth(_config: RuntimeConfig, database: RuntimeDatabas
           const intent = await store.claim(hash(token),hash(state),claimHash,Date.now());
           const cookie = await login('projed:central-test:'+proof.identity.identitySubject,request,proof,{tokenHash:hash(token),claimHash});
           return {matched:true,status:303,body:null,headers:{location:intent.returnPath,'set-cookie':cookie}};
-        } catch { return {matched:true,status:401,body:{error:{code:'IDENTITY_INVALID',requestId,retryable:false}},
+        } catch (error) {
+          const failure=error as {code?:string;cause?:{code?:string}};
+          console.error(JSON.stringify({event:'local-host-callback-refused',code:failure.code??'CALLBACK_FAILED',
+            ...(failure.cause?.code?{sqlState:failure.cause.code}:{})}));
+          return {matched:true,status:401,body:{error:{code:'IDENTITY_INVALID',requestId,retryable:false}},
           headers:{'set-cookie':clearSessionCookie(cookieContext)}}; }
       }
       if (central && request.url === '/api/local-host/login') return {matched:true,status:404};

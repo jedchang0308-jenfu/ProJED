@@ -84,5 +84,31 @@ try{
   assert.match(def.rows[0].body,/session_version = 2|session_version=2/u);
   assert.equal(def.rows[0].prosecdef,false);assert.equal(def.rows[0].no_public_execute,true);
  }checks.push('worker-current-functions-versioned-horizon-invoker-and-no-public-execute');
+ // App-only publication fences both the existing v4 device Session and a v4
+ // PKCE intent started before publication, without changing the identity epoch.
+ const appSession=await enroll('main');
+ const appQuick=await enroll('quick');
+ const appNow=Date.now();const appIntent:StoredLoginIntent={tokenHash:hash(),stateHash:hash(),entry:'main',
+  publicOrigin:appSession.publicOrigin,returnPath:'/',oldSessionHash:null,codeVerifier:randomBytes(32).toString('base64url'),
+  status:'pending',claimHash:null,completedSessionHash:null,expiresAtMs:appNow+60000};
+ await store.begin(appIntent);const appClaim=hash();await store.claim(appIntent.tokenHash,appIntent.stateHash,appClaim,Date.now());
+ await admin.query('BEGIN');
+ try{
+  await admin.query('SET LOCAL ROLE projed_owner_disposable');
+  const fence=await admin.query('SELECT * FROM projed_contract.invalidate_principal_sessions_v1($1,$2,0)',[appSession.identity.principalId,randomUUID()]);
+  assert.equal(fence.rows[0].generation,'1');assert.equal(fence.rows[0].invalidated_accounts,1);
+  await admin.query('COMMIT');
+ }catch(error){await admin.query('ROLLBACK');throw error;}
+ await assert.rejects(runActorTransaction(database,config,actor(appSession),port=>port.query('SELECT 1')));
+ await assert.rejects(runActorTransaction(database,config,actor(appQuick),port=>port.query('SELECT 1')));
+ await assert.rejects(store.renewSession(appQuick,Date.now()));
+ await assert.rejects(store.renewSession(appSession,Date.now()));checks.push('app-only-fence-revokes-v4-main-quick-device-authority');
+ await assert.rejects(store.complete({tokenHash:appIntent.tokenHash,stateHash:appIntent.stateHash,claimHash:appClaim,
+  sessionTokenHash:hash(),entry:'main',contextId:randomUUID(),identity:appSession.identity,nowMs:Date.now()}));
+ checks.push('app-only-fence-rejects-v4-old-login-intent');
+ const freshApp=await enroll('main');assert.equal(freshApp.identity.authEpoch,appSession.identity.authEpoch);
+ assert.equal(freshApp.identity.mappingRevision,appSession.identity.mappingRevision);
+ await runActorTransaction(database,config,actor(freshApp),port=>port.query('SELECT 1'));
+ checks.push('app-only-fence-v4-fresh-login-preserves-global-epoch-and-mapping');
  console.log(JSON.stringify({status:'PASS',scope:'DEV143_DEVICE_SESSION_LOCAL_ACCEPTANCE',checks}));
 }finally{await admin.end();await database.end();}

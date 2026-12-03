@@ -94,6 +94,7 @@ try {
       await client.query('ALTER FUNCTION projed_contract.invalidate_test_sessions_v1(text,text,text,text,bigint,text,bigint) OWNER TO projed_owner_disposable');
     }
     if(process.argv[3])await seedCentralPeople(client,JSON.parse(readFileSync(process.argv[3],'utf8')) as CentralPerson[]);
+    await client.query(readFileSync('scripts/local-host/revocation-global-caller-v2.sql','utf8'));
     await client.query('COMMIT');
   }catch(error){await client.query('ROLLBACK');throw error;}
   // Read as the real runtime, retaining the producer's ACL and filtering.

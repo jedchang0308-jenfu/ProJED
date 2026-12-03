@@ -148,6 +148,7 @@ if (process.env.PROJED_LOCAL_RUNTIME_ENV_FILE) {
   if (!(await setup.query("SELECT to_regprocedure('projed_local.administration_changed_v1()') AS hook")).rows[0].hook) {
     await setup.query(readFileSync('scripts/local-host/administration.sql','utf8'));
   }
+  await setup.query(readFileSync('scripts/local-host/revocation-global-caller-v2.sql','utf8'));
   await setup.end();
   await releaseStartup();
   startupHeld = false;

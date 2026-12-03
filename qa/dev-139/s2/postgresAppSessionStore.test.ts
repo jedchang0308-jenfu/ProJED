@@ -76,6 +76,7 @@ function completeInput(overrides: Partial<CompleteLoginInput> = {}): CompleteLog
 
 interface QueryRecord { readonly sql: string; readonly values: readonly unknown[]; }
 interface HarnessOptions {
+  readonly loginFenceValid?: boolean;
   readonly intent?: StoredLoginIntent;
   readonly sourceState?: Partial<ProducerVerifiedIdentity> | 'unavailable';
   readonly guardRevision?: string;
@@ -91,6 +92,14 @@ interface HarnessOptions {
   readonly rememberedDevice?: boolean;
   readonly revokeRowCount?: number;
 }
+
+test('a Principal fenced after login start cannot complete or mutate the old Session',async()=>{
+  const fixture=harness({loginFenceValid:false});
+  await assert.rejects(fixture.store.complete(completeInput()),error=>error instanceof KernelError&&error.code==='IDENTITY_INVALID');
+  assert.equal(fixture.queries.some(query=>query.sql.startsWith('INSERT INTO projed_core.app_sessions')),false);
+  assert.equal(fixture.queries.some(query=>query.sql.startsWith('UPDATE projed_core.app_sessions')),false);
+  assert.ok(fixture.queries.some(query=>query.sql==='ROLLBACK'));
+});
 
 function harness(options: HarnessOptions = {}) {
   const queries: QueryRecord[] = [];
@@ -134,6 +143,9 @@ function harness(options: HarnessOptions = {}) {
     async query<R extends QueryResultRow = QueryResultRow>(sql: string, values: readonly unknown[] = []) {
       const normalized = sql.replace(/\s+/gu, ' ').trim();
       queries.push({ sql: normalized, values });
+      if(normalized==='SELECT projed_core.login_principal_fence_valid_v1() AS valid'){
+        return result([{valid:options.loginFenceValid!==false}] as unknown as R[]);
+      }
       if (normalized === 'COMMIT' && commitFailurePending) {
         commitFailurePending = false;
         throw new Error('simulated lost commit response');
