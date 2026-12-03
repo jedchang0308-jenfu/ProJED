@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { isAbsolute } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { createServer as createViteServer } from 'vite';
 import { loadRuntimeConfig, sha256 } from '../../server/config.js';
 import { RuntimeDatabase } from '../../server/db.js';
@@ -12,10 +12,17 @@ import type { CentralBinding } from './central-handoff.js';
 /** Consume an owner-prepared loopback database without bootstrap or lifecycle ownership. */
 export async function startExternalHost(envFile: string, origin: string, port: number, central?: CentralBinding) {
   const supplied = JSON.parse(readFileSync(envFile,'utf8'));
-  const cli = process.env.PROJED_LOCAL_DATA_SERVICE_CLI;
   const dataBinding = process.env.PROJED_LOCAL_DATA_SERVICE_BINDING;
+  const cli = process.env.PROJED_LOCAL_DATA_SERVICE_CLI ?? (dataBinding
+    ? resolve('output/local-host/tools/node_modules/@jenfu/local-data-service/cli.mjs') : undefined);
   if (Boolean(cli) !== Boolean(dataBinding) || cli && (!isAbsolute(cli) || !isAbsolute(dataBinding!))) {
     throw Error('Provide the installed data-service CLI and absolute binding together.');
+  }
+  if (cli) {
+    const installed = JSON.parse(readFileSync(join(dirname(cli),'package.json'),'utf8'));
+    if (installed.name !== '@jenfu/local-data-service' || installed.version !== '1.0.1') {
+      throw Error('Install the pinned local data-service 1.0.1 artifact before acquiring a lease.');
+    }
   }
   const consumer = 'projed:'+(central ? 'integrated:' : 'standalone:')+
     createHash('sha256').update(process.cwd()).digest('hex').slice(0,16);
@@ -28,6 +35,11 @@ export async function startExternalHost(envFile: string, origin: string, port: n
     if (demand) execFileSync(process.execPath,[baseArgs[0]!,'release',...baseArgs.slice(1),'--lease',demand.lease],
       {windowsHide:true,stdio:'ignore',timeout:30000});
   };
+  if (demand && (demand.port !== config.binding.databasePort
+    || !['127.0.0.1','localhost'].includes(demand.host))) {
+    releaseDemand();
+    throw Error('Data-service lease does not match the runtime database binding.');
+  }
   const database = new RuntimeDatabase(config);
   let cleanupHttp: (() => Promise<void>) | undefined;
   try {
