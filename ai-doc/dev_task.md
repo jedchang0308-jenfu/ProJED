@@ -88,6 +88,24 @@ Active repo：`C:\VIBE CODING\ProJED\ProJED`。不要從 `C:\VIBE CODING\ProJED`
 
 ## DEV-139：ProJED 納入 Jenfu-Platform，Cloud Run／Cloud SQL 對齊並保留 Vite
 
+### 2026-12-03 · JENFU/DEV-021 本機接入
+
+**SQL 撤權交接**。候選 [revocation.sql](../scripts/local-host/revocation.sql) 提供 `projed_contract.invalidate_test_sessions_v1(identity_issuer text,identity_subject text,principal_id text,expected_mapping_revision text,expected_auth_epoch bigint,next_mapping_revision text,next_auth_epoch bigint)`。issuer 固定 `urn:jenfu:local-principal-sandbox`。於 ProJED app mutex 內 CAS 比對完整測試身分，遞增同一 account guard，再推進本機映射 epoch／版次。回傳 `TABLE(local_user_id uuid,guard_revision bigint)`，未建立對應回零列。相同 next epoch／版次重播回現有 guard，版本衝突拒絕。OrgMaster 在自己的發布交易內呼叫並核對結果後再發布，不需 HTTP relay。安裝由 ProJED owner 執行，若 `jenfu_orgmaster_migrator` 已存在，腳本授予 exact function、兩個版本化 view 所需欄位權限。對應角色於安裝後建立時須重新由 owner 套用末段 grants。Google 繼續使用 0045 的 `invalidate_google_sessions_v1`。
+
+**共用隔離庫入口**。主控可將 `PROJED_LOCAL_RUNTIME_ENV_FILE` 指向私有 JSON（內含現行 `PROJED_SOURCE_PROFILE`、`PROJED_RUNTIME_BINDING_FILE`、`PROJED_DATABASE_URL`）。兩模式均從本 repo 的 `npm run local:host` 進入，整合加 `-- --integrated`。此入口只驗既有 profile／ledger／runtime 角色並連用外部管理的 loopback PG。資料庫必須已由 owner 套用完整 55 份 profile migrations、local-schema.sql、測試人物及 revocation.sql，schema 不由 runtime 自動修改。整合另以 `PROJED_LOCAL_PORTAL_BINDING` 指向 `{brokerOrigin,callerToken}` 私有檔。中央測試 UUID 及成員資料的初始化採 [accounts.ts](../scripts/local-host/accounts.ts) 的 `seedCentralPeople`，identitySubject／principalId／localUserId／mappingRevision／authEpoch／role 均明確綁定，role 是 ProJED 成員資料。
+
+**2026-12-03 自查進度**。單機八項 API 案例通過；無視窗 Edge 人物選單、登入、重整及看板讀回通過。中央 v1 本地模擬通過 PKCE／一次交換、獨立 UUID、跨模式任務讀回、日常讀取上游請求增量零、同交易原生 SQL 撤銷、舊 epoch 新登入拒絕及新版恢復。證據位於 `output/local-host/{verification,browser,integrated}.json`。Portal／OrgMaster 待合併候選的真整合及 Google v4 本機接線仍待完成，這些本地模擬結果不認列該兩項。曾發現 verifier 使用錯誤 200 建立碼、無 snapshot 路徑及欠 expected actor 標頭，已改依產品 201／tasks／完整 actor 契約檢查。
+
+**實作入口與保留資料**。本工作樹 `C:/Users/user/.codex/worktrees/5acf/ProJED`，branch `codex/dev139-dual-local-host`。單機正常命令 `npm run local:host`，整合 `npm run local:host -- --integrated`。測試使用 `PROJED_LOCAL_PORT=22441/22442` 及模擬 Portal 22400，專屬 PG 49638。資料保留於 `output/local-host/data`，其中 settings、password、binding 與 PostgreSQL 資料均屬私有，不提交。預設使用此 App 自有持久庫；兩模式共用同一路徑。外部管理 PG 及已安裝共用服務可分別設定 `PROJED_LOCAL_RUNTIME_ENV_FILE`，及成對的 `PROJED_LOCAL_DATA_SERVICE_CLI`／`PROJED_LOCAL_DATA_SERVICE_BINDING`。App 不載入相鄰 Platform 原始碼。自有模式透過本機控制鎖及 PG shared demand 控制啟停，停止最後一個本任務實例時停庫。已驗整合先停、單機繼續讀寫，最後正常停止時 `databaseStopped=true`，22400／22441／22442／49638 已確認釋放。可在 terminal 輸入 `stop` 正常收尾。
+
+中央 v1 模擬另已驗跨模式更新讀回、兩模式各自的非成員／唯讀拒絕、來源 cookie 拒絕及持久 task_edits 稽核，SQL 撤權以 `jenfu_orgmaster_migrator` 實際 grants 執行。Google v4 已接回既有原生 verifier／註冊／映射／快照，Portal 私有 binding 還須提供 `googleManifestSha256` 的非正式 publication pin，共用隔離庫須有既有 Platform Principal state contract 與 grants；真人非正式 Google 尚未驗。原 1040 的 profile 資料未實際重開驗收。共用服務套件 lease、外部庫入口及兩種相反停止順序仍待主控組合驗收，不把自有庫模擬升格為完成。
+
+依 lockfile 重新 `npm ci --offline` 後，單機矩陣、central-test 模擬／原生 SQL、source parser 3 項拒絕測試、frontend／local server 型別檢查、受影響 UI ESLint 及 diff check 通過。另以 `verify-external.mjs` 驗明 owner-prepared loopback runtime binding 可登入、停止外部 App 後 provider 仍 ready，證據 `output/local-host/external.json`；此結果未包含共用服務套件 lease。無視窗 Edge 證據來自同次工作樹，browser verifier 需要暫用 Playwright 套件，已將 node_modules 還原為 lockfile，package／lockfile 未增加該相依。四份 JSON、browser.png、模擬 runtime log 及隔離業務資料保留供主控讀取，清理條件為主控完成候選整合及證據保存後。
+
+候選基底為 origin/main `11f4bc5`。原 `http://localhost:1040` 與 `dev:local` 繼續服務原瀏覽器 profile。新入口規劃為 `npm run local:host`（單機 `http://localhost:1041`）及 `npm run local:host -- --integrated`（整合 `http://127.0.0.1:1042`）。兩者使用同一 ProJED 本機業務庫，單機人物及 Portal Principal 各自有獨立 UUID。驗收以獨立埠與資料目錄執行。
+
+Platform owner 請將本機目錄 ProJED 啟動指向整合 origin，設定 `PORTAL_APP_PROJED_BASE_URL=http://127.0.0.1:1042`，client/audience `projed`、exact redirect URI `http://127.0.0.1:1042/api/auth/jenfu-sso/callback`、issuer `http://localhost:1000/api/sso`。主程式沿 DEV-007 採 S256 PKCE、state、單次 code、後端呼叫 `POST /api/sso/token` 及固定 caller proof。Portal 入口本身不授工作區權限。Google v4 強制 `signInProvider=google.com`、verified email、immutable googleSubject 與有效 principal state。中央測試人物缺少 Google proof；需中央提供獨立的版本化身分聲明（精確 issuer/subject、principalId、來源、epoch、mappingRevision、session 到期）及 local caller proof 綁定；不可把虛構人物填作 Google 或按姓名/email 對應原帳號。中央撤銷沿 DEV-007 barrier／本機階段失效，先撤銷再發布。Google 實測、中央測試 wire 與組合驗收仍待證。
+
 - **2026-11-30 已結案。** [ProJED / DEV-139 主站與 Quick 工作階段授權驗收](specs/DEV-139-main-quick-session-verification-task.md#結案紀錄)完成雙入口中央撤權、本地看板降權及 Quick 回執讀回驗收，沿用正式換址收據。後續登入或協作權限改動時補驗。
 
 - 2026-11-26 登入維護切片（來源待發布）：Google 圖示／「使用 Google 帳號登入」，明確走共用登入頁的 ProJED 帳號選擇；保留舊 PWA 六欄 authorize 相容、等待鎖定與草稿。Platform 共用頁相容接線須先發布；[維護範圍](specs/SPEC-139-projed-jenfu-platform-onboarding.md#google-帳號選擇維護2026-11-26來源待發布)。

@@ -1,0 +1,193 @@
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import type { IncomingMessage } from 'node:http';
+import type { RuntimeConfig } from '../../server/config.js';
+import type { RuntimeDatabase } from '../../server/db.js';
+import type { KernelHttpOptions } from '../../server/http.js';
+import type { ServerActorV1 } from '../../server/actorTransaction.js';
+import { KernelError } from '../../server/errors.js';
+import { readJsonBody } from '../../server/domainWriteHttp.js';
+import { captureSessionPermissions } from '../../server/sessionPermissions.js';
+import { parseSessionCookie, setSessionCookie, clearSessionCookie } from '../../server/sessionCookies.js';
+import { PostgresAppSessionStore } from '../../server/postgresAppSessionStore.js';
+import { people } from './accounts.js';
+import { parseCentralProof, validateCentralBinding, type CentralBinding, type CentralProof } from './central-handoff.js';
+import { googleCallback } from './google-session.js';
+
+const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+const nonce = () => randomBytes(32).toString('base64url');
+const invalid = () => new KernelError('IDENTITY_INVALID', 'Local session is unavailable', 401);
+
+export function createLocalAuth(config: RuntimeConfig, database: RuntimeDatabase, origin: string, central?: CentralBinding) {
+  if (central) validateCentralBinding(central);
+  const cookieContext = { environment: 'development' as const, publicOrigin: origin };
+  const store = new PostgresAppSessionStore(database);
+  async function transaction<T>(tokenHash: string, operation: (client: import('pg').PoolClient) => Promise<T>) {
+    const lease = await database.checkout();
+    try {
+      await lease.client.query('BEGIN');
+      await lease.client.query("SELECT pg_advisory_xact_lock(hashtextextended('projed:runtime-transaction:v1',0))");
+      await lease.client.query("SELECT set_config('projed.session_token_hash',$1,true)", [tokenHash]);
+      const result = await operation(lease.client);
+      await lease.client.query('COMMIT');
+      return result;
+    } catch (error) {
+      await lease.client.query('ROLLBACK').catch(() => lease.release(true));
+      throw error;
+    } finally { lease.release(); }
+  }
+  async function resolveActor(request: IncomingMessage): Promise<ServerActorV1> {
+    const token = parseSessionCookie(request).sessionToken;
+    if (!token) throw invalid();
+    return transaction(hash(token), async client => {
+      const result = await client.query(`
+        SELECT session.*,session.account_guard_revision::text AS revision FROM projed_core.app_sessions session
+        WHERE token_hash=$1 AND public_origin=$2 AND revoked_at_ms IS NULL AND expires_at_ms>$3
+      `, [hash(token), origin, Date.now()]);
+      const row = result.rows[0];
+      if (!row) throw invalid();
+      await client.query("SELECT set_config('projed.actor_local_user_id',$1,true)",[row.local_user_id]);
+      const guard = await client.query('SELECT 1 FROM projed_core.account_authorization_guards WHERE local_user_id=$1 AND active AND revision=$2',[row.local_user_id,row.revision]);
+      if (guard.rowCount !== 1) throw invalid();
+      return { principalId: row.identity.principalId, localUserId: row.local_user_id,
+        contextId: row.context_id, entry: row.entry, accountGuardRevision: row.revision,
+        expiresAtMs: Number(row.expires_at_ms), sessionTokenHash: hash(token) };
+    });
+  }
+  async function login(subject: string, request: IncomingMessage, proof?: CentralProof,
+    intent?: {tokenHash:string;claimHash:string}) {
+    const token = nonce();
+    const tokenHash = hash(token);
+    const previous = parseSessionCookie(request).sessionToken;
+    const expiresAtMs = proof ? Date.parse(proof.sourceSessionExpiresAt) : Date.now() + 4 * 60 * 60 * 1000;
+    const cookie = setSessionCookie({ ...cookieContext, sessionToken:token, expiresAtMs,sourceSessionExpiresAtMs:expiresAtMs });
+    await transaction(tokenHash, async client => {
+      if (previous) {
+        await client.query("SELECT set_config('projed.session_token_hash',$1,true)", [hash(previous)]);
+        await client.query('UPDATE projed_core.app_sessions SET revoked_at_ms=$1 WHERE token_hash=$2 AND public_origin=$3 AND revoked_at_ms IS NULL',
+          [Date.now(), hash(previous), origin]);
+      }
+      await client.query("SELECT set_config('projed.session_token_hash',$1,true)", [tokenHash]);
+      const person = await client.query(`SELECT person.* FROM projed_local.people person WHERE subject=$1 AND source=$2`,
+        [subject,proof ? 'central-test' : 'standalone']);
+      if (person.rows.length !== 1) throw invalid();
+      const row = person.rows[0];
+      if (proof && (row.identity_subject !== proof.identity.identitySubject || row.principal_id !== proof.identity.principalId
+        || row.mapping_revision !== proof.mappingRevision || Number(row.auth_epoch) !== proof.authState.authEpoch)) throw invalid();
+      await client.query("SELECT set_config('projed.actor_local_user_id',$1,true)",[row.local_user_id]);
+      const guard = await client.query('SELECT revision::text FROM projed_core.account_authorization_guards WHERE local_user_id=$1 AND active',[row.local_user_id]);
+      if (guard.rowCount !== 1) throw invalid();
+      row.revision = guard.rows[0].revision;
+      const context = randomUUID();
+      await client.query(`SELECT set_config('projed.actor_principal_id',$1,true),
+        set_config('projed.actor_local_user_id',$2,true),set_config('projed.actor_context_id',$3,true),
+        set_config('projed.actor_guard_revision',$4,true),set_config('projed.actor_entry','main',true),
+        set_config('projed.actor_public_origin',$5,true)`, [subject,row.local_user_id,context,row.revision,origin]);
+      const permissions = await captureSessionPermissions(client, { principalId:subject, principalKind:'employee', googleSubject:'' });
+      await client.query(`INSERT INTO projed_core.app_sessions
+        (token_hash,public_origin,entry,local_user_id,test_subject,context_id,account_guard_revision,identity,expires_at_ms,permission_snapshot)
+        VALUES($1,$2,'main',$3,$4,$5,$6,$7,$8,$9)`,
+        [tokenHash,origin,row.local_user_id,subject,context,row.revision,
+          { ...proof,contractVersion:proof?.contractVersion ?? 'projed.standalone.v1',audience:'projed',principalId:subject,
+            source:proof ? 'central-test' : 'standalone',sourceSessionExpiresAtMs:expiresAtMs },
+          expiresAtMs,permissions]);
+      if (intent) {
+        await client.query("SELECT set_config('projed.login_token_hash',$1,true)",[intent.tokenHash]);
+        const consumed = await client.query(`UPDATE projed_core.app_login_intents
+          SET status='consumed',claim_hash=NULL,code_verifier=NULL,completed_session_hash=$1
+          WHERE token_hash=$2 AND claim_hash=$3 AND status='processing' AND expires_at_ms>$4`,
+          [tokenHash,intent.tokenHash,intent.claimHash,Date.now()]);
+        if (consumed.rowCount !== 1) throw invalid();
+      }
+    });
+    return cookie;
+  }
+  const auth: KernelHttpOptions = {
+    resolveActor,
+    resolveLogoutIdentity: resolveActor,
+    destroySession: async request => {
+      const token = parseSessionCookie(request).sessionToken;
+      if (token) await store.revokeSession(hash(token),origin,Date.now());
+      return { clearCookie:clearSessionCookie(cookieContext) };
+    },
+    dispatchAuth: async (request, requestId): Promise<{matched:boolean;status?:number;body?:unknown;headers?:Record<string,string>}> => {
+      if (request.url === '/api/local-host/config' && request.method === 'GET') {
+        return { matched:true,body:central ? {mode:'integrated'} : { mode:'standalone',people:people.map(person => ({ id:person.key,label:person.label })) } };
+      }
+      if (central && request.url === '/api/v1/session/login') {
+        if (request.method !== 'POST' || request.headers.origin !== origin
+          || request.headers.host !== new URL(origin).host) return {matched:true,status:403};
+        const body = await readJsonBody(request,2048);
+        if (body.entry !== 'main' || Object.keys(body).some(key =>
+          !['entry','returnPath','accountSelection','rememberDevice'].includes(key))) throw invalid();
+        const returnPath = body.returnPath;
+        if (typeof returnPath !== 'string' || !returnPath.startsWith('/') || returnPath.startsWith('//')
+          || returnPath.includes('\\') || returnPath.includes('#') || new URL(returnPath,origin).origin !== origin
+          || returnPath.length > 1024 || /[\u0000-\u001f\u007f]/.test(returnPath)
+          || decodeURIComponent(returnPath).includes('\\') || decodeURIComponent(returnPath).startsWith('//')
+          || /[\u0000-\u001f\u007f]/.test(decodeURIComponent(returnPath))
+          || decodeURIComponent(new URL(returnPath,origin).pathname).startsWith('/api/')) throw invalid();
+        const previous = parseSessionCookie(request).sessionToken;
+        if (previous) await store.revokeSession(hash(previous),origin,Date.now());
+        const token = nonce(), state = nonce(), verifier = nonce();
+        await store.begin({tokenHash:hash(token),stateHash:hash(state),entry:'main',publicOrigin:origin,
+          returnPath,oldSessionHash:null,codeVerifier:verifier,status:'pending',claimHash:null,completedSessionHash:null,
+          expiresAtMs:Date.now()+60000});
+        const authorize = new URL(central.brokerOrigin + '/api/sso/authorize');
+        authorize.search = new URLSearchParams({response_type:'code',client_id:'projed',
+          redirect_uri:origin+'/api/auth/jenfu-sso/callback',state,code_challenge:createHash('sha256').update(verifier).digest('base64url'),
+          code_challenge_method:'S256'}).toString();
+        return {matched:true,body:{data:{authorizationUrl:authorize.toString()}},headers:{'set-cookie':setSessionCookie({
+          ...cookieContext,loginToken:token,expiresAtMs:Date.now()+60000})}};
+      }
+      if (central && request.url?.startsWith('/api/auth/jenfu-sso/callback?')) {
+        try {
+          const target = new URL(request.url,origin);
+          const token = parseSessionCookie(request).loginToken;
+          const code = target.searchParams.get('code'), state = target.searchParams.get('state');
+          if (request.method !== 'GET' || !token || !code || !/^[A-Za-z0-9_-]{43}$/.test(code) || !state
+            || request.headers.host !== new URL(origin).host
+            || [...target.searchParams.keys()].sort().join() !== 'code,iss,state'
+            || target.searchParams.get('iss') !== central.brokerOrigin+'/api/sso') throw invalid();
+          const pending = await store.readLogin(hash(token));
+          if (!pending || pending.status !== 'pending' || pending.stateHash !== hash(state)
+            || pending.publicOrigin !== origin || pending.expiresAtMs <= Date.now()) throw invalid();
+          const response = await fetch(central.brokerOrigin+'/api/sso/token',{method:'POST',redirect:'error',
+            signal:AbortSignal.timeout(5000),headers:{'content-type':'application/x-www-form-urlencoded',
+              'X-Jenfu-Service-Identity':'Bearer '+central.callerToken},
+            body:new URLSearchParams({grant_type:'authorization_code',client_id:'projed',
+              redirect_uri:origin+'/api/auth/jenfu-sso/callback',code,code_verifier:pending.codeVerifier!})});
+          if (!response.ok) throw invalid();
+          const text = await response.text();
+          if (text.length > 32768) throw invalid();
+          const wire = JSON.parse(text);
+          if (wire.contractVersion === 'jenfu.sso-handoff.v4') {
+            const google = googleCallback(database,origin,central,wire,
+              {entry:'main',code,codeVerifier:pending.codeVerifier!,callbackOrigin:origin});
+            return google.dispatchAuth(request,requestId);
+          }
+          const proof = parseCentralProof(wire,central);
+          const claimHash = hash(nonce());
+          const intent = await store.claim(hash(token),hash(state),claimHash,Date.now());
+          const cookie = await login('projed:central-test:'+proof.identity.identitySubject,request,proof,{tokenHash:hash(token),claimHash});
+          return {matched:true,status:303,body:null,headers:{location:intent.returnPath,'set-cookie':cookie}};
+        } catch { return {matched:true,status:401,body:{error:{code:'IDENTITY_INVALID',requestId,retryable:false}},
+          headers:{'set-cookie':clearSessionCookie(cookieContext)}}; }
+      }
+      if (central && request.url === '/api/local-host/login') return {matched:true,status:404};
+      if (request.url !== '/api/local-host/login') return { matched:false };
+      try {
+        if (request.method !== 'POST' || request.headers.origin !== origin || request.headers.host !== new URL(origin).host) {
+          throw new KernelError('ACCESS_DENIED','Local login requires the configured origin',403);
+        }
+        const body = await readJsonBody(request,2048);
+        if (Object.keys(body).join() !== 'person' || !people.some(person => person.key === body.person)) throw invalid();
+        return { matched:true,body:{ data:null },headers:{ 'set-cookie':await login('projed:standalone:' + body.person,request) } };
+      } catch (error) {
+        if (!(error instanceof KernelError)) console.error(error instanceof Error ? error.message : 'Local login failed');
+        const failure = error instanceof KernelError ? error : invalid();
+        return { matched:true,status:failure.httpStatus,body:{error:{code:failure.code,requestId,retryable:false}} };
+      }
+    },
+  };
+  return auth;
+}

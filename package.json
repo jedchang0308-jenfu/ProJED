@@ -8,6 +8,8 @@
     "npm": ">=11 <12"
   },
   "scripts": {
+    "local:host": "node --import tsx scripts/local-host/main.ts",
+    "verify:local-host": "node scripts/local-host/verify.mjs",
     "verify:dev-139:s1:typecheck": "tsc -p tsconfig.server.json --noEmit",
     "check:db-boundary": "node scripts/check-db-boundary.mjs",
     "verify:dev-139:s1:unit": "tsx --test qa/dev-139/s1/*.test.ts",
