@@ -12,6 +12,7 @@ CREATE TABLE projed_local.people (
   principal_id text UNIQUE,
   mapping_revision text,
   auth_epoch bigint,
+  application_system_admin boolean NOT NULL DEFAULT false,
   UNIQUE(subject, local_user_id)
 );
 GRANT SELECT ON projed_local.people TO projed_runtime_disposable;

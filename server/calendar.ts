@@ -1,4 +1,4 @@
-import { runCalendarFeedTransaction } from './calendarFeedTransaction.js';
+import { runCalendarFeedTransaction, type LocalCalendarAdministrationReader } from './calendarFeedTransaction.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 
 import type { ActorQueryPort } from './actorTransaction.js';
@@ -339,6 +339,7 @@ export async function buildCalendarFeed(
   database: RuntimeDatabase,
   config: RuntimeConfig,
   tokenHash: string,
+  readLocalAdministration?: LocalCalendarAdministrationReader,
 ): Promise<string> {
   return runCalendarFeedTransaction(database, config, tokenHash, async (port, subscriptionId) => {
     const subscriptions = await port.query<SubscriptionRow>(`
@@ -453,5 +454,5 @@ export async function buildCalendarFeed(
       taskLimitReached,
     });
     return ics;
-  });
+  },readLocalAdministration);
 }

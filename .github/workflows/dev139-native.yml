@@ -85,6 +85,12 @@ jobs:
       - name: Server and S2 typecheck
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: npx tsc -p tsconfig.server.s2.json --noEmit
+      - name: Local host typecheck
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: npx tsc -p tsconfig.local-host.json --noEmit
+      - name: Local handoff source contract
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: node --import tsx --test scripts/local-host/central-handoff.test.ts
       - name: Frontend typecheck
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: |

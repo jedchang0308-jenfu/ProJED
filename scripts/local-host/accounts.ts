@@ -55,8 +55,8 @@ export async function seedLocalWorkspace(client: Client) {
     await client.query('INSERT INTO projed_core.profiles(id,email,display_name) VALUES($1,$2,$3)',
       [person.id, person.key + '@projed.invalid', person.label]);
     await client.query('INSERT INTO projed_core.account_authorization_guards(local_user_id,active,revision) VALUES($1,true,1)', [person.id]);
-    await client.query("INSERT INTO projed_local.people(subject,local_user_id,label,source) VALUES($1,$2,$3,'standalone')",
-      ['projed:standalone:' + person.key, person.id, person.label]);
+    await client.query("INSERT INTO projed_local.people(subject,local_user_id,label,source,application_system_admin) VALUES($1,$2,$3,'standalone',$4)",
+      ['projed:standalone:' + person.key, person.id, person.label,person.key === 'admin']);
   }
   await client.query('INSERT INTO projed_core.tenants(id,legacy_workspace_id,title,owner_id) VALUES($1::uuid,$1::uuid::text,$2,$3)',
     [workspace, '開發工作區', people[0].id]);

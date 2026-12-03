@@ -60,4 +60,5 @@ export const S3_MIGRATION_PATHS = Object.freeze([
   'db/migrations/0053_origin_switch_intents_v1.sql',
   'db/migrations/0054_remembered_device_session_v1.sql',
   'db/migrations/0055_dependency_schedule_operations_v1.sql',
+  'db/migrations/0056_application_administrator_v1.sql',
 ]);

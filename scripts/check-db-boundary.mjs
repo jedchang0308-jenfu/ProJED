@@ -10,6 +10,7 @@ const checks = [];
 const profileContracts = new Map([
   ['^dev139_s1_[0-9a-f]{32}$', S1_MIGRATION_PATHS],
   ['^dev139_s3_[0-9a-f]{32}$', S3_MIGRATION_PATHS],
+  ['^jenfu_local_shared_daily$', S3_MIGRATION_PATHS],
   ['^jenfu_prod$', S3_MIGRATION_PATHS],
 ]);
 

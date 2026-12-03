@@ -11,7 +11,7 @@ import { verifyOriginMigrationBridgePostgres } from './verify-origin-migration-b
 const config = loadRuntimeConfig();
 assert.equal(config.env, 'disposable');
 assert.match(config.binding.databaseName, /^dev139_s3_[a-f0-9]{32}$/u);
-assert.equal(config.profile.migrations.at(-1)?.version, '0055_dependency_schedule_operations_v1');
+assert.equal(config.profile.migrations.at(-1)?.version, '0056_application_administrator_v1');
 assert.equal(config.profile.migrations[52]?.version, '0053_origin_switch_intents_v1');
 const predecessorCount = 54;
 assert.equal(config.profile.migrations[predecessorCount - 1]?.version, '0054_remembered_device_session_v1');

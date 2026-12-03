@@ -12,12 +12,14 @@ import { PostgresAppSessionStore } from '../../server/postgresAppSessionStore.js
 import { people } from './accounts.js';
 import { parseCentralProof, validateCentralBinding, type CentralBinding, type CentralProof } from './central-handoff.js';
 import { googleCallback } from './google-session.js';
+import { readLocalCalendarAdministration } from './administration.js';
+import { readApplicationAdministrator, type ApplicationAdministratorGrant } from '../../server/applicationAdministration.js';
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const nonce = () => randomBytes(32).toString('base64url');
 const invalid = () => new KernelError('IDENTITY_INVALID', 'Local session is unavailable', 401);
 
-export function createLocalAuth(config: RuntimeConfig, database: RuntimeDatabase, origin: string, central?: CentralBinding) {
+export function createLocalAuth(_config: RuntimeConfig, database: RuntimeDatabase, origin: string, central?: CentralBinding) {
   if (central) validateCentralBinding(central);
   const cookieContext = { environment: 'development' as const, publicOrigin: origin };
   const store = new PostgresAppSessionStore(database);
@@ -58,8 +60,9 @@ export function createLocalAuth(config: RuntimeConfig, database: RuntimeDatabase
     const token = nonce();
     const tokenHash = hash(token);
     const previous = parseSessionCookie(request).sessionToken;
-    const expiresAtMs = proof ? Date.parse(proof.sourceSessionExpiresAt) : Date.now() + 4 * 60 * 60 * 1000;
-    const cookie = setSessionCookie({ ...cookieContext, sessionToken:token, expiresAtMs,sourceSessionExpiresAtMs:expiresAtMs });
+    const sourceExpiresAtMs = proof ? Date.parse(proof.sourceSessionExpiresAt) : Date.now() + 4 * 60 * 60 * 1000;
+    let expiresAtMs = sourceExpiresAtMs;
+    let cookie = '';
     await transaction(tokenHash, async client => {
       if (previous) {
         await client.query("SELECT set_config('projed.session_token_hash',$1,true)", [hash(previous)]);
@@ -82,7 +85,18 @@ export function createLocalAuth(config: RuntimeConfig, database: RuntimeDatabase
         set_config('projed.actor_local_user_id',$2,true),set_config('projed.actor_context_id',$3,true),
         set_config('projed.actor_guard_revision',$4,true),set_config('projed.actor_entry','main',true),
         set_config('projed.actor_public_origin',$5,true)`, [subject,row.local_user_id,context,row.revision,origin]);
-      const permissions = await captureSessionPermissions(client, { principalId:subject, principalKind:'employee', googleSubject:'' });
+      let administration: ApplicationAdministratorGrant | null = null;
+      if (proof) {
+        const verified = await readApplicationAdministrator(client,{
+          principalId:proof.identity.principalId,employeeId:proof.identity.employeeId,
+        });
+        administration = verified ? {...verified,actorPrincipalId:subject} : null;
+      } else if (row.application_system_admin === true) {
+        administration = await readLocalCalendarAdministration(client,row.local_user_id);
+      }
+      expiresAtMs = Math.min(expiresAtMs,administration?.expiresAtMs ?? Number.MAX_SAFE_INTEGER);
+      cookie = setSessionCookie({...cookieContext,sessionToken:token,expiresAtMs,sourceSessionExpiresAtMs:sourceExpiresAtMs});
+      const permissions = await captureSessionPermissions(client, { principalId:subject, principalKind:'employee', googleSubject:'' },administration);
       await client.query(`INSERT INTO projed_core.app_sessions
         (token_hash,public_origin,entry,local_user_id,test_subject,context_id,account_guard_revision,identity,expires_at_ms,permission_snapshot)
         VALUES($1,$2,'main',$3,$4,$5,$6,$7,$8,$9)`,
@@ -102,6 +116,7 @@ export function createLocalAuth(config: RuntimeConfig, database: RuntimeDatabase
     return cookie;
   }
   const auth: KernelHttpOptions = {
+    readLocalCalendarAdministration,
     resolveActor,
     resolveLogoutIdentity: resolveActor,
     destroySession: async request => {

@@ -25,6 +25,21 @@ mkdirSync(privateRoot,{recursive:true});
 writeFileSync(privateRoot+'/portal.json',JSON.stringify({brokerOrigin,callerToken:token}));
 writeFileSync(privateRoot+'/accounts.json',JSON.stringify(people));
 let epoch = 1, exchanges = 0;
+const settings = JSON.parse(readFileSync('output/local-host/data/settings.json'));
+const owner = new pg.Client({host:'127.0.0.1',port:settings.databasePort,user:'postgres',password:settings.password,database:settings.databaseName});
+await owner.connect();
+try {
+  assert.match(settings.databaseName,/^dev139_s3_[a-f0-9]{32}$/);
+  const known = await owner.query("SELECT to_regclass('orgmaster_contract.v_projed_application_administrators_v1') AS projection,to_regclass('orgmaster_contract.projed_administration_fixture_v1') AS fixture");
+  if (known.rows[0].projection && !known.rows[0].fixture) throw Error('This verifier cannot overwrite a real owner projection.');
+  if (!known.rows[0].projection) await owner.query(readFileSync('scripts/local-host/admin-projection-fixture.sql','utf8'));
+  else {
+    await owner.query('ALTER TABLE orgmaster_contract.projed_administration_fixture_v1 ADD COLUMN IF NOT EXISTS valid_until timestamptz');
+    const definition=readFileSync('scripts/local-host/admin-projection-fixture.sql','utf8');
+    await owner.query(definition.slice(definition.indexOf('CREATE VIEW'),definition.indexOf('REVOKE ALL')).replace('CREATE VIEW','CREATE OR REPLACE VIEW'));
+  }
+  await owner.query("INSERT INTO orgmaster_contract.projed_administration_fixture_v1(principal_id,employee_id,grant_id) VALUES($1,'dev021-employee',$2)",[principalId,randomUUID()]);
+} finally { await owner.end(); }
 const codes = new Map();
 const broker = createServer(async (request,response) => {
   const url = new URL(request.url,brokerOrigin);
@@ -123,7 +138,6 @@ try {
     }
   }
   selectedPerson = people[0];
-  const settings = JSON.parse(readFileSync('output/local-host/data/settings.json'));
   const admin = new pg.Client({host:'127.0.0.1',port:settings.databasePort,user:'postgres',password:settings.password,database:settings.databaseName});
   await admin.connect();
   try {
@@ -133,10 +147,13 @@ try {
     await admin.query("DO $$ BEGIN IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='jenfu_orgmaster_migrator') THEN CREATE ROLE jenfu_orgmaster_migrator NOLOGIN; END IF; END $$");
     const grants = 'DO $$ BEGIN'+readFileSync('scripts/local-host/revocation.sql','utf8').split('DO $$ BEGIN')[1];
     await admin.query(grants);
+    await admin.query('GRANT USAGE ON SCHEMA orgmaster_contract TO jenfu_orgmaster_migrator');
+    await admin.query('GRANT SELECT,UPDATE(status,administration_version) ON orgmaster_contract.projed_administration_fixture_v1 TO jenfu_orgmaster_migrator');
     await admin.query('BEGIN');
     await admin.query('SET LOCAL ROLE jenfu_orgmaster_migrator');
     const result = await admin.query("SELECT * FROM projed_contract.invalidate_test_sessions_v1('urn:jenfu:local-principal-sandbox',$1,$2,'1',1,'1',2)",[identitySubject,principalId]);
     assert.equal(result.rows.length,1);
+    await admin.query("UPDATE orgmaster_contract.projed_administration_fixture_v1 SET status='revoked',administration_version=administration_version+1 WHERE principal_id=$1",[principalId]);
     await admin.query('COMMIT');
     session = await fetch(origin+'/api/v1/session',{headers:{cookie}});
     assert.equal(session.status,401);
@@ -145,11 +162,28 @@ try {
     epoch = 2;
     callback = await login();
     assert.equal(callback.status,303,await callback.text());
+    const afterCookie = callback.headers.get('set-cookie').split(';')[0];
+    const afterSession = (await (await fetch(origin+'/api/v1/session',{headers:{cookie:afterCookie}})).json()).data;
+    const stored = await admin.query("SELECT permission_snapshot FROM projed_core.app_sessions WHERE context_id=$1",[afterSession.authContextId]);
+    assert.equal(stored.rows[0].permission_snapshot.applicationAdministration,undefined);
+    const deadline=Date.now()+3000;
+    await admin.query("UPDATE orgmaster_contract.projed_administration_fixture_v1 SET status='active',administration_version=administration_version+1,valid_until=$2 WHERE principal_id=$1",[principalId,new Date(deadline)]);
+    callback=await login();
+    assert.equal(callback.status,303);
+    const expiringCookie=callback.headers.get('set-cookie').split(';')[0];
+    const expiringSession=(await (await fetch(origin+'/api/v1/session',{headers:{cookie:expiringCookie}})).json()).data;
+    const expiry=(await admin.query('SELECT expires_at_ms,permission_snapshot FROM projed_core.app_sessions WHERE context_id=$1',[expiringSession.authContextId])).rows[0];
+    assert.equal(Number(expiry.expires_at_ms),deadline);
+    assert.equal(expiry.permission_snapshot.applicationAdministration.expiresAtMs,deadline);
+    await setTimeout(Math.max(0,deadline-Date.now())+100);
+    assert.equal((await fetch(origin+'/api/v1/session',{headers:{cookie:expiringCookie}})).status,401);
   } finally { await admin.end(); }
   writeFileSync('output/local-host/integrated.json',JSON.stringify({status:'PASS',provider:'LOCAL_SIMULATION',
     results:['PKCE and single token exchange','independent central UUID','cross-mode task read and update',
       'central viewer write denied and nonmember read denied','standalone cookie rejected at integrated origin',
       'durable task audit distinguishes standalone and central-test',
+      'App administrator removed before publication and new session loses full-access snapshot',
+      'natural administrative expiry caps native Session and rejects the old cookie',
       'normal reads issue zero upstream authorization requests','native SQL guard invalidation','old epoch login rejected','new epoch login restored']},null,2));
   console.log('PASS integrated local simulation and native SQL revocation');
 } finally {

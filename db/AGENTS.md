@@ -47,3 +47,5 @@
 `0053` 僅保存換址短效意圖／目的端context證明，不存草稿或憑證；用途限定Session讀權必須隨期限失效，沒有同帳號Session列舉。runtime只可新增意圖與單次target context確認，不可重綁；既有Session／權限／撤銷保護沿用。0001–0052 bytes不改，不授importer新權限。
 
 `0055` 在 `projed_core.dependency_schedule_operations` 保存每個操作者、工作區、看板與操作 ID 的排程收據。只有仍可編輯該看板的原操作者能讀取其收據。runtime 只能 SELECT／INSERT，排程與收據在同一個 actor transaction 提交，活動寫入仍依原有權限。
+
+`0056` 依 server 綁定的不可變 App Session 快照識別 exact `application_system_admin(projed)`，涵蓋本 App 全部業務 capability 與私人 record；仍驗 actor／guard／expiry，保留 FORCE RLS、交易、版本及 immutable owner 規則。中央投影僅在登入／續期解析，撤銷沿 0045 先失效再發布。本機共享 profile 僅供 loopback 隔離副本，不變動正式 managed binding。

@@ -3,6 +3,7 @@ import type { IncomingMessage } from 'node:http';
 import { runActorTransaction } from './actorTransaction.js';
 import { buildCalendarFeed, CalendarRepository, calendarTokenHash, normalizeCalendarInput } from './calendar.js';
 import type { RuntimeConfig } from './config.js';
+import type { LocalCalendarAdministrationReader } from './calendarFeedTransaction.js';
 import type { RuntimeDatabase } from './db.js';
 import type { TrustedSessionActorResolver } from './domainReadHttp.js';
 import { isSameOriginWrite, readJsonBody } from './domainWriteHttp.js';
@@ -91,6 +92,7 @@ export function createCalendarHttpDispatcher(
   config: RuntimeConfig,
   database: RuntimeDatabase,
   resolveActor?: TrustedSessionActorResolver,
+  readLocalAdministration?: LocalCalendarAdministrationReader,
 ) {
   const repository = new CalendarRepository();
   return async (request: IncomingMessage, requestId: string): Promise<CalendarHttpResult> => {
@@ -105,7 +107,7 @@ export function createCalendarHttpDispatcher(
         return {
           matched: true,
           status: 200,
-          text: await buildCalendarFeed(database, config, calendarTokenHash(operation.token)),
+          text: await buildCalendarFeed(database, config, calendarTokenHash(operation.token),readLocalAdministration),
           contentType: 'text/calendar; charset=utf-8',
         };
       } catch (error) {

@@ -126,6 +126,15 @@ if (process.env.PROJED_LOCAL_RUNTIME_ENV_FILE) {
       await setup.query('COMMIT');
     } catch(error) { await setup.query('ROLLBACK'); throw error; }
   }
+  const adminColumn = await setup.query("SELECT 1 FROM pg_attribute WHERE attrelid='projed_local.people'::regclass AND attname='application_system_admin' AND NOT attisdropped");
+  if (!adminColumn.rowCount) {
+    await setup.query('BEGIN');
+    try {
+      await setup.query('ALTER TABLE projed_local.people ADD COLUMN application_system_admin boolean NOT NULL DEFAULT false');
+      await setup.query("UPDATE projed_local.people SET application_system_admin=true WHERE source='standalone' AND subject='projed:standalone:admin'");
+      await setup.query('COMMIT');
+    } catch(error) { await setup.query('ROLLBACK'); throw error; }
+  }
   if (!(await setup.query("SELECT to_regprocedure('projed_contract.invalidate_test_sessions_v1(text,text,text,text,bigint,text,bigint)') AS hook")).rows[0].hook) {
     await setup.query('BEGIN');
     try {
@@ -135,6 +144,9 @@ if (process.env.PROJED_LOCAL_RUNTIME_ENV_FILE) {
       await setup.query(readFileSync('scripts/local-host/revocation.sql','utf8'));
       await setup.query('COMMIT');
     } catch(error) { await setup.query('ROLLBACK'); throw error; }
+  }
+  if (!(await setup.query("SELECT to_regprocedure('projed_local.administration_changed_v1()') AS hook")).rows[0].hook) {
+    await setup.query(readFileSync('scripts/local-host/administration.sql','utf8'));
   }
   await setup.end();
   await releaseStartup();

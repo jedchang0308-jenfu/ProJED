@@ -192,14 +192,17 @@ export class DomainReadRepository {
     }>(`
       WITH bound AS (SELECT nullif(current_setting('projed.session_permissions',true),'')::jsonb AS permissions),
       scope AS (SELECT permissions->'workspaces'->$1::text AS workspace, permissions->'boards'->$2::text AS board FROM bound)
-      SELECT workspace->>'role' AS workspace_role, board->>'role' AS board_role,
-             ARRAY(SELECT jsonb_array_elements_text(workspace->'capabilities')
-                   UNION SELECT jsonb_array_elements_text(board->'capabilities')) AS capabilities,
-             (board->'capabilities') ? 'configure_permissions' AS can_configure,
-             coalesce(workspace->>'role'='owner',false) OR
+      SELECT CASE WHEN projed_core.actor_is_application_admin_v1() THEN 'admin' ELSE workspace->>'role' END AS workspace_role,
+             CASE WHEN projed_core.actor_is_application_admin_v1() THEN 'admin' ELSE board->>'role' END AS board_role,
+             CASE WHEN projed_core.actor_is_application_admin_v1() THEN $3::text[]
+               ELSE ARRAY(SELECT jsonb_array_elements_text(workspace->'capabilities')
+                   UNION SELECT jsonb_array_elements_text(board->'capabilities')) END AS capabilities,
+             projed_core.actor_is_application_admin_v1() OR (board->'capabilities') ? 'configure_permissions' AS can_configure,
+             projed_core.actor_is_application_admin_v1() OR coalesce(workspace->>'role'='owner',false) OR
                (coalesce(board->>'role'='owner',false) AND NOT (board ? 'approvedRole')) AS can_invite_external
-        FROM scope WHERE board->>'workspaceId'=$1 AND (board->'capabilities') ? 'read_board'
-    `, [board.tenantId, board.id]);
+        FROM scope WHERE projed_core.actor_is_application_admin_v1()
+          OR (board->>'workspaceId'=$1 AND (board->'capabilities') ? 'read_board')
+    `, [board.tenantId, board.id,[...PERMISSION_CAPABILITIES,'configure_permissions','write_tags']]);
     const access = result.rows[0];
     if (!access) notFound();
     return {
@@ -219,7 +222,10 @@ export class DomainReadRepository {
     }>(`
       SELECT id::text AS id, legacy_workspace_id, title, owner_id::text AS owner_id,
              sort_order, floor(extract(epoch FROM created_at) * 1000)::bigint::text AS created_at_ms,
-             nullif(current_setting('projed.session_permissions',true),'')::jsonb->'workspaces'->id::text->'capabilities' AS session_capabilities
+             CASE WHEN projed_core.actor_is_application_admin_v1() THEN
+               to_jsonb(ARRAY['read_workspace','manage_workspace_settings','manage_workspace_members','create_board',
+                 'delete_workspace','read_activity','read_audit','write_audit','write_tags']::text[])
+               ELSE nullif(current_setting('projed.session_permissions',true),'')::jsonb->'workspaces'->id::text->'capabilities' END AS session_capabilities
         FROM projed_core.tenants
        ORDER BY sort_order NULLS LAST, created_at, id
     `);
@@ -230,10 +236,11 @@ export class DomainReadRepository {
     }>(`
       SELECT tenant_id::text AS tenant_id, id::text AS id, legacy_board_id, title,
              sort_order, floor(extract(epoch FROM created_at) * 1000)::bigint::text AS created_at_ms,
-             nullif(current_setting('projed.session_permissions',true),'')::jsonb->'boards'->id::text->'capabilities' AS session_capabilities
+             CASE WHEN projed_core.actor_is_application_admin_v1() THEN to_jsonb($1::text[])
+               ELSE nullif(current_setting('projed.session_permissions',true),'')::jsonb->'boards'->id::text->'capabilities' END AS session_capabilities
         FROM projed_core.projects
        ORDER BY tenant_id, sort_order NULLS LAST, created_at, id
-    `);
+    `, [[...PERMISSION_CAPABILITIES]]);
     const boardsByTenant = new Map<string, DomainWorkspace['boards']>();
     for (const project of projects.rows) {
       const target = boardsByTenant.get(project.tenant_id) ?? [];

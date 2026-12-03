@@ -7,6 +7,7 @@ import type { RuntimeDatabase } from '../../server/db.js';
 import { PostgresAppSessionStore } from '../../server/postgresAppSessionStore.js';
 import type { PlatformHandoffBinding, PlatformHandoffExchangeInput } from '../../server/platformHandoff.js';
 import type { CentralBinding } from './central-handoff.js';
+import { readApplicationAdministrator } from '../../server/applicationAdministration.js';
 
 /** Preserve the native Google proof, registration, mapping and permission capture. */
 export function googleCallback(database: RuntimeDatabase, origin: string, central: CentralBinding,
@@ -30,7 +31,7 @@ export function googleCallback(database: RuntimeDatabase, origin: string, centra
       return wire;
     }}});
   const mappings = new GooglePrincipalMappingResolver(database);
-  return createAppSessionService({store:new PostgresAppSessionStore(database),mappings,binding,pins:[binding],
+  return createAppSessionService({store:new PostgresAppSessionStore(database,{readApplicationAdministrator}),mappings,binding,pins:[binding],
     consumer:new IdentityConsumer({pins:[binding],mappings,verifier}),origins:{main:origin,quick:origin},
     environment:'development',rememberedDeviceEnabled:false});
 }

@@ -56,6 +56,19 @@ test('remote, wrong role, options and stale profile bindings are rejected', () =
   assert.throws(() => validateRuntimeBinding({ ...binding, profileSha256: '0'.repeat(64) }, loaded.profile, loaded.sha256));
 });
 
+test('shared disposable login is exact and cannot extend nonce or managed bindings', () => {
+  const shared = loadSourceProfile(resolve('config/dev-139/s3-local-shared.profile.json'));
+  const binding: RuntimeBinding = {...validBinding(),databaseName:'jenfu_local_shared_daily',
+    localRuntimeLogin:'projed_local_runtime_login',profileSha256:shared.sha256,
+    migrationSha256:Object.fromEntries(shared.profile.migrations.map(({path})=>[path,sha256(readFileSync(path))]))};
+  validateRuntimeBinding(binding,shared.profile,shared.sha256);
+  validateRuntimeDatabaseUrl(`postgresql://projed_local_runtime_login:secret@127.0.0.1:55432/jenfu_local_shared_daily`,binding);
+  assert.throws(()=>validateRuntimeDatabaseUrl(`postgresql://projed_runtime_disposable:secret@127.0.0.1:55432/jenfu_local_shared_daily`,binding));
+  assert.throws(()=>validateRuntimeBinding({...binding,localRuntimeLogin:undefined},shared.profile,shared.sha256));
+  assert.throws(()=>validateRuntimeBinding({...validBinding(),localRuntimeLogin:'projed_local_runtime_login'},loaded.profile,loaded.sha256));
+  assert.throws(()=>validateRuntimeBinding({...binding,databaseName:'jenfu_prod'},shared.profile,shared.sha256));
+});
+
 test('managed profile accepts only its exact Cloud SQL IAM binding and runtime login', () => {
   const binding: RuntimeBinding = {
     databaseName: 'jenfu_prod',

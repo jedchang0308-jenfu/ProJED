@@ -36,6 +36,10 @@ const profileContracts = new Map([
     namePattern: '^jenfu_prod$',
     migrationPaths: S3_MIGRATION_PATHS,
   }],
+  [resolve('config/dev-139/s3-local-shared.profile.json'), {
+    name: 's3-local-shared', environment: 'disposable', host: '127.0.0.1',
+    namePattern: '^jenfu_local_shared_daily$', migrationPaths: S3_MIGRATION_PATHS,
+  }],
 ]);
 const defaultProfilePath = resolve('config/dev-139/s1-disposable.profile.json');
 const profileOption = process.argv.find(argument => argument.startsWith('--profile='))?.slice('--profile='.length);
