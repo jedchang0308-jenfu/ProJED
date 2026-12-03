@@ -419,14 +419,6 @@ body[data-kanban-mouse-pan-active="true"] * {
   container: task-details-task-map / inline-size;
 }
 
-.task-details-task-map-path-toggle {
-  display: none;
-}
-
-.task-details-task-map-crumb {
-  min-height: 28px;
-}
-
 .task-details-task-map-tree {
   --task-map-title-inset: 18px;
   --task-map-indent: 12px;
@@ -440,12 +432,28 @@ body[data-kanban-mouse-pan-active="true"] * {
 }
 
 .task-details-task-map-tree .kanban-checklist-item {
-  min-height: 28px;
+  min-height: 21px;
+  padding-block: 1px;
+}
+
+.task-details-task-map-tree .task-title-text {
+  line-height: 15px;
 }
 
 .task-details-task-map-current {
-  min-height: 32px;
+  min-height: 24px;
   padding-inline-start: var(--task-map-title-inset);
+}
+
+.task-details-task-map-current > button,
+.task-details-task-map-current > strong {
+  min-height: 0;
+  padding-block: 2px;
+  line-height: 18px;
+}
+
+.task-details-task-map-current > [data-task-details-task-map-actions] {
+  height: 22px;
 }
 
 .task-details-task-map-origin,
@@ -466,28 +474,27 @@ body[data-kanban-mouse-pan-active="true"] * {
   border-inline-start: 1px solid var(--task-tree-dot-color);
 }
 
+.task-details-task-map-current[data-has-parent="true"]::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: calc(var(--task-map-title-inset) - var(--task-map-node-offset) - var(--task-map-indent));
+  inset-block-start: 0;
+  height: 50%;
+  width: var(--task-map-indent);
+  border-inline-start: 1px solid var(--task-tree-dot-color);
+  border-block-end: 1px solid var(--task-tree-dot-color);
+  border-end-start-radius: 5px;
+  pointer-events: none;
+}
+
 @container task-details-task-map (width <= 30rem) {
-  .task-details-task-map-path-toggle {
-    display: inline-flex;
-  }
-
-  .task-details-task-map-path[data-expanded="false"] .task-details-task-map-earlier {
-    display: none;
-  }
-
-  .task-details-task-map-path[data-expanded="true"] {
-    flex-basis: 100%;
-    flex-wrap: wrap;
-    padding-top: 2px;
-  }
-
   .task-details-task-map-tree {
     --task-map-title-inset: 14px;
     --task-map-indent: 9px;
   }
 
   .task-details-task-map-tree .kanban-checklist-item {
-    min-height: 32px;
+    min-height: 24px;
   }
 }
 

@@ -38,10 +38,7 @@ import {
   getMeetingTaskReservationValue,
   parseMeetingTaskReservationInput,
 } from '../utils/meetingTaskReservation';
-import {
-  MEETING_TASK_MENU_PROFILE,
-  TASK_DETAILS_TASK_MENU_PROFILE,
-} from '../interactions/task/profiles';
+import { MEETING_TASK_MENU_PROFILE } from '../interactions/task/profiles';
 
 export const GlobalContextMenu: React.FC = () => {
   const contextMenuState = useBoardStore((state) => state.contextMenuState);
@@ -151,9 +148,6 @@ export const GlobalContextMenu: React.FC = () => {
     ? resolveTaskMenu(
       taskMenuInteractionContext,
       [
-        ...(taskMenuInteractionContext.surfaceId === 'task-details.subtask-row'
-          ? [TASK_DETAILS_TASK_MENU_PROFILE]
-          : []),
         ...(canEditMeetingReservation ? [MEETING_TASK_MENU_PROFILE] : []),
       ],
     ).filter(actionId =>
@@ -767,13 +761,6 @@ export const GlobalContextMenu: React.FC = () => {
           : null);
         selectAndOpenTaskDetails(contextMenuState.nodeId, contextMenuState.trackingReferenceId);
         return closeContextMenu({ preserveTaskSelection: true });
-      case 'task.toggle-complete':
-        if (contextMenuState?.kind !== 'task' || !currentNode || !canEditTask) return;
-        updateNode(currentNode.id, {
-          status: currentNode.status === 'completed' ? 'todo' : 'completed',
-          updatedAt: Date.now(),
-        });
-        return closeContextMenu({ preserveTaskSelection: true });
       case 'task.create-sibling': return afterTaskDetailsSave(() => void handleAddSibling());
       case 'task.create-child': return afterTaskDetailsSave(() => void handleAddChild());
       case 'task.create-relationship': {
@@ -1033,9 +1020,6 @@ export const GlobalContextMenu: React.FC = () => {
                     })}
                   />
                 ) : null}
-                actionLabelOverrides={{
-                  'task.toggle-complete': currentNode?.status === 'completed' ? '取消完成' : '狀態改完成',
-                }}
                 inlineActionId={isReservationEditorOpen ? 'task.edit-meeting-reservation' : null}
                 inlineActionContent={meetingReservationEditor}
               />

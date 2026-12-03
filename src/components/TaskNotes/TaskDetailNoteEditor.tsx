@@ -1,4 +1,5 @@
 import React from 'react';
+import TaskPurposeGuidance from './TaskPurposeGuidance';
 import {
   $createParagraphNode,
   $createTextNode,
@@ -649,10 +650,8 @@ const TaskDetailNoteEditor: React.FC<TaskDetailNoteEditorProps> = ({
   const resizeStartRef = React.useRef<{ pointerId: number; startY: number; startHeight: number } | null>(null);
   const pendingHeightRef = React.useRef<number | null>(null);
   const [editorHeight, setEditorHeight] = React.useState(TASK_NOTE_EDITOR_MIN_HEIGHT);
-  const notePlaceholder = note.id === 'note_default'
-    ? '你的目的是什麼? 想達到什麼結果?'
-    : '';
-  const noteLabel = note.id === 'note_default' ? '任務目的' : (note.title || '備註');
+  const notePlaceholder = '';
+  const noteLabel = note.id === 'note_default' ? '目的/目標' : (note.title || '備註');
 
   const autoSizeContent = React.useCallback(() => {
     if (isCellVariant) return;
@@ -782,6 +781,7 @@ const TaskDetailNoteEditor: React.FC<TaskDetailNoteEditorProps> = ({
       >
         {!isCellVariant ? <TaskDetailSectionHeader
           data-task-detail-note-header="true"
+          titleAccessory={props.isDescription ? <TaskPurposeGuidance /> : undefined}
           titleContent={titleEditable ? (
             <input
               type="text"
