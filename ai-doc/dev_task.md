@@ -90,6 +90,10 @@ Active repo：`C:\VIBE CODING\ProJED\ProJED`。不要從 `C:\VIBE CODING\ProJED`
 
 ### 2026-12-03 · JENFU/DEV-021 本機接入
 
+**1040 既有 Edge 分頁直接只讀確認（更新前述History阻塞）**。主控指出已連AI測試Edge後，實際CUA inventory顯示Edge extension browser id2（先前id3已失效），找到既有tab186671492／`http://localhost:1040/`。未開新tab、未導頁／reload／點擊／編輯／關頁，直接AX及截圖讀回workspace「ProJED 固定品質驗證帳號」、Board「ProJED 品質驗證測試看板」，待辦／進行中／已完成三欄，品質驗證測試任務1、1.1、1.1.1、2、2.3、3、3.1.1及既有新任務等非空資料。第一個AX短暫loading，後續AX＋截圖已完整顯示。證據 `output/playwright/dev139-admin-ui/original-1040-live-readback.json` 及本owner聊天CUA圖文輸出。既有1040資料可讀已實證；原History lock事實保留，但不再作為現有頁面讀回阻塞。工具metadata未提供profileName，AI測試名稱依主控已確認連線脈絡；沒有獨立宣稱該metadata證明profile名稱，也未執行強制profile重啟／刷新、逐筆歷史對帳或把1040 browser-local帳號等同新PG測試UUID。未操作Chrome、Google核身tab或終端，現有分頁照常留存。
+
+**PR80 文案對齊**。九組正常Edge→真backend的本機fixture UI已完成；剩餘browser分母精確限定為中央真Platform／OrgMaster已發布grant的producer→consumer登入／撤權整鏈及真人非正式Google，而非再次要求相同fixture UI。原1040既有頁面讀回更新為已驗，強制重開與完整歷史比對沒有執行；既有有效source／CI／UI證據不重跑，發布仍暫停。
+
 **補充正常 UI 自查（本機 authority／真後端）**。依主控追加要求，使用獨立 ephemeral 無視窗 Edge，在12041→共享53461真backend，透過正常人物選單／登出登入／workspace總覽／看板／紀錄庫操作，沒有route mock、注入前端權限或假稱Org82 grant。九組代表性可見案例通過：全權者看到登入後由普通人建立且自己非成員的workspace／Board；正常任務PATCH200保存及重整；開啟他人私人工作紀錄；私人會議草稿PUT200保存且原createdBy不變、updatedBy為實際管理員；切換唯讀者後私人紀錄清除及原scope404；唯讀看板新增／編輯停用；唯讀首頁建板／刪板停用；普通人只見自己有範圍的workspace；管理員仍可用正常對話於非成員workspace建板POST201。證據 `output/playwright/dev139-admin-ui/{result,fixture}.json`、十張具名PNG與console，已視覺檢視代表畫面。
 
 實際UI發現 `HomeView` 原本不檢查capability、仍讓viewer點建板／刪板，後端未放權。已於同PR修正為native HTTP的workspace `create_board`／Board `edit_board_settings` 投影，legacy backend維持原入口；改後重驗viewer disabled／App admin enabled與正常建板。前端S3 typecheck、受影響ESLint、既有DEV036治理檢查、test build與明示 `VITE_DATA_BACKEND=http` 的test build通過。這次只有HomeView四行產品差異，server／授權／migration／workflow inputs未變，沿已成功433d423的後端／OCI證據；沒有把原CI標成新增frontend source的CI，也未重跑不受影響整套流程。
