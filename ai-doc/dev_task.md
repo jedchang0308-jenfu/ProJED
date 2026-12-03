@@ -90,6 +90,16 @@ Active repo：`C:\VIBE CODING\ProJED\ProJED`。不要從 `C:\VIBE CODING\ProJED`
 
 ### 2026-12-03 · JENFU/DEV-021 本機接入
 
+**補充正常 UI 自查（本機 authority／真後端）**。依主控追加要求，使用獨立 ephemeral 無視窗 Edge，在12041→共享53461真backend，透過正常人物選單／登出登入／workspace總覽／看板／紀錄庫操作，沒有route mock、注入前端權限或假稱Org82 grant。九組代表性可見案例通過：全權者看到登入後由普通人建立且自己非成員的workspace／Board；正常任務PATCH200保存及重整；開啟他人私人工作紀錄；私人會議草稿PUT200保存且原createdBy不變、updatedBy為實際管理員；切換唯讀者後私人紀錄清除及原scope404；唯讀看板新增／編輯停用；唯讀首頁建板／刪板停用；普通人只見自己有範圍的workspace；管理員仍可用正常對話於非成員workspace建板POST201。證據 `output/playwright/dev139-admin-ui/{result,fixture}.json`、十張具名PNG與console，已視覺檢視代表畫面。
+
+實際UI發現 `HomeView` 原本不檢查capability、仍讓viewer點建板／刪板，後端未放權。已於同PR修正為native HTTP的workspace `create_board`／Board `edit_board_settings` 投影，legacy backend維持原入口；改後重驗viewer disabled／App admin enabled與正常建板。前端S3 typecheck、受影響ESLint、既有DEV036治理檢查、test build與明示 `VITE_DATA_BACKEND=http` 的test build通過。這次只有HomeView四行產品差異，server／授權／migration／workflow inputs未變，沿已成功433d423的後端／OCI證據；沒有把原CI標成新增frontend source的CI，也未重跑不受影響整套流程。
+
+保留自查失敗事實：任務PATCH後立刻reload曾遇beforeunload，取消後待正常狀態穩定再重整讀回；會議verifier曾等POST201而超時，產品實際已PUT200保存，改依現行wire重驗原作者／實際編輯者通過；沒有將該次timeout改寫PASS。Console保留anonymous401、換人後舊scope404、開發StrictMode的abort/local-fallback警告及contenteditable flex警告，未觀察到阻塞上述操作。
+
+**1040 原 profile 相容路徑只讀查核**。canonical仍為 `http://localhost:1040/`，`scripts/local-test-server.ps1` 及 `.env.test.example` 綁 `local-test`，其資料存在該origin的browser localStorage，不能以新1041／12041 PG人物代替。1040匿名靜態GET200且是Vite入口；Edge Local State只讀確認 `Profile 1` 名稱為「AI測試」，但其History以SQLite readOnly開啟查1040綁定時回 `database is locked`，未能證明此profile即原1040資料所在。`seedLocalTestEnvironment` 在載入時會寫localStorage，size／seed參數漂移還會重建測試內容；因不能核對原storage，本次未啟動第二個persistent profile、未關閉既有Edge、未複製／搬移／重設資料、未操作Chrome或工作profile，也未拿空context當原資料驗收。精確證據 `output/playwright/dev139-admin-ui/original-1040-readonly.json`；原profile實際重開仍未驗。後續安全途徑是沿已確認的既有AI測試1040分頁／profile核對現有資料，不經新的空profile或不同origin。
+
+兩個本任務UI context均已正常close，12041與lease照前次交接保留給主控；新增UI fixture資料也保留供重驗，清理仍待主控整合與證據保存後。中央Org82真grant組合與真人Google仍待主控，未擴張為正式發布。
+
 **本輪交付狀態／CI**。本工作樹 `C:/Users/user/.codex/worktrees/5acf/ProJED`、branch `codex/dev139-dual-local-host`，產品 source commit `433d42372fc9d17af7a02792ce00f7390f356bfb` 已推同一 draft [PR80](https://github.com/jedchang0308-jenfu/ProJED/pull/80)，維持 OPEN／未合併／未發布。正規 dispatch [run47091833179](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/47091833179) 綁定此完整 source：isolated job144202503440、oci job144202503964 皆 SUCCESS。保存證據於 `output/local-host/ci-47091833179`（run.json、native80、remembered16、snapshot migration67、Board transfer PASS、OCI23）；browser_smoke／quick_upgrade=false，未列通過。後續只補本DEV交付事實，不把測試SHA改寫成docs head；產品／授權／migration／workflow inputs未變，依已准來源輸入重用證據。
 
 **尚未驗／中央精確依賴**。OrgMaster82 strict reader 已以實際專用LOGIN→NOLOGIN role執行，ACL與空結果可用，`output/local-host/shared-owner-reader.json` 的 grantPublished=false。中央須依 accounts.json 的 exact pins 發布 ProJED 管理員（definition hash下述），再透過 Portal12000 與相同callback完成真 producer 組合、同交易先撤後發布、兩模式資料共享與交錯停止驗收。ProJED不改中央任用。Google v4 真人非正式登入（含publication pin）、原1040資料實際重開、新全權政策的browser驗收、managed data-service最後停庫仍未驗；RAG provider未資格。舊全合成成功不能替代這些分母。

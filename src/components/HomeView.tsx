@@ -4,6 +4,7 @@ import { Layout as LayoutIcon, Plus, Trash2, Trello } from 'lucide-react';
 import useBoardStore from '../store/useBoardStore';
 import useDialogStore from '../store/useDialogStore';
 import { afterTaskDetailsSave } from './taskDetailsNavigation';
+import { isHttpBackend } from '../services/dataBackend';
 
 const HomeView = () => {
     const { workspaces, addBoard, removeBoard, switchBoard } = useBoardStore();
@@ -47,6 +48,7 @@ const HomeView = () => {
                                         <p className="text-xs text-slate-400">{workspace.boards.length} 個看板</p>
                                     </div>
                                     <button
+                                        disabled={isHttpBackend && !workspace.sessionCapabilities?.includes('create_board')}
                                         onClick={(event) => handleCreateBoard(event, workspace.id)}
                                         className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold text-slate-600 transition-colors hover:border-primary hover:text-primary focus:outline-none focus:ring-2 focus:ring-primary/40"
                                     >
@@ -57,6 +59,7 @@ const HomeView = () => {
 
                                 {workspace.boards.length === 0 ? (
                                     <button
+                                        disabled={isHttpBackend && !workspace.sessionCapabilities?.includes('create_board')}
                                         onClick={(event) => handleCreateBoard(event, workspace.id)}
                                         className="flex h-28 w-full flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-slate-200 bg-white text-slate-400 transition-all hover:border-primary hover:bg-slate-50 hover:text-primary focus:outline-none focus:ring-2 focus:ring-primary/40"
                                         data-empty-workspace-create-board="true"
@@ -84,6 +87,7 @@ const HomeView = () => {
                                                     <div className="absolute inset-x-0 bottom-0 h-1 translate-y-full bg-primary transition-transform group-hover:translate-y-0" />
                                                 </button>
                                                 <button
+                                                    disabled={isHttpBackend && !board.sessionCapabilities?.includes('edit_board_settings')}
                                                     onClick={async (event) => {
                                                         event.stopPropagation();
                                                         const confirmed = await useDialogStore.getState().showConfirm(`確定要刪除看板「${board.title}」嗎？您可以隨時使用 Ctrl+Z 復原。`);
