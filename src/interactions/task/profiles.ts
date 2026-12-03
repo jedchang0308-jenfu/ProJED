@@ -7,11 +7,6 @@ import type {
   TaskHostMode,
 } from './types';
 
-/** Opt-in action used by the task-details subtask context menu. */
-export const TASK_DETAILS_TASK_MENU_PROFILE: TaskInteractionProfile = Object.freeze({
-  menu: Object.freeze({ include: ['task.toggle-complete'] as const }),
-});
-
 const TASK_DEFAULT_PROFILE: TaskInteractionProfile = Object.freeze({
   triggers: Object.freeze({
     'pointer.primary': 'task.open-details',

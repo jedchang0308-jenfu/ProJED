@@ -1283,7 +1283,7 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
       ));
       if (hasActiveKeyboardTaskDrag) return;
       const hasNestedOverlay = Boolean(document.querySelector(
-        '[data-tag-picker-panel], .global-dialog-content, [data-task-note-toolbar-popover="true"], [data-global-context-menu="true"]',
+        '[data-tag-picker-panel], .global-dialog-content, [data-task-note-toolbar-popover="true"], [data-global-context-menu="true"], [data-task-purpose-guidance]:popover-open',
       ));
       if (hasNestedOverlay) return;
       event.preventDefault();
@@ -1889,16 +1889,16 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
                 data-task-details-mobile-meta="true"
               >
                 <div
-                  className="space-y-1.5 md:grid md:grid-cols-[8.5rem_minmax(0,1fr)] md:items-start md:gap-x-3 md:gap-y-2 md:space-y-0 lg:grid lg:grid-cols-[5.5rem_24rem_minmax(0,1fr)] lg:items-end lg:gap-x-3 lg:gap-y-2"
+                  className="space-y-1.5 md:grid md:grid-cols-[5.5rem_24rem_minmax(0,1fr)] md:items-end md:gap-x-3 md:gap-y-2 md:space-y-0"
                   data-task-details-mobile-meta-controls="true"
                 >
               <div
-                className="grid gap-x-1.5 gap-y-1.5 md:grid md:grid-cols-[8.5rem_minmax(0,1fr)] md:items-start lg:contents"
+                className="grid gap-x-1.5 gap-y-1.5 md:contents"
                 data-task-details-date-grid="true"
                 data-task-details-schedule-row="true"
               >
                 <div
-                  className="grid min-w-0 grid-cols-[minmax(0,1fr)_1rem_minmax(0,1fr)_auto] items-end gap-2 lg:col-start-2 lg:row-start-1 lg:grid-cols-[8rem_2rem_8rem_auto] lg:gap-x-0 lg:gap-y-1"
+                  className="grid min-w-0 grid-cols-[minmax(0,1fr)_1rem_minmax(0,1fr)_auto] items-end gap-2 md:col-start-2 md:row-start-1 md:grid-cols-[8rem_2rem_8rem_auto] md:gap-x-0 md:gap-y-1"
                   data-task-details-schedule-controls="true"
                   data-task-details-mobile-schedule-controls="true"
                 >
@@ -1940,8 +1940,8 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
                       data-task-details-meta-label="true"
                     >
                     <span className="hidden" data-task-details-meta-label-text="true">開始日期</span>
-                    <div className="mt-1 flex items-center gap-2 lg:mt-0" data-task-details-meta-control-row="true">
-                      <div className="relative min-w-0 flex-1 lg:w-[8rem] lg:flex-none">
+                    <div className="mt-1 flex items-center gap-2 md:mt-0" data-task-details-meta-control-row="true">
+                      <div className="relative min-w-0 flex-1 md:w-[8rem] md:flex-none">
                         <input
                           type="date"
                           value={startDate}
@@ -1985,8 +1985,8 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
                       data-task-details-meta-label="true"
                     >
                     <span className="hidden" data-task-details-meta-label-text="true">結束日期</span>
-                    <div className="mt-1 flex items-center gap-2 lg:mt-0" data-task-details-meta-control-row="true">
-                      <div className="relative min-w-0 flex-1 lg:w-[8rem] lg:flex-none">
+                    <div className="mt-1 flex items-center gap-2 md:mt-0" data-task-details-meta-control-row="true">
+                      <div className="relative min-w-0 flex-1 md:w-[8rem] md:flex-none">
                         <input
                           type="date"
                           value={endDate}
@@ -2048,11 +2048,11 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
               </div>
 
               <div
-                className="grid gap-x-1.5 gap-y-1.5 md:grid md:grid-cols-[8.5rem_minmax(0,1fr)] md:items-start lg:contents"
+                className="grid gap-x-1.5 gap-y-1.5 md:contents"
                 data-task-details-assignment-row="true"
                 data-task-details-primary-row="true"
               >
-                <div className="min-w-0 lg:col-start-1 lg:row-start-1" data-task-details-meta-field="status">
+                <div className="min-w-0 md:col-start-1 md:row-start-1" data-task-details-meta-field="status">
                   <label className="block text-xs font-medium text-slate-500" data-task-details-meta-label="true">
                     <span data-task-details-meta-label-text="true">狀態</span>
                     <div className="mt-1 flex items-center gap-2" data-task-details-meta-control-row="true">
@@ -2075,7 +2075,7 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
                 </div>
 
                 <div
-                  className="min-w-0 lg:col-start-3 lg:row-start-1"
+                  className="min-w-0 md:col-start-3 md:row-start-1"
                   data-task-details-meta-field="assignment"
                 >
                   <label className="block text-xs font-medium text-slate-500" data-task-details-meta-label="true">
@@ -2096,11 +2096,11 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
               </div>
 
               <div
-                className="grid gap-x-1.5 gap-y-1.5 md:grid md:grid-cols-[8.5rem_minmax(0,1fr)] md:items-start lg:contents"
+                className="grid gap-x-1.5 gap-y-1.5 md:contents"
                 data-task-details-tags-row="true"
               >
                 <div
-                  className="min-w-0 lg:col-span-3 lg:col-start-1 lg:row-start-2"
+                  className="min-w-0 md:col-span-3 md:col-start-1 md:row-start-2"
                   data-task-details-meta-field="tags"
                 >
                   <div className="flex min-w-0 items-center gap-2 text-xs font-medium text-slate-500">

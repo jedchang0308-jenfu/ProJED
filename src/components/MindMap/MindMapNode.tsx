@@ -283,9 +283,9 @@ export const MindMapNode: React.FC<MindMapNodeProps> = React.memo(({
           data-touch-tap-guard="true"
           className={`mobile-pan-item relative z-50 flex min-h-[var(--mindmap-node-min-height)] items-center gap-[calc(var(--mindmap-node-gap)*0.3)] rounded-[var(--mindmap-node-radius)] border bg-white px-[var(--mindmap-node-pad-x)] py-[var(--mindmap-node-pad-y)] text-[length:var(--mindmap-node-font-size)] font-semibold text-slate-700 shadow-[0_10px_22px_rgba(15,23,42,0.08)] outline-none transition-colors ${isTitleEditing ? 'shrink-0' : 'max-w-[var(--mindmap-node-max-width)]'} ${isLeft ? 'flex-row-reverse' : ''} ${(isTrackingReference ? canManageTaskReference : canMoveTask) && !isCoarsePointer ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'} ${isTrackingReference ? 'border-2 border-dashed border-violet-300 bg-violet-50/40' : ''} ${isCutPending ? 'opacity-45 saturate-50' : ''} ${getDropClasses(dropTarget, node.id)}`}
         >
-          <span className={`flex min-w-0 flex-col ${isLeft ? 'items-end' : 'items-start'}`}>
+          <span className="flex min-w-0 items-center gap-1.5">
             <span
-              className={`relative inline-block max-w-full ${taskStatusTitleClass[node.status]}`}
+              className={`relative inline-block min-w-0 max-w-full ${taskStatusTitleClass[node.status]}`}
               data-mindmap-node-title-text="true"
               data-task-status={node.status}
             >
@@ -343,7 +343,7 @@ export const MindMapNode: React.FC<MindMapNodeProps> = React.memo(({
             </span>
             {hasVisibleDates ? (
               <span
-                className="mt-1 inline-flex max-w-full"
+                className="inline-flex shrink-0 whitespace-nowrap"
                 title={`${showStartDate && node.startDate ? node.startDate : ''}${showStartDate && node.startDate && node.endDate ? ' ~ ' : ''}${node.endDate || ''}`}
                 data-mindmap-node-dates
                 data-start-date={showStartDate ? node.startDate || '' : ''}
