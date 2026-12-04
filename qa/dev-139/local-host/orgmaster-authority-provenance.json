@@ -4,7 +4,7 @@
     {
       "file": "orgmaster-087.sql",
       "upstream": "087_dev070_projed_owner_admission.sql",
-      "sha256": "4200de3a22d29730fae6b9b91e32fbd73eab13b990c5384de01173d662cc364a"
+      "sha256": "2d89efc159065e7e7169398a955cfadca8c3cd91840e959cc1f14715e6abb693"
     },
     {
       "file": "orgmaster-083-scope.sql",

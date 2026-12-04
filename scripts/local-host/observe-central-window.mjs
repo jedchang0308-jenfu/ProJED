@@ -99,14 +99,14 @@ async function command(input) {
     const fixture=JSON.parse(readFileSync('output/playwright/dev139-admin-ui/fixture.json','utf8'));
     const board='/api/v1/workspaces/'+fixture.workspace.id+'/boards/'+fixture.board.id;
     const headers={'x-projed-expected-account-id':actor.profile.localUserId,'x-projed-expected-context-id':actor.profile.authContextId};
-    const access=await request(actor.cookies,actor.origin+board+'/access');
+    const access=await request(actor.cookies,actor.origin+board+'/access','GET',undefined,headers);
     assert.equal(access.status,input.expectedStatus,'private Board access');
     if(input.expectedStatus===200) {
       assert.ok((await access.json()).data.capabilities.includes('edit_task'));
       const task={id:randomUUID(),title:'DEV021 true producer '+randomUUID(),parentId:null,status:'todo',order:1};
       assert.equal((await request(actor.cookies,actor.origin+board+'/tasks','POST',task,headers)).status,201,'task create');
       assert.equal((await request(actor.cookies,actor.origin+board+'/tasks/'+task.id,'PATCH',{title:task.title+' edited'},headers)).status,200,'task edit');
-      const records=await request(actor.cookies,actor.origin+board+'/records');assert.equal(records.status,200);
+      const records=await request(actor.cookies,actor.origin+board+'/records','GET',undefined,headers);assert.equal(records.status,200);
       const record=(await records.json()).data.find(item=>item.id===fixture.recordId);assert.ok(record,'other author private record');
       assert.equal(record.createdBy,fixture.ownerId,'exact original private author');
       assert.notEqual(record.createdBy,actor.profile.localUserId,'private fixture stays another author');

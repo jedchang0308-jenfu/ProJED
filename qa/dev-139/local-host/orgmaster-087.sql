@@ -2,7 +2,7 @@
 -- owner: orgmaster
 -- schemas: orgmaster_core, orgmaster_contract
 -- contract-impact: additive owner-only ProJED authority admission metadata
--- compatibility: existing canonical, runtime readers, grant writers and session hooks unchanged
+-- compatibility: additive
 -- governance-review: DEV-070 / DEV-060 / ProJED DEV-139
 BEGIN;
 SET LOCAL ROLE jenfu_orgmaster_migrator;
@@ -41,6 +41,7 @@ REVOKE ALL ON FUNCTION orgmaster_contract.read_projed_authority_admission_v1(tex
 DO $owner_acl$
 BEGIN
  IF EXISTS(SELECT FROM pg_roles WHERE rolname='projed_migrator_disposable') THEN
+  GRANT USAGE ON SCHEMA orgmaster_contract TO projed_migrator_disposable;
   GRANT EXECUTE ON FUNCTION orgmaster_contract.read_projed_authority_admission_v1(text)
    TO projed_migrator_disposable;
  END IF;

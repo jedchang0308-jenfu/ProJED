@@ -107,9 +107,14 @@ try {
  if(admissionBody?.includes('central_pending_fixture_v1'))await admin.query('DROP FUNCTION orgmaster_contract.read_projed_authority_admission_v1(text)');
  else if(admissionBody&&!producerSql.includes(admissionBody))throw Error('Producer authority fixture source drift.');
  if(!admissionBody||admissionBody.includes('central_pending_fixture_v1'))await admin.query(producerSql);
+ const ownerAclStart=producerSql.indexOf('DO $owner_acl$'),ownerAclEnd=producerSql.indexOf('$owner_acl$;',ownerAclStart)+12;
+ assert.ok(ownerAclStart>=0&&ownerAclEnd>ownerAclStart);await admin.query(producerSql.slice(ownerAclStart,ownerAclEnd));
  const ownerAdmissionFunctionSha256=createHash('sha256').update((await admin.query("SELECT pg_get_functiondef('orgmaster_contract.read_projed_authority_admission_v1(text)'::regprocedure) AS definition")).rows[0].definition).digest('hex');
  const unknownAdmission=await admin.query('SELECT * FROM orgmaster_contract.read_projed_authority_admission_v1($1)',['unknown-'+suffix]);
  assert.equal(unknownAdmission.rowCount,1);assert.equal(unknownAdmission.rows[0].ready,false);
+ await admin.query('BEGIN');try{await admin.query('SET LOCAL ROLE projed_migrator_disposable');
+  assert.equal((await admin.query('SELECT * FROM orgmaster_contract.read_projed_authority_admission_v1($1)',['unknown-'+suffix])).rows[0].ready,false);
+ }finally{await admin.query('ROLLBACK');}
  const readerAcl=(await admin.query("SELECT has_function_privilege('projed_runtime_disposable',p.oid,'EXECUTE') AS runtime,has_function_privilege('projed_migrator_disposable',p.oid,'EXECUTE') AS owner FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='orgmaster_contract' AND p.proname='read_projed_authority_admission_v1'")).rows[0];
  assert.equal(readerAcl.runtime,false);assert.equal(readerAcl.owner,true);
  const pending={identitySubject:'bootstrap-'+suffix,principalId:'bootstrap-'+suffix,employeeId:'fence-employee',localUserId:randomUUID(),label:'Unbound placeholder',mappingRevision:'1',authEpoch:1,role:null};
