@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { runActorTransaction, type ServerActorV1 } from '../../../server/actorTransaction.js';
+import { runCalendarFeedTransaction } from '../../../server/calendarFeedTransaction.js';
 import { CollaborationWriteRepository } from '../../../server/collaborationWrite.js';
 import type { RuntimeConfig } from '../../../server/config.js';
 import type { RuntimeDatabase } from '../../../server/db.js';
@@ -99,4 +100,41 @@ export async function verifyReadBurstPostgres(database: RuntimeDatabase, config:
     if (workspaceId) await admin.query('DELETE FROM projed_core.tenants WHERE id=$1::uuid', [workspaceId]);
     await admin.end();
   }
+}
+
+
+export async function verifyCalendarFeedConcurrency(database: RuntimeDatabase, config: RuntimeConfig,
+  actor: ServerActorV1, tokenHash: string): Promise<void> {
+  assert.equal(config.env, 'disposable');
+  let enter!: () => void; const entered = new Promise<void>(done => { enter = done; });
+  let release!: () => void; const resume = new Promise<void>(done => { release = done; });
+  const first = runCalendarFeedTransaction(database, config, tokenHash, async () => { enter(); await resume; });
+  void first.catch(() => undefined);
+  let second: Promise<void> | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([entered, new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('CALENDAR_FIRST_FEED_LOCK_TIMEOUT')), 1000);
+    })]);
+    if (timer) clearTimeout(timer);
+    await runActorTransaction(database, config, actor, port => port.query('SELECT 1'), { readOnly: true });
+    second = runCalendarFeedTransaction(database, config, tokenHash, async () => undefined);
+    void second.catch(() => undefined);
+    const monitor = await database.checkout();
+    try {
+      const until = performance.now() + 500; let waiting = false;
+      do {
+        const result = await monitor.client.query<{ waiting: boolean }>(`SELECT EXISTS(SELECT 1 FROM pg_stat_activity
+          WHERE datname=current_database() AND usename=current_user AND pid<>pg_backend_pid()
+            AND wait_event_type='Lock' AND query LIKE '%calendar_subscriptions%FOR UPDATE%') AS waiting`);
+        waiting = result.rows[0]?.waiting === true;
+        if (!waiting) await new Promise(done => setTimeout(done, 10));
+      } while (!waiting && performance.now() < until);
+      assert.equal(waiting, true, 'same-subscription feeds must serialize on the row before the access timestamp write');
+    } finally { monitor.release(); }
+  } finally {
+    if (timer) clearTimeout(timer);
+    release(); await Promise.allSettled([first, ...(second ? [second] : [])]);
+  }
+  await first; if (second) await second;
 }

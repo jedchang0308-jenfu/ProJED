@@ -1962,6 +1962,7 @@ console.log(JSON.stringify({
     'http-account-layout-and-task-filter-preferences-cas-rls-and-origin',
     'http-calendar-subscription-hash-only-owner-origin-legacy-pagination-lifecycle-feed-and-revocation',
     'managed-calendar-machine-bearer-legacy-owned-external-current-rights-and-revocation',
+    'calendar-feed-shares-app-lock-with-reader-and-serializes-same-subscription-before-write',
     ...(process.env.PROJED_DEV139_BROWSER_SMOKE === '1' ? ['http-normal-product-ui-and-reload'] : []),
     ...(process.env.DEV139_QUICK_UPGRADE === 'true' ? ['quick-upgrade-normal-browser-http-postgres-reconciliation'] : []),
   ],
