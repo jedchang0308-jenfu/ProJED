@@ -41,7 +41,7 @@ function discardBoardSnapshots(snapshots: BoardSnapshots, boardIds: Set<string>)
 function handleReadError(error: unknown, snapshots: BoardSnapshots, boardRead: boolean) {
   const user = useAuthStore.getState().user;
   if (error instanceof HttpApiError && user && 'authContextId' in user && typeof user.authContextId === 'string'
-    && ((error.status === 401 && error.code === 'ACTOR_INVALID')
+    && ((error.status === 401 && (error.code === 'ACTOR_INVALID' || error.code === 'IDENTITY_INVALID'))
       || (error.status === 409 && error.code === 'ACTOR_CHANGED' && error.requestId !== null))) {
     // A local rejection of a late request has no server request ID.
     if (httpApiClient.clearExpectedActor({ accountId: user.uid, contextId: user.authContextId })) {
