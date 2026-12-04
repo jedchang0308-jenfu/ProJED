@@ -48,6 +48,7 @@ export interface RuntimeBinding {
   connectionMode?: 'loopback' | 'cloud-sql-iam';
   cloudSqlInstance?: string;
   iamLogins?: ManagedIamLogins;
+  localRuntimeLogin?: 'projed_local_runtime_login';
   profileSha256: string;
   migrationSha256: Record<string, string>;
   staticFixtureSha256: string;
@@ -131,6 +132,10 @@ const S3_RUNTIME_MIGRATION_PATHS:readonly string[] = [
   'db/migrations/0053_origin_switch_intents_v1.sql',
   'db/migrations/0054_remembered_device_session_v1.sql',
   'db/migrations/0055_dependency_schedule_operations_v1.sql',
+  'db/migrations/0056_application_administrator_v1.sql',
+  'db/migrations/0057_principal_session_fence_v1.sql',
+  'db/migrations/0058_principal_session_fence_acl_v1.sql',
+  'db/migrations/0059_session_admission_principal_fence_v1.sql',
 ];
 const PROFILE_MIGRATION_PATHS = new Map<string, readonly string[]>([
   ['^dev139_s1_[0-9a-f]{32}$', [
@@ -138,6 +143,7 @@ const PROFILE_MIGRATION_PATHS = new Map<string, readonly string[]>([
     'db/migrations/0002_profile_actor_v1.sql',
   ]],
   ['^dev139_s3_[0-9a-f]{32}$', S3_RUNTIME_MIGRATION_PATHS],
+  ['^jenfu_local_shared_daily$', S3_RUNTIME_MIGRATION_PATHS],
   ['^jenfu_prod$', S3_RUNTIME_MIGRATION_PATHS],
 ]);
 
@@ -205,10 +211,16 @@ export function loadSourceProfile(path: string): { profile: SourceProfile; sha25
 export function validateRuntimeBinding(binding: RuntimeBinding, profile: SourceProfile, profileHash: string): void {
   const allowedKeys = new Set([
     'databaseName', 'databasePort', 'runtimeRole', 'connectionMode', 'cloudSqlInstance', 'iamLogins',
+    'localRuntimeLogin',
     'profileSha256', 'migrationSha256', 'staticFixtureSha256',
   ]);
   const expectedConnectionMode = profile.environment === 'managed' ? MANAGED_DATABASE.host : 'loopback';
   const connectionMode = binding.connectionMode ?? 'loopback';
+  const sharedLocal = profile.environment === 'disposable' && profile.database.host === '127.0.0.1'
+    && profile.database.namePattern === '^jenfu_local_shared_daily$';
+  if (sharedLocal ? binding.localRuntimeLogin !== 'projed_local_runtime_login' : binding.localRuntimeLogin !== undefined) {
+    throw new KernelError('CONFIG_INVALID', 'Local connection login does not match the shared disposable profile');
+  }
   if (Object.keys(binding).some(key => !allowedKeys.has(key))
       || !new RegExp(profile.database.namePattern).test(binding.databaseName)
       || positiveInteger(binding.databasePort, 'binding.databasePort') > 65535
@@ -254,7 +266,7 @@ export function validateRuntimeDatabaseUrl(raw: string, binding: RuntimeBinding,
   }
   const baseInvalid = !['postgres:', 'postgresql:'].includes(url.protocol)
     || decodeURIComponent(url.pathname.slice(1)) !== binding.databaseName
-    || decodeURIComponent(url.username) !== binding.runtimeRole
+    || decodeURIComponent(url.username) !== (binding.localRuntimeLogin ?? binding.runtimeRole)
     || url.hash !== '';
   const connectionMode = binding.connectionMode ?? 'loopback';
   const connectionInvalid = connectionMode !== 'loopback' || url.hostname !== '127.0.0.1'

@@ -85,6 +85,12 @@ jobs:
       - name: Server and S2 typecheck
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: npx tsc -p tsconfig.server.s2.json --noEmit
+      - name: Local host typecheck
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: npx tsc -p tsconfig.local-host.json --noEmit
+      - name: Local handoff source contract
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: node --import tsx --test scripts/local-host/central-handoff.test.ts
       - name: Frontend typecheck
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: |
@@ -147,6 +153,9 @@ jobs:
         # DEV-143 uses a separate nonce fixture because its tests revoke accounts.
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: '& ./qa/dev-139/s3/verify-isolated.ps1 -RememberedDeviceOnly -PostgresBin $env:PGBIN'
+      - name: Principal-scoped local host publication and admission fences
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: node scripts/local-host/verify-principal-fence-owned.mjs
       - name: PostgreSQL snapshot migration rehearsal
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: '& ./qa/dev-139/migration/verify-isolated.ps1 -PostgresBin $env:PGBIN'
@@ -166,7 +175,10 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: dev139-isolated-results
-          path: output/qa/dev-139/**/result.json
+          path: |
+            output/qa/dev-139/**/result.json
+            output/local-host/principal-fence.json
+            output/local-host/principal-fence-owned.json
           if-no-files-found: ignore
           retention-days: 7
       - name: Retain browser smoke evidence

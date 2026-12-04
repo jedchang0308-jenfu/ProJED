@@ -9,6 +9,8 @@ import { KernelError } from './errors.js';
 import { validateNormalizedIdentity, type ProducerVerifiedIdentity } from './identityConsumer.js';
 import { resolveGoogleMappingInTransaction } from './principalMappings.js';
 import { captureSessionPermissions } from './sessionPermissions.js';
+import type { ApplicationAdministratorReader } from './applicationAdministration.js';
+import {assertLoginPrincipalFence} from './loginPrincipalFence.js';
 import { createPlatformPrincipalStateReader, PLATFORM_PROJED_PRINCIPAL_STATE_CONTRACT } from './platformPrincipalState.js';
 
 const HASH = /^[a-f0-9]{64}$/u;
@@ -78,8 +80,10 @@ const SESSION_COLUMNS = 'session_version,token_hash,public_origin,entry,local_us
 /** Durable state machine on the existing runtime pool; bootstrap is transaction-bound. */
 export class PostgresAppSessionStore implements AppSessionStore {
   readonly #now: () => number;
-  constructor(readonly database: RuntimeDatabase, options: { now?: () => number } = {}) {
+  readonly #readApplicationAdministrator?: ApplicationAdministratorReader;
+  constructor(readonly database: RuntimeDatabase, options: { now?: () => number; readApplicationAdministrator?: ApplicationAdministratorReader } = {}) {
     this.#now = options.now ?? Date.now;
+    this.#readApplicationAdministrator = options.readApplicationAdministrator;
   }
 
   async #transaction<T>(loginHash: string | null, sessionHash: string | null, readOnly: boolean,
@@ -121,6 +125,7 @@ export class PostgresAppSessionStore implements AppSessionStore {
     if (intent.status !== 'pending' || intent.claimHash !== null || intent.completedSessionHash !== null
         || intent.codeVerifier === null || intent.expiresAtMs <= this.#now()) conflict();
     await this.#transaction(intent.tokenHash,intent.oldSessionHash,false,async client => {
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended('projed:runtime-transaction:v1',0))");
       if (intent.oldSessionHash !== null) {
         // Serialize start/complete on the original Session before locking an
         // intent. A lost begin response is recoverable with the old cookie.
@@ -233,6 +238,7 @@ export class PostgresAppSessionStore implements AppSessionStore {
           || intent.entry !== input.entry || input.sessionTokenHash === intent.oldSessionHash
           || first.entry !== intent.entry || first.publicOrigin !== intent.publicOrigin
           || first.oldSessionHash !== intent.oldSessionHash) conflict();
+      await assertLoginPrincipalFence(client,proof.principalId);
 
       // Serialize first-login enrollment by the immutable provider subject. Under
       // READ COMMITTED, the next proof lookup sees a concurrent winner's commit.
@@ -294,12 +300,15 @@ export class PostgresAppSessionStore implements AppSessionStore {
         if (revoked.rowCount !== 1) throw new KernelError('ACTOR_CHANGED','Original Session changed during login',409);
       }
       await client.query("SELECT set_config('projed.session_token_hash',$1,true)",[input.sessionTokenHash]);
-      const permissions = await captureSessionPermissions(client,proof);
+      const administration = await this.#readApplicationAdministrator?.(client,proof);
+      const permissions = await captureSessionPermissions(client,proof,administration);
+      const expiresAtMs = Math.min(intent.rememberDevice ? this.#now() + REMEMBERED_DEVICE_TTL_MS : proof.sourceSessionExpiresAtMs,
+        administration?.expiresAtMs ?? Number.MAX_SAFE_INTEGER);
       const result = await client.query(`INSERT INTO projed_core.app_sessions
         (token_hash,public_origin,entry,local_user_id,google_subject,context_id,account_guard_revision,identity,expires_at_ms,permission_snapshot,session_version)
         VALUES($1,$2,$3,$4::uuid,$5,$6::uuid,$7::bigint,$8::jsonb,$9::bigint,$10::jsonb,$11::smallint) RETURNING ${SESSION_COLUMNS}`,
       [input.sessionTokenHash,intent.publicOrigin,intent.entry,mapped.localUserId,proof.googleSubject,input.contextId,
-        mapped.accountGuardRevision,JSON.stringify(proof),intent.rememberDevice ? this.#now() + REMEMBERED_DEVICE_TTL_MS : proof.sourceSessionExpiresAtMs,JSON.stringify(permissions),intent.rememberDevice ? 2 : 1]);
+        mapped.accountGuardRevision,JSON.stringify(proof),expiresAtMs,JSON.stringify(permissions),intent.rememberDevice ? 2 : 1]);
       const consumed = await client.query(`UPDATE projed_core.app_login_intents
         SET status='consumed',claim_hash=NULL,code_verifier=NULL,completed_session_hash=$2
         WHERE token_hash=$1 AND claim_hash=$3 AND status='processing'`,[input.tokenHash,input.sessionTokenHash,input.claimHash]);
@@ -342,7 +351,7 @@ export class PostgresAppSessionStore implements AppSessionStore {
     return this.#transaction(null,expected.tokenHash,false,async client => {
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended('projed:runtime-transaction:v1', 0))");
       await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('projed:account:' || $1, 0))",[expected.localUserId]);
-      const result = await client.query(`SELECT ${SESSION_COLUMNS} FROM projed_core.app_sessions WHERE token_hash=$1 FOR UPDATE`,[expected.tokenHash]);
+      const result = await client.query(`SELECT ${SESSION_COLUMNS},permission_snapshot FROM projed_core.app_sessions WHERE token_hash=$1 FOR UPDATE`,[expected.tokenHash]);
       if (result.rows.length !== 1) throw new KernelError('IDENTITY_INVALID','Device Session is unavailable',401);
       const stored = session(result.rows[0]!);
       if (!stored.rememberedDevice || stored.revokedAtMs !== null || stored.expiresAtMs <= this.#now()
@@ -377,9 +386,21 @@ export class PostgresAppSessionStore implements AppSessionStore {
         set_config('projed.actor_local_user_id',$5,true),set_config('projed.renew_session', $6, true)`,
       [proof.principalId,stored.entry,stored.contextId,stored.accountGuardRevision,stored.localUserId,stored.tokenHash]);
       const renewedAtMs = this.#now();
+      const storedAdministration = result.rows[0]!.permission_snapshot?.applicationAdministration;
+      let authorityExpiresAt = Number.MAX_SAFE_INTEGER;
+      if (storedAdministration) {
+        if (!this.#readApplicationAdministrator) unavailable();
+        const currentAdministration = await this.#readApplicationAdministrator(client,proof);
+        if (!currentAdministration || currentAdministration.grantId !== storedAdministration.grantId
+          || currentAdministration.administrationVersion !== storedAdministration.administrationVersion
+          || currentAdministration.definitionSha256 !== storedAdministration.definitionSha256) {
+          throw new KernelError('IDENTITY_INVALID','Application administration changed before renewal',401);
+        }
+        authorityExpiresAt = Math.min(currentAdministration.expiresAtMs,storedAdministration.expiresAtMs);
+      }
       const renewed = await client.query(`UPDATE projed_core.app_sessions SET expires_at_ms=GREATEST(expires_at_ms,$2::bigint)
         WHERE token_hash=$1 AND session_version=2 AND revoked_at_ms IS NULL AND expires_at_ms>$3::bigint
-        RETURNING ${SESSION_COLUMNS}`,[stored.tokenHash,renewedAtMs+REMEMBERED_DEVICE_TTL_MS,renewedAtMs]);
+        RETURNING ${SESSION_COLUMNS}`,[stored.tokenHash,Math.min(renewedAtMs+REMEMBERED_DEVICE_TTL_MS,authorityExpiresAt),renewedAtMs]);
       if (renewed.rows.length !== 1) throw new KernelError('IDENTITY_INVALID','Device Session expired before renewal',401);
       return session(renewed.rows[0]!);
     });

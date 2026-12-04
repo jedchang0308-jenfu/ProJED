@@ -11,6 +11,7 @@
  * 確保後續登入不再重複執行（Idempotent 設計）。
  */
 import React, { useState, useEffect, useRef } from 'react';
+import { LocalHostLogin, type LocalHostPerson } from './LocalHostLogin';
 import useAuthStore from '../store/useAuthStore';
 import { runAutoMigration } from '../utils/autoMigration';
 import {
@@ -38,6 +39,19 @@ interface AuthGateProps {
 }
 
 export default function AuthGate({ children }: AuthGateProps) {
+  const [localPeople, setLocalPeople] = useState<LocalHostPerson[] | null>(null);
+  const [localIntegrated, setLocalIntegrated] = useState(false);
+  useEffect(() => {
+    if (!isHttpBackend) return;
+    const controller = new AbortController();
+    void fetch('/api/local-host/config', { signal:controller.signal }).then(response => response.ok ? response.json() : null)
+      .then(config => {
+        if (config?.mode === 'standalone' && Array.isArray(config.people)) setLocalPeople(config.people);
+        if (config?.mode === 'integrated') setLocalIntegrated(true);
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, []);
   const { user, loading, signingIn, error, signInWithGoogle } = useAuthStore();
   const [rememberDevice, setRememberDevice] = useState(true);
   const userId = user?.uid ?? null;
@@ -219,6 +233,7 @@ export default function AuthGate({ children }: AuthGateProps) {
 
   // 未登入：顯示登入頁面
   if (!user) {
+    if (localPeople) return <LocalHostLogin people={localPeople} />;
     return (
       <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-900 to-slate-800">
         <div className={`bg-slate-800/80 backdrop-blur-xl border border-slate-700/50 rounded-2xl p-10 w-full mx-4 shadow-2xl ${isLocalTestMode ? 'max-w-5xl grid gap-8 lg:grid-cols-[1fr_380px]' : 'max-w-md'}`}>
@@ -284,7 +299,7 @@ export default function AuthGate({ children }: AuthGateProps) {
           )}
 
           {/* Login button */}
-          {isHttpBackend && <label className="mb-4 flex items-center gap-2 text-sm text-slate-200">
+          {isHttpBackend && !localIntegrated && <label className="mb-4 flex items-center gap-2 text-sm text-slate-200">
             <input type="checkbox" checked={rememberDevice} onChange={event => setRememberDevice(event.target.checked)} />
             在此裝置保持登入（共用裝置請勿勾選）
           </label>}
@@ -309,7 +324,7 @@ export default function AuthGate({ children }: AuthGateProps) {
                 <span className="text-lg">S</span>
                 {shouldAutoTestLogin ? '正在使用測試帳號登入...' : '使用測試帳號登入'}
               </>
-            ) : (
+            ) : localIntegrated ? '透過 Platform 登入' : (
               <>
                 <svg width="20" height="20" viewBox="0 0 24 24">
                   <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z" fill="#4285F4"/>
@@ -323,9 +338,9 @@ export default function AuthGate({ children }: AuthGateProps) {
           </button>
 
           {/* 底部說明 */}
-          <p className="text-slate-500 text-xs text-center mt-6">
+          {!localIntegrated && <p className="text-slate-500 text-xs text-center mt-6">
             登入即表示您的資料將安全儲存於雲端，<br/>支援跨裝置即時同步。
-          </p>
+          </p>}
           </div>
 
           {isLocalTestMode && (

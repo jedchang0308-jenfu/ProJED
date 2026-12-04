@@ -2,6 +2,7 @@ import type { PoolClient } from 'pg';
 import { PERMISSION_CAPABILITIES } from './domainRead.js';
 import { EXTERNAL_QUALIFICATION_VERSION } from './externalBoardInvites.js';
 import type { ProducerVerifiedIdentity } from './identityConsumer.js';
+import type { ApplicationAdministratorGrant } from './applicationAdministration.js';
 import { readEmployeeLink } from './employeeLinks.js';
 
 interface PermissionScope {
@@ -16,22 +17,28 @@ interface BoardScope extends PermissionScope {
 
 // Human login captures once; machine Calendar reads rebuild current rights.
 // Both hold the same app mutex as grants and revocations.
-export async function captureSessionPermissions(client: PoolClient, identity: Pick<ProducerVerifiedIdentity, 'principalId' | 'principalKind' | 'googleSubject'>) {
+export async function captureSessionPermissions(client: PoolClient, identity: Pick<ProducerVerifiedIdentity, 'principalId' | 'principalKind' | 'googleSubject'>,
+  administration?: ApplicationAdministratorGrant | null) {
+  if (administration) {
+    await client.query("SELECT set_config('projed.session_permissions',$1,true)",[JSON.stringify({
+      version:1,workspaces:{},boards:{},visibleWorkspaces:[],applicationAdministration:administration,
+    })]);
+  }
   const workspaces: Record<string, PermissionScope> = {};
   const boards: Record<string, BoardScope> = {};
   const employeeLink = identity.principalKind === 'personal' ? await readEmployeeLink(client, identity) : null;
   const employeeAccess = identity.principalKind === 'employee' || employeeLink !== null;
   const workspaceRows = await client.query<{ id: string; role: string; capabilities: string[] }>(`
-    SELECT tenant.id::text, member.role, ARRAY(
+    SELECT tenant.id::text, CASE WHEN projed_core.actor_is_application_admin_v1() THEN 'admin' ELSE member.role END AS role, ARRAY(
       SELECT capability FROM unnest($1::text[]) capability
        WHERE projed_core.actor_has_workspace_capability_v1(tenant.id, capability)
       UNION ALL SELECT 'write_tags' WHERE projed_core.actor_can_write_tags_v1(tenant.id)
     ) AS capabilities
       FROM projed_core.tenants tenant
-      JOIN projed_core.tenant_members member ON member.tenant_id=tenant.id
+      LEFT JOIN projed_core.tenant_members member ON member.tenant_id=tenant.id
        AND member.user_id=projed_core.current_actor_user_id_v1() AND member.status='active'
      WHERE projed_core.actor_has_workspace_capability_v1(tenant.id,'read_workspace')
-       AND ($2::boolean OR tenant.owner_id=member.user_id)
+       AND ($2::boolean OR tenant.owner_id=member.user_id OR projed_core.actor_is_application_admin_v1())
   `, [['read_workspace','manage_workspace_settings','manage_workspace_members','create_board',
     'delete_workspace','read_activity','read_audit','write_audit'], employeeAccess]);
   for (const row of workspaceRows.rows) workspaces[row.id] = { role: row.role, capabilities: row.capabilities };
@@ -62,6 +69,11 @@ export async function captureSessionPermissions(client: PoolClient, identity: Pi
       LEFT JOIN projed_core.board_role_permissions invite_matrix ON invite_matrix.project_id=board.id AND invite_matrix.role=invite.default_role
   `, [[...PERMISSION_CAPABILITIES], identity.principalId]);
   for (const row of boardRows.rows) {
+    if (administration) {
+      boards[row.id] = {workspaceId:row.workspace_id,role:'admin',inheritedRole:'admin',
+        capabilities:[...PERMISSION_CAPABILITIES,'configure_permissions']};
+      continue;
+    }
     const ownsBoard = row.board_role === 'owner' && row.created_board;
     if (!row.owns_workspace && (row.external_invite_id || !employeeAccess && !ownsBoard)) {
       if (!row.external_invite_id || !row.approved_role) continue;
@@ -83,7 +95,8 @@ export async function captureSessionPermissions(client: PoolClient, identity: Pi
       inheritedRole: row.inherited_role === 'owner' || row.inherited_role === 'admin' ? row.inherited_role : null,
       capabilities: row.capabilities };
   }
-  return { version: 1, workspaces, boards, ...(employeeLink ? { employeeLink } : {}), visibleWorkspaces: [...new Set([
+  return { version: 1, ...(administration ? {applicationAdministration:administration} : {}),
+    workspaces, boards, ...(employeeLink ? { employeeLink } : {}), visibleWorkspaces: [...new Set([
     ...Object.keys(workspaces), ...Object.values(boards).map(board => board.workspaceId),
   ])] };
 }

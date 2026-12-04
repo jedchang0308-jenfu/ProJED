@@ -92,6 +92,26 @@ export class RuntimeDatabase {
         throw new KernelError('DB_UNAVAILABLE', 'Database is shutting down', 503);
       }
     }
+    if (this.#config.binding.localRuntimeLogin !== undefined) {
+      try {
+        if (this.#config.env !== 'disposable' || this.#config.binding.databaseName !== 'jenfu_local_shared_daily'
+          || this.#config.binding.localRuntimeLogin !== 'projed_local_runtime_login') throw new Error('Wrong local binding');
+        const identity = (await client.query(`SELECT session_user::text AS login,
+          login.rolcanlogin AND NOT(login.rolsuper OR login.rolbypassrls OR login.rolcreatedb OR login.rolcreaterole) AS safe_login,
+          NOT runtime.rolcanlogin AND NOT(runtime.rolsuper OR runtime.rolbypassrls) AS safe_runtime,
+          pg_has_role(session_user,'projed_runtime_disposable','MEMBER') AS runtime_member,
+          pg_has_role(session_user,'projed_owner_disposable','MEMBER') AS owner_member,
+          (SELECT count(*) FROM pg_auth_members WHERE member=login.oid) AS memberships
+          FROM pg_roles login CROSS JOIN pg_roles runtime
+          WHERE login.rolname=session_user AND runtime.rolname='projed_runtime_disposable'`)).rows[0];
+        if (!identity || identity.login !== 'projed_local_runtime_login' || !identity.safe_login || !identity.safe_runtime
+          || !identity.runtime_member || identity.owner_member || Number(identity.memberships) !== 1) throw new Error('Unsafe local login');
+        await client.query('SET ROLE projed_runtime_disposable');
+      } catch {
+        client.release(true);
+        throw new KernelError('DB_BOUNDARY_INVALID','Shared disposable connection role was rejected',503);
+      }
+    }
     let released = false;
     return {
       client,

@@ -273,7 +273,10 @@ export class CollaborationWriteRepository {
     await assertWorkspaceCapability(port, workspace.id, 'create_board');
     const profile = await currentProfile(port);
     const membership = await port.query<{ role: CollaborationRole }>(`
-      SELECT CASE WHEN nullif(current_setting('projed.session_permissions',true),'') IS NOT NULL
+      SELECT CASE WHEN projed_core.actor_is_application_admin_v1()
+        THEN COALESCE((SELECT role FROM projed_core.tenant_members
+          WHERE tenant_id=$1::uuid AND user_id=$2::uuid AND status='active'),'admin')
+        WHEN nullif(current_setting('projed.session_permissions',true),'') IS NOT NULL
         THEN current_setting('projed.session_permissions')::jsonb->'workspaces'->($1::uuid)::text->>'role'
         ELSE (SELECT role FROM projed_core.tenant_members
                WHERE tenant_id=$1::uuid AND user_id=$2::uuid AND status='active')
@@ -299,11 +302,13 @@ export class CollaborationWriteRepository {
     await port.query(`
       INSERT INTO projed_core.project_members(
         tenant_id, project_id, user_id, role, member_email, member_display_name
-      ) VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6)
+      ) SELECT $1::uuid, $2::uuid, $3::uuid, $4, $5, $6
+        WHERE EXISTS(SELECT 1 FROM projed_core.tenant_members WHERE tenant_id=$1::uuid AND user_id=$3::uuid AND status='active')
     `, [workspace.id, id, profile.id, creatorRole, profile.email, profile.displayName]);
     await port.query(`
       INSERT INTO projed_core.actor_scope_access(local_user_id, tenant_id, project_id, active, scope_revision)
-      VALUES ($1::uuid, $2::uuid, $3::uuid, true, 1)
+      SELECT $1::uuid, $2::uuid, $3::uuid, true, 1
+        WHERE EXISTS(SELECT 1 FROM projed_core.tenant_members WHERE tenant_id=$2::uuid AND user_id=$1::uuid AND status='active')
       ON CONFLICT DO NOTHING
     `, [profile.id, workspace.id, id]);
     await port.query(`
@@ -492,7 +497,7 @@ export class CollaborationWriteRepository {
     if (input.external) {
       const owner = await port.query(`
         WITH bound AS (SELECT nullif(current_setting('projed.session_permissions',true),'')::jsonb AS permissions)
-        SELECT 1 FROM bound WHERE CASE WHEN permissions IS NOT NULL
+        SELECT 1 FROM bound WHERE projed_core.actor_is_application_admin_v1() OR CASE WHEN permissions IS NOT NULL
           THEN permissions->'workspaces'->($1::uuid)::text->>'role'='owner'
             OR (permissions->'boards'->($2::uuid)::text->>'role'='owner'
               AND NOT ((permissions->'boards'->($2::uuid)::text) ? 'approvedRole'))
@@ -806,11 +811,17 @@ export class CollaborationWriteRepository {
 
     const profile = await currentProfile(port);
     const targetMembership = await port.query<{
-      role: CollaborationRole; member_email: string | null; member_display_name: string | null;
+      user_id:string;role: CollaborationRole; member_email: string | null; member_display_name: string | null;
     }>(`
-      SELECT role, member_email, member_display_name
+      SELECT user_id::text,role, member_email, member_display_name
         FROM projed_core.tenant_members
-       WHERE tenant_id = $1::uuid AND user_id = $2::uuid AND status = 'active'
+       WHERE tenant_id = $1::uuid AND user_id = $2::uuid AND status = 'active' AND role IN ('owner','admin')
+      UNION ALL SELECT member.user_id::text,member.role,member.member_email,member.member_display_name
+        FROM projed_core.tenants tenant JOIN projed_core.tenant_members member
+          ON member.tenant_id=tenant.id AND member.user_id=tenant.owner_id AND member.status='active'
+        WHERE tenant.id=$1::uuid AND projed_core.actor_is_application_admin_v1()
+          AND NOT EXISTS(SELECT 1 FROM projed_core.tenant_members WHERE tenant_id=$1::uuid AND user_id=$2::uuid
+            AND status='active' AND role IN ('owner','admin'))
     `, [target.id, profile.id]);
     if (targetMembership.rows.length !== 1 || !['owner', 'admin'].includes(targetMembership.rows[0]!.role)) {
       throw new KernelError('ACCESS_DENIED', 'Actor is not authorized', 403);
@@ -944,7 +955,7 @@ export class CollaborationWriteRepository {
           SET member_email = EXCLUDED.member_email, member_display_name = EXCLUDED.member_display_name,
               role = EXCLUDED.role,
               updated_at = now()
-      `, [target.id, board.id, profile.id, member.role, member.member_email, member.member_display_name]);
+      `, [target.id, board.id, member.user_id, member.role, member.member_email, member.member_display_name]);
     }
     await port.query(`
       INSERT INTO projed_core.actor_scope_access(local_user_id, tenant_id, project_id, active, scope_revision)

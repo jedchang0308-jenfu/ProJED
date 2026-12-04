@@ -4,6 +4,9 @@ import type { RuntimeConfig } from './config.js';
 import type { RuntimeDatabase, ScopedQuery } from './db.js';
 import { KernelError, asKernelError } from './errors.js';
 import { captureSessionPermissions } from './sessionPermissions.js';
+import { readApplicationAdministratorForPrincipal, type ApplicationAdministratorGrant } from './applicationAdministration.js';
+
+export type LocalCalendarAdministrationReader = (client: PoolClient, ownerUserId: string) => Promise<ApplicationAdministratorGrant | null>;
 
 type FeedPrincipal = { contract_version: string; google_subject: string; principal_id: string | null;
   principal_kind: 'employee' | 'personal' | null; status: 'ACTIVE' | 'INACTIVE' | 'UNREGISTERED' | 'UNAVAILABLE' };
@@ -31,7 +34,8 @@ async function captureLegacyOwnedCalendarPermissions(client: PoolClient) {
  * immutable Google proof -> current publication/Board rights, in one app mutex.
  * This never accepts a browser actor, issues a Session, or caches human rights. */
 export async function runCalendarFeedTransaction<T>(database: RuntimeDatabase, config: RuntimeConfig,
-  tokenHash: string, callback: (port: { query: ScopedQuery }, subscriptionId: string) => Promise<T>): Promise<T> {
+  tokenHash: string, callback: (port: { query: ScopedQuery }, subscriptionId: string) => Promise<T>,
+  readLocalAdministration?: LocalCalendarAdministrationReader): Promise<T> {
   if (!/^[a-f0-9]{64}$/u.test(tokenHash)) throw new KernelError('RESOURCE_NOT_FOUND', 'Calendar feed is unavailable', 404);
   const lease = await database.checkout();
   const client = lease.client;
@@ -86,10 +90,22 @@ export async function runCalendarFeedTransaction<T>(database: RuntimeDatabase, c
       if (principal.status === 'ACTIVE') {
         if (!principal.principal_id || !['employee','personal'].includes(principal.principal_kind ?? '')) throw unavailable();
         await client.query("SELECT set_config('projed.actor_principal_id',$1,true)", [principal.principal_id]);
+        const administration = principal.principal_kind === 'employee'
+          ? await readApplicationAdministratorForPrincipal(client,principal.principal_id) : null;
         permissions = await captureSessionPermissions(client, { principalId: principal.principal_id,
-          principalKind: principal.principal_kind!, googleSubject });
+          principalKind: principal.principal_kind!, googleSubject },administration);
       } else permissions = await captureLegacyOwnedCalendarPermissions(client);
       await client.query("SELECT set_config('projed.session_permissions',$1,true)", [JSON.stringify(permissions)]);
+    } else if (readLocalAdministration) {
+      const administration = await readLocalAdministration(client,row.owner_user_id);
+      if (administration) {
+        await client.query("SELECT set_config('projed.actor_principal_id',$1,true)",
+          [administration.actorPrincipalId ?? administration.principalId]);
+        const permissions = await captureSessionPermissions(client,{
+          principalId:administration.actorPrincipalId ?? administration.principalId,principalKind:'employee',googleSubject:'',
+        },administration);
+        await client.query("SELECT set_config('projed.session_permissions',$1,true)",[JSON.stringify(permissions)]);
+      }
     }
     if ((await client.query<{ valid: boolean }>('SELECT projed_core.actor_context_valid_v1() AS valid')).rows[0]?.valid !== true) throw unavailable();
     const result = await callback({ query }, row.id);

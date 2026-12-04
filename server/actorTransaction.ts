@@ -394,6 +394,8 @@ export async function runActorTransaction<T>(
            AND identity->>'principalId'=$4 AND entry=$5 AND account_guard_revision=$6::bigint
            AND revoked_at_ms IS NULL AND expires_at_ms > extract(epoch FROM clock_timestamp())*1000
            AND permission_snapshot IS NOT NULL
+           AND (NOT(permission_snapshot ? 'applicationAdministration')
+             OR (permission_snapshot#>>'{applicationAdministration,expiresAtMs}')::numeric>extract(epoch FROM clock_timestamp())*1000)
       `, [actor.sessionTokenHash, actor.contextId, actor.localUserId, actor.principalId, actor.entry, actor.accountGuardRevision]);
       if (bound.rowCount !== 1) throw new KernelError('ACCESS_DENIED','Session permissions are unavailable',403);
     } else if (config.env === 'managed') {

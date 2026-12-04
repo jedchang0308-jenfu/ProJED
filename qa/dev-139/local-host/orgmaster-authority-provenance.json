@@ -1,0 +1,15 @@
+{
+  "scope": "Nonce-only producer contract conformance; no adjacent checkout is required at runtime or CI",
+  "artifacts": [
+    {
+      "file": "orgmaster-087.sql",
+      "upstream": "087_dev070_projed_owner_admission.sql",
+      "sha256": "2d89efc159065e7e7169398a955cfadca8c3cd91840e959cc1f14715e6abb693"
+    },
+    {
+      "file": "orgmaster-083-scope.sql",
+      "upstream": "083_dev070_scoped_administration_admission.sql#lifecycle_blocks_application_v1",
+      "sha256": "128dc53559a8cfb0ccf3fd2c056758d30fb9dba967945ac6a2c4d774f2fd4bae"
+    }
+  ]
+}

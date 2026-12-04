@@ -15,6 +15,7 @@ import { GooglePrincipalMappingResolver } from './principalMappings.js';
 import { createServiceIdentityTokenProvider } from './serviceIdentityToken.js';
 import { createExternalInvitationPublisher } from './externalBoardInvites.js';
 import { parseOriginSwitchConfig } from './originSwitchConfig.js';
+import { readApplicationAdministrator } from './applicationAdministration.js';
 
 function configError(): never { throw new KernelError('CONFIG_INVALID','Published Session configuration is incomplete',503); }
 type RuntimeSessionAuthOptions = KernelHttpOptions & {
@@ -98,7 +99,7 @@ export function createRuntimeSessionAuth(
   });
   if (env.PROJED_REMEMBERED_DEVICE_ENABLED !== undefined && !['true','false'].includes(env.PROJED_REMEMBERED_DEVICE_ENABLED)) configError();
   const auth = createAppSessionService({
-    store: new PostgresAppSessionStore(database), consumer, mappings, binding,
+    store: new PostgresAppSessionStore(database,{readApplicationAdministrator}), consumer, mappings, binding,
     pins: CURRENT_PRODUCTION_IDENTITY_PINS, origins, environment:'production',
     rememberedDeviceEnabled: env.PROJED_REMEMBERED_DEVICE_ENABLED !== 'false',
     readSessionProfile: (actor,expiresAtMs,rememberedDevice) => readSessionProfile(database,config,actor,undefined,expiresAtMs,rememberedDevice),

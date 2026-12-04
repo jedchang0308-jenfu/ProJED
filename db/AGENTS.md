@@ -47,3 +47,7 @@
 `0053` 僅保存換址短效意圖／目的端context證明，不存草稿或憑證；用途限定Session讀權必須隨期限失效，沒有同帳號Session列舉。runtime只可新增意圖與單次target context確認，不可重綁；既有Session／權限／撤銷保護沿用。0001–0052 bytes不改，不授importer新權限。
 
 `0055` 在 `projed_core.dependency_schedule_operations` 保存每個操作者、工作區、看板與操作 ID 的排程收據。只有仍可編輯該看板的原操作者能讀取其收據。runtime 只能 SELECT／INSERT，排程與收據在同一個 actor transaction 提交，活動寫入仍依原有權限。
+
+`0056` 依 server 綁定的不可變 App Session 快照識別 exact `application_system_admin(projed)`，涵蓋本 App 全部業務 capability 與私人 record；仍驗 actor／guard／expiry，保留 FORCE RLS、交易、版本及 immutable owner 規則。中央投影僅在登入／續期解析，撤銷沿 0045 先失效再發布。本機共享 profile 僅供 loopback 隔離副本，不變動正式 managed binding。
+
+`0057` 保存 ProJED 自有 Principal generation、登入順序游標及 exact operation receipt，沿 app mutex／原帳號guard失效；不是 Platform global auth epoch。發布者只能經版本化 metadata view／INVOCER hook 操作，不讀私人 Session payload。`0058` 補 owner-RLS 既有純JSON predicate的精確EXECUTE與qualified CAS，保持0057已套bytes。`0059` 在runtime Session INSERT再核對server trigger綁定的登入意圖游標，舊消費端也不能以新guard重用撤權前意圖；Google v4與中央測試v1不改wire，standalone自有身份不借用中央Principal。runtime無fence／receipt／guard寫權，pending舊意圖升級後須重開；已有Session保留直到其精確Principal被撤權。

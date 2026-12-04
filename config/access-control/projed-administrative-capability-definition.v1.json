@@ -1,0 +1,26 @@
+{
+  "schemaVersion": "jenfu.administrative-capability-definition.v1",
+  "applicationId": "projed",
+  "definitionVersion": "projed.administration.2026-12-03.v1",
+  "profileId": "projed-full-application-administration",
+  "displayName": "本系統管理員",
+  "minimumAssuranceLevel": "aal1",
+  "subjectKind": "principal",
+  "scopeKind": "global",
+  "allApplicationCapabilities": true,
+  "protectedOperations": [
+    "workspaces.manage",
+    "boards.manage",
+    "permissions.manage",
+    "tasks.manage",
+    "records.manage",
+    "meetings.manage",
+    "rag.manage",
+    "calendar.manage",
+    "backup.manage",
+    "preferences.manage",
+    "quick.manage",
+    "audit.manage"
+  ],
+  "businessCapabilities": ["*"]
+}

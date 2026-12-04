@@ -164,6 +164,7 @@ export interface KernelHttpServer {
 }
 
 export interface KernelHttpOptions {
+  readonly readLocalCalendarAdministration?: import('./calendarFeedTransaction.js').LocalCalendarAdministrationReader;
   readonly originSwitchCampaign?: OriginSwitchConfig | null;
   readonly prepareLegacyEntry?: PrepareLegacyEntryRequest;
   readonly publishExternalInvitation?: import('./externalBoardInvites.js').ExternalInvitationPublisher;
@@ -254,7 +255,7 @@ export function createKernelHttpServer(
   const dispatchTaskTracking = createTaskTrackingHttpDispatcher(config, database, options.resolveActor);
   const dispatchBackup = createBackupHttpDispatcher(config, database, options.resolveActor);
   const dispatchPreferences = createPreferencesHttpDispatcher(config, database, options.resolveActor);
-  const dispatchCalendar = createCalendarHttpDispatcher(config, database, options.resolveActor);
+  const dispatchCalendar = createCalendarHttpDispatcher(config, database, options.resolveActor,options.readLocalCalendarAdministration);
   const dispatchDomainRead = createDomainReadHttpDispatcher(config, database, options.resolveActor);
   const dispatchDomainWrite = createDomainWriteHttpDispatcher(config, database, options.resolveActor);
   const dispatchRag = createRagHttpDispatcher(config,database,options.resolveActor,options.ragProvider);

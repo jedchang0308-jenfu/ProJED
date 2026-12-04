@@ -3,6 +3,9 @@ import test from 'node:test';
 import { readEmployeeLink, hasEmployeeSession } from '../../../server/employeeLinks.js';
 import type { ActorQueryPort, ServerActorV1 } from '../../../server/actorTransaction.js';
 import type { PoolClient } from 'pg';
+import { captureSessionPermissions } from '../../../server/sessionPermissions.js';
+import { PROJED_ADMINISTRATION_VERSION, PROJED_ADMINISTRATION_PROFILE, PROJED_ADMINISTRATION_SHA256,
+  type ApplicationAdministratorGrant } from '../../../server/applicationAdministration.js';
 
 const identity = { principalId: 'existing-personal-principal', googleSubject: 'immutable-google-subject' };
 const row = { contract_version: 'orgmaster.projed-employee-link.v1', principal_id: identity.principalId,
@@ -42,4 +45,29 @@ test('invite acceptance uses a bound Session snapshot, not just a personal actor
   assert.equal(await hasEmployeeSession(port, actor), true);
   assert.equal(await hasEmployeeSession(port, { ...actor, principalKind: 'employee' }), true);
   assert.equal(calls, 1);
+});
+
+test('a personal App administrator retains both verified employee linkage and full App authority in one snapshot', async () => {
+  const administration: ApplicationAdministratorGrant = { applicationId:'projed',roleCode:'application_system_admin',
+    principalId:identity.principalId,employeeId:row.employee_id,grantId:'exact-app-grant',administrationVersion:'12',
+    definitionVersion:PROJED_ADMINISTRATION_VERSION,profileId:PROJED_ADMINISTRATION_PROFILE,
+    definitionSha256:PROJED_ADMINISTRATION_SHA256,expiresAtMs:Number.MAX_SAFE_INTEGER };
+  let primed=false,employeeReads=0;
+  const database={query:async(sql:string,values?:unknown[])=>{
+    if(sql.includes('set_config')){assert.deepEqual(JSON.parse(values![0] as string).applicationAdministration,administration);primed=true;return {rows:[]};}
+    assert.equal(primed,true,'App authority is available before scope capture');
+    if(sql.includes('to_regprocedure'))return {rows:[{available:true}]};
+    if(sql.includes('read_projed_employee_link_v1')){employeeReads++;assert.deepEqual(values,[identity.principalId,identity.googleSubject]);return {rows:[row]};}
+    if(sql.includes('FROM projed_core.tenants')){assert.equal(values![1],true);return {rows:[{id:'workspace',role:'admin',capabilities:['read_workspace','create_board']}]};}
+    if(sql.includes('FROM projed_core.projects'))return {rows:[{id:'private-board',workspace_id:'workspace',owns_workspace:false,created_board:false,board_role:null,external_invite_id:null}]};
+    throw Error('Unexpected permission capture query');
+  }} as unknown as PoolClient;
+  const snapshot=await captureSessionPermissions(database,{...identity,principalKind:'personal'},administration);
+  assert.deepEqual(snapshot.applicationAdministration,administration);
+  assert.deepEqual(snapshot.employeeLink,{...identity,employeeId:row.employee_id,revision:'2'});
+  const board=snapshot.boards['private-board'];assert.ok(board);
+  assert.equal(board.role,'admin');
+  assert.ok(board.capabilities.includes('edit_task'));
+  assert.ok(board.capabilities.includes('configure_permissions'));
+  assert.equal(employeeReads,1);
 });
