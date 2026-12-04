@@ -2,6 +2,7 @@ import type { PoolClient } from 'pg';
 import { PERMISSION_CAPABILITIES } from './domainRead.js';
 import { EXTERNAL_QUALIFICATION_VERSION } from './externalBoardInvites.js';
 import type { ProducerVerifiedIdentity } from './identityConsumer.js';
+import { readEmployeeLink } from './employeeLinks.js';
 
 interface PermissionScope {
   role: string | null;
@@ -18,6 +19,8 @@ interface BoardScope extends PermissionScope {
 export async function captureSessionPermissions(client: PoolClient, identity: Pick<ProducerVerifiedIdentity, 'principalId' | 'principalKind' | 'googleSubject'>) {
   const workspaces: Record<string, PermissionScope> = {};
   const boards: Record<string, BoardScope> = {};
+  const employeeLink = identity.principalKind === 'personal' ? await readEmployeeLink(client, identity) : null;
+  const employeeAccess = identity.principalKind === 'employee' || employeeLink !== null;
   const workspaceRows = await client.query<{ id: string; role: string; capabilities: string[] }>(`
     SELECT tenant.id::text, member.role, ARRAY(
       SELECT capability FROM unnest($1::text[]) capability
@@ -30,7 +33,7 @@ export async function captureSessionPermissions(client: PoolClient, identity: Pi
      WHERE projed_core.actor_has_workspace_capability_v1(tenant.id,'read_workspace')
        AND ($2::boolean OR tenant.owner_id=member.user_id)
   `, [['read_workspace','manage_workspace_settings','manage_workspace_members','create_board',
-    'delete_workspace','read_activity','read_audit','write_audit'], identity.principalKind === 'employee']);
+    'delete_workspace','read_activity','read_audit','write_audit'], employeeAccess]);
   for (const row of workspaceRows.rows) workspaces[row.id] = { role: row.role, capabilities: row.capabilities };
 
   const boardRows = await client.query<{
@@ -60,7 +63,7 @@ export async function captureSessionPermissions(client: PoolClient, identity: Pi
   `, [[...PERMISSION_CAPABILITIES], identity.principalId]);
   for (const row of boardRows.rows) {
     const ownsBoard = row.board_role === 'owner' && row.created_board;
-    if (!row.owns_workspace && (row.external_invite_id || identity.principalKind === 'personal' && !ownsBoard)) {
+    if (!row.owns_workspace && (row.external_invite_id || !employeeAccess && !ownsBoard)) {
       if (!row.external_invite_id || !row.approved_role) continue;
       const qualification = await client.query(`
         SELECT 1 FROM orgmaster_contract.read_projed_external_qualification_v1($1::text,$2::text)
@@ -80,7 +83,7 @@ export async function captureSessionPermissions(client: PoolClient, identity: Pi
       inheritedRole: row.inherited_role === 'owner' || row.inherited_role === 'admin' ? row.inherited_role : null,
       capabilities: row.capabilities };
   }
-  return { version: 1, workspaces, boards, visibleWorkspaces: [...new Set([
+  return { version: 1, workspaces, boards, ...(employeeLink ? { employeeLink } : {}), visibleWorkspaces: [...new Set([
     ...Object.keys(workspaces), ...Object.values(boards).map(board => board.workspaceId),
   ])] };
 }

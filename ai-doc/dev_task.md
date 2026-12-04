@@ -1,5 +1,7 @@
 # ProJED Dev Task Control Board
 
+- **2026-12-04 / DEV-139 員工關係修復**：新增 OrgMaster verified employee-link reader，接入 Main／Quick 權限擷取、Calendar 與邀請接受，沿用原 UUID、Principal、membership／角色及資料；無 ProJED migration。相關契約與隔離驗證見 [SPEC-139 員工關係](specs/SPEC-139-projed-jenfu-platform-onboarding.md#verified-employee-link)。本輪為 source 交付，正式發布與實際帳號關係確認尚未執行。
+
 Active repo：`C:\VIBE CODING\ProJED\ProJED`。不要從 `C:\VIBE CODING\ProJED`
 外層遞迴讀取 sibling clone 或備份資料夾。
 

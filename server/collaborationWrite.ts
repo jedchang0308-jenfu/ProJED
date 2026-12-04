@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 
 import type { ActorQueryPort, ServerActorV1 } from './actorTransaction.js';
 import { requireExternalQualification, type ExternalInvitation } from './externalBoardInvites.js';
+import { hasEmployeeSession } from './employeeLinks.js';
 import type { DomainBoardInvite } from './collaborationRead.js';
 import {
   COLLABORATION_ROLES,
@@ -597,7 +598,7 @@ export class CollaborationWriteRepository {
 
   async externalInvitationForRecipient(port: ActorQueryPort, token: unknown, actor: ServerActorV1) {
     const { external } = await this.pendingInvite(port, token);
-    if (actor.principalKind === 'personal' && !external) {
+    if (actor.principalKind === 'personal' && !external && !await hasEmployeeSession(port, actor)) {
       throw new KernelError('ACCESS_DENIED', 'Contact the owner for an external invitation', 403);
     }
     return external;
@@ -608,7 +609,7 @@ export class CollaborationWriteRepository {
     if (external) {
       if (!actor?.googleSubject) throw new KernelError('ACCESS_DENIED', 'A verified recipient is required', 403);
       await requireExternalQualification(port, actor, external);
-    } else if (actor?.principalKind === 'personal') {
+    } else if (actor?.principalKind === 'personal' && !await hasEmployeeSession(port, actor)) {
       throw new KernelError('ACCESS_DENIED', 'Contact the owner for an external invitation', 403);
     }
     const memberEmail = invite.email;
