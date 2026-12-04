@@ -78,15 +78,35 @@ async function command(input) {
     actors.set(input.name,{cookies,origin:integrated,profile:current});
   } else if(input.command === 'intent') {
     assert.match(input.name,/^[a-z0-9-]{1,40}$/);
+    assert.ok(!intents.has(input.name),'held intent name is unique');
     const actor=actors.get(input.actor);assert.ok(actor);
     const cookies=browser();
     // Copy only Portal state; never send the existing App cookie to the login start.
-    cookies.set(portal,new Map(actor.cookies.get(portal)));
-    intents.set(input.name,{cookies,url:await intent(cookies),createdAt:Date.now()});
+    const source=new Map(actor.cookies.get(portal));assert.ok(source.size);
+    const sourceSessionSha256=digest(JSON.stringify([...source].sort(([a],[b])=>a.localeCompare(b))));
+    assert.ok(![...intents.values()].some(value=>value.sourceSessionSha256===sourceSessionSha256&&!value.attempted),
+      'each pending intent requires its own independently authenticated Portal Session');
+    cookies.set(portal,source);
+    const sourceResponse=await request(cookies,portal+'/api/auth/me');assert.equal(sourceResponse.status,200);
+    const sourceSessionExpiresAt=(await sourceResponse.json()).session.expiresAt;
+    assert.ok(Date.parse(sourceSessionExpiresAt)>Date.now()+60000,'source Session outlives the code observation');
+    const createdAt=Date.now(),url=await intent(cookies),code=new URL(url).searchParams.get('code');assert.ok(code);
+    const codeSha256=digest(code);
+    intents.set(input.name,{cookies,url,createdAt,sourceSessionSha256,codeSha256,attempted:false});
+    emit({event:'held-intent',name:input.name,actor:input.actor,sourceSessionSha256,codeSha256,
+      mintStartedAt:new Date(createdAt).toISOString(),sourceSessionExpiresAt,
+      earliestCodeExpiryBySourceAnd60sTtl:new Date(Math.min(createdAt+60000,Date.parse(sourceSessionExpiresAt))).toISOString(),
+      maximumObservationAgeMs:55000,attempted:false,
+      otherPendingFromSameSource:0});
   } else if(input.command === 'callback') {
     const pending=intents.get(input.name);assert.ok(pending);
-    assert.ok(Date.now()-pending.createdAt < 55000,'old intent evidence must precede expiry');
+    assert.equal(pending.attempted,false,'held callback is attempted once');
+    const ageMs=Date.now()-pending.createdAt;
+    assert.ok(ageMs < 55000,'old intent evidence must precede expiry');
+    pending.attempted=true;
     const response=await request(pending.cookies,pending.url);
+    emit({event:'held-callback',name:input.name,sourceSessionSha256:pending.sourceSessionSha256,
+      codeSha256:pending.codeSha256,ageMs,firstAttempt:true,status:response.status});
     assert.equal(response.status,input.expectedStatus,'held callback');
     intents.delete(input.name);
   } else if(input.command === 'probe') {
