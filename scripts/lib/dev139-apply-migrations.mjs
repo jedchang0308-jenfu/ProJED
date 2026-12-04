@@ -11,6 +11,9 @@ export async function applySourceMigrations(client, migrations, ownerRole) {
   if (ownerRole !== 'projed_owner_disposable') throw new Error('Unexpected migration owner');
   const atomicTail = migrations.length === 59 && PRINCIPAL_TAIL.every(([version, checksum], i) =>
     migrations[55 + i]?.version === version && migrations[55 + i]?.checksum === checksum);
+  if (migrations.length === 59 && !atomicTail) {
+    throw new Error('Principal expansion requires the exact source-owned migration checksums');
+  }
   for (let index = 0; index < migrations.length;) {
     // A failed expansion remains the original 55 schema. Never leave a
     // partially enabled administrator policy/fence or alter old ledger rows.

@@ -73,7 +73,6 @@ async function snapshot() {return (await admin.query(`SELECT
  (SELECT jsonb_agg(to_jsonb(x) ORDER BY id) FROM (SELECT id,legacy_task_id,parent_id,title,status FROM projed_core.wbs_items) x) AS tasks`)).rows;}
 try {
  await admin.connect();await migrator.connect();await migrator.query("SELECT pg_advisory_lock(hashtextextended('projed:migration:dev139',0))");
- const migratorPid=(await migrator.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
  await predecessor.assertRuntimeBoundary(oldExpected);
  await assert.rejects(database.assertRuntimeBoundary(migrations),{code:'DB_BOUNDARY_INVALID'});
  const oldStore=new OldStore(predecessor);const original=await oldStore.complete(await pending(oldStore));
@@ -84,16 +83,20 @@ try {
  await blocker.client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('projed:runtime-transaction:v1',0))");
  let lockEntered!:()=>void;const entered=new Promise<void>(r=>{lockEntered=r;});
  const faultClient={query:async (sql:string,values?:unknown[])=>{
-  if(sql.includes("pg_advisory_xact_lock(hashtextextended('projed:runtime-transaction:v1'"))lockEntered();
+  if(sql==="SELECT pg_advisory_xact_lock(hashtextextended('projed:runtime-transaction:v1',0))") {
+   // Ask the exact migration transaction whether it can acquire the conflicting
+   // lock. This proves exclusion directly instead of sampling pg_locks from a
+   // third connection while the Windows runner schedules asynchronous I/O.
+   const attempt=await migrator.query("SELECT pg_try_advisory_xact_lock(hashtextextended('projed:runtime-transaction:v1',0)) AS acquired");
+   assert.equal(attempt.rows[0].acquired,false,'Active business shared lock must exclude migration');
+   lockEntered();
+  }
   if(sql===migrations[57]!.sql)return migrator.query('SELECT 1/0');
   return migrator.query(sql,values);
  }} as unknown as pg.Client;
  const failure=assert.rejects(applySourceMigrations(faultClient,migrations,'projed_owner_disposable'),{code:'22012'});
  try {
   await Promise.race([entered,wait(5000).then(()=>{throw new Error('Expansion lock was not reached');})]);
-  let waiting=false;
-  for(let i=0;i<40;i++){waiting=(await admin.query("SELECT EXISTS(SELECT 1 FROM pg_locks WHERE pid=$1 AND locktype='advisory' AND NOT granted) AS waiting",[migratorPid])).rows[0].waiting;if(waiting)break;await wait(25);}
-  assert.equal(waiting,true,'Expansion must wait for active business transaction');
  } finally {await blocker.client.query('ROLLBACK');blocker.release();}
  await failure;assert.deepEqual(await snapshot(),before);
  assert.equal((await admin.query("SELECT to_regclass('projed_core.principal_session_fences_v1') IS NULL AND to_regprocedure('projed_core.actor_is_application_admin_v1()') IS NULL AS clean")).rows[0].clean,true);
