@@ -44,6 +44,7 @@ import { verifyGoogleMappingsPostgres, verifyLegacyEntryMappingSessionsPostgres 
 import { startBrowserFixtureSession, verifyAppSessionsPostgres } from '../s2/verify-app-sessions-pg.js';
 import {verifyRagPostgres} from './verify-rag-pg.js';
 import {verifyMeetingSynthesisPostgres} from './verify-meeting-synthesis-pg.js';
+import { verifyReadBurstPostgres } from './verify-read-burst-pg.js';
 import { verifyActorSerializationPostgres } from './verify-actor-serialization-pg.js';
 import { verifyQuickBackendUpgradePostgres } from './verify-quick-upgrade-pg.js';
 import { verifyQuickReceiptPostgres } from './verify-quick-receipt-pg.js';
@@ -159,6 +160,7 @@ async function runIndependent(name:string,verify:()=>Promise<void>):Promise<void
   }
 }
 await runIndependent('actor-serialization',()=>verifyActorSerializationPostgres(database,config,actorA,actorB));
+await runIndependent('production-sized-read-burst',()=>verifyReadBurstPostgres(database,config,actorB,actorA));
 await runIndependent('task-order-notes',()=>verifyTaskOrderNotesPostgres(config,actorB,actorA,actorD));
 await runIndependent('bound-session-board-transfer', () => verifyBoundBoardTransferPostgres(config));
 await verifyMeetingSynthesisPostgres(database,config,actorB,actorA,actorD);
@@ -1923,6 +1925,7 @@ console.log(JSON.stringify({
     'meeting-text-synthesis-current-scope-quality-model-fallback-and-stale-reply-denial',
     'actor-transaction-cross-account-serialization-native-advisory-wait',
     'actor-four-read-shared-lock-main-quick-rls-write-exclusion-and-postgres-read-only-enforcement',
+    'production-sized-500-tasks-24-records-four-read-burst-parent-tags-links-private-isolation-and-subset-parent',
     'http-task-order-atomic-rank-concurrency-rollback-parent-capability-and-notes-cas',
     'meeting-capture-http-source-clock-pointer-private-cancel-atomic-refund-and-cleanup',
     'meeting-audio-private-proxy-generation-readback-cancel-parent-delete-and-cleanup-proof',
@@ -1959,6 +1962,7 @@ console.log(JSON.stringify({
     'http-account-layout-and-task-filter-preferences-cas-rls-and-origin',
     'http-calendar-subscription-hash-only-owner-origin-legacy-pagination-lifecycle-feed-and-revocation',
     'managed-calendar-machine-bearer-legacy-owned-external-current-rights-and-revocation',
+    'calendar-feed-shares-app-lock-with-reader-and-serializes-same-subscription-before-write',
     ...(process.env.PROJED_DEV139_BROWSER_SMOKE === '1' ? ['http-normal-product-ui-and-reload'] : []),
     ...(process.env.DEV139_QUICK_UPGRADE === 'true' ? ['quick-upgrade-normal-browser-http-postgres-reconciliation'] : []),
   ],

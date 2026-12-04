@@ -31,6 +31,7 @@ try {
   await verifyCalendarMachinePostgres(database, config, actorA, hash,
     '22222222-2222-4222-8222-222222222222', '12222222-2222-4222-8222-222222222222');
   console.log(JSON.stringify({ status: 'PASS', scope: 'CALENDAR_MACHINE_LOCAL_ACCEPTANCE', checks: [
+    'calendar-feed-shared-app-lock-and-same-subscription-row-serialization',
     'managed-bearer-without-human-session', 'legacy-owned-private-scope', 'legacy-shared-scope-frozen',
     'current-external-qualification', 'private-board-isolation', 'central-disable', 'producer-unknown-deny',
     'owner-revocation', 'expired-invite-receipt-continuity', 'disable-rotate-delete-original-token', 'pool-context-cleared',

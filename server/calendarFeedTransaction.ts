@@ -31,7 +31,9 @@ async function captureLegacyOwnedCalendarPermissions(client: PoolClient) {
 }
 
 /** Separate machine authority: bearer -> locked subscription -> owner guard ->
- * immutable Google proof -> current publication/Board rights, in one app mutex.
+ * immutable Google proof -> current publication/Board rights, under a shared
+ * app lock and an exclusive subscription row lock. The only write is its access
+ * timestamp; revocation / permission publication keep the exclusive app lock.
  * This never accepts a browser actor, issues a Session, or caches human rights. */
 export async function runCalendarFeedTransaction<T>(database: RuntimeDatabase, config: RuntimeConfig,
   tokenHash: string, callback: (port: { query: ScopedQuery }, subscriptionId: string) => Promise<T>,
@@ -53,7 +55,7 @@ export async function runCalendarFeedTransaction<T>(database: RuntimeDatabase, c
       set_config('projed.session_permissions','',true),set_config('projed.session_token_hash','',true),
       set_config('statement_timeout',$2,true),set_config('lock_timeout',$3,true),set_config('idle_in_transaction_session_timeout',$4,true)`,
     [tokenHash,`${config.profile.runtime.timeouts.statementMillis}ms`,`${config.profile.runtime.timeouts.lockMillis}ms`,`${config.profile.runtime.timeouts.idleInTransactionMillis}ms`]);
-    await client.query("SELECT pg_advisory_xact_lock(hashtextextended('projed:runtime-transaction:v1',0))");
+    await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('projed:runtime-transaction:v1',0))");
     const row = (await client.query<{ id: string; owner_user_id: string; is_active: boolean; expires_at: Date | null }>(`
       SELECT id::text,owner_user_id::text,is_active,expires_at FROM projed_core.calendar_subscriptions
       WHERE token_hash=$1`, [tokenHash])).rows[0];
@@ -72,7 +74,7 @@ export async function runCalendarFeedTransaction<T>(database: RuntimeDatabase, c
     // bearer policy first, then lock/recheck under the proven owner's context.
     const locked = (await client.query<{ is_active: boolean; expires_at: Date | null }>(`
       SELECT is_active,expires_at FROM projed_core.calendar_subscriptions
-       WHERE id=$1::uuid AND token_hash=$2 AND owner_user_id=projed_core.current_actor_user_id_v1() FOR SHARE`, [row.id,tokenHash])).rows[0];
+       WHERE id=$1::uuid AND token_hash=$2 AND owner_user_id=projed_core.current_actor_user_id_v1() FOR UPDATE`, [row.id,tokenHash])).rows[0];
     if (!locked) throw new KernelError('RESOURCE_NOT_FOUND', 'Calendar feed is unavailable', 404);
     if (!locked.is_active || locked.expires_at && new Date(locked.expires_at).getTime() <= Date.now()) throw new KernelError('ACCESS_DENIED', 'Calendar feed is disabled', 410);
     if (config.env === 'managed') {

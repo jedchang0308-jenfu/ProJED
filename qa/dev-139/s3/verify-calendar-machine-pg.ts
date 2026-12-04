@@ -1,3 +1,4 @@
+import { verifyCalendarFeedConcurrency } from './verify-read-burst-pg.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
@@ -13,6 +14,7 @@ import { KernelError } from '../../../server/errors.js';
  * tests its real point reader and global disable/restore transaction. */
 export async function verifyCalendarMachinePostgres(database: RuntimeDatabase, config: RuntimeConfig,
   actor: ServerActorV1, tokenHash: string, projectId: string, tenantId: string) {
+  await verifyCalendarFeedConcurrency(database, config, actor, tokenHash);
   const adminUrl = process.env.PROJED_QA_MEETING_ADMIN_URL;
   if (!adminUrl) throw new Error('CALENDAR_MACHINE_FIXTURE_ADMIN_REQUIRED');
   const target = new URL(adminUrl);

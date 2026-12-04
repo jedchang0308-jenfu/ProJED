@@ -343,37 +343,54 @@ export class DomainReadRepository {
   ): Promise<DomainTask[]> {
     const board = await resolveBoard(port, workspaceRef, boardRef);
     const result = await port.query<{
-      storage_id: string; legacy_task_id: string; parent_legacy_id: string | null; title: string;
+      storage_id: string; legacy_task_id: string; parent_storage_id: string | null; title: string;
       detail_notes: unknown; description: string | null; status: DomainTask['status']; assignee_ids: string[];
-      collaborator_ids: string[]; tag_ids: string[]; start_date: string | null; end_date: string | null;
+      collaborator_ids: string[]; start_date: string | null; end_date: string | null;
       duration_locked: boolean | null; node_type: DomainTask['nodeType'] | null; kanban_stage_id: string | null;
       sort_order: number; archived: boolean; created_at_ms: string; updated_at_ms: string;
     }>(`
       SELECT item.id::text AS storage_id, item.legacy_task_id,
-             parent.legacy_task_id AS parent_legacy_id, item.title, item.detail_notes,
+             item.parent_id::text AS parent_storage_id, item.title, item.detail_notes,
              item.description, item.status, item.assignee_ids::text[], item.collaborator_ids::text[],
-             COALESCE(tags.legacy_tag_ids, ARRAY[]::text[]) AS tag_ids,
              to_char(item.start_date, 'YYYY-MM-DD') AS start_date,
              to_char(item.end_date, 'YYYY-MM-DD') AS end_date,
              item.duration_locked, item.node_type, item.kanban_stage_id, item.sort_order, item.archived,
              floor(extract(epoch FROM item.created_at) * 1000)::bigint::text AS created_at_ms,
              floor(extract(epoch FROM item.updated_at) * 1000)::bigint::text AS updated_at_ms
         FROM projed_core.wbs_items item
-        LEFT JOIN projed_core.wbs_items parent
-          ON parent.tenant_id = item.tenant_id AND parent.project_id = item.project_id AND parent.id = item.parent_id
-        LEFT JOIN LATERAL (
-          SELECT array_agg(tag.legacy_tag_id ORDER BY tag.sort_order, tag.id) AS legacy_tag_ids
-            FROM projed_core.wbs_item_tags assignment
-            JOIN projed_core.task_tags tag
-              ON tag.tenant_id = assignment.tenant_id AND tag.id = assignment.tag_id
-           WHERE assignment.tenant_id = item.tenant_id
-             AND assignment.project_id = item.project_id
-             AND assignment.item_id = item.id
-        ) tags ON true
        WHERE item.tenant_id = $1::uuid AND item.project_id = $2::uuid
          ${taskIds ? 'AND item.legacy_task_id = ANY($3::text[])' : ''}
        ORDER BY item.sort_order, item.created_at, item.id
     `, taskIds ? [board.tenantId, board.id, taskIds] : [board.tenantId, board.id]);
+    // Load each RLS-protected relation once. A parent self-join and a
+    // correlated tag aggregate amplify authorization work for every item.
+    const parents = new Map(result.rows.map(row => [row.storage_id, row.legacy_task_id]));
+    const missingParents = [...new Set(result.rows.flatMap(row =>
+      row.parent_storage_id && !parents.has(row.parent_storage_id) ? [row.parent_storage_id] : []))];
+    if (missingParents.length) {
+      const rows = await port.query<{ id: string; legacy_task_id: string }>(`
+        SELECT id::text, legacy_task_id FROM projed_core.wbs_items
+         WHERE tenant_id=$1::uuid AND project_id=$2::uuid AND id=ANY($3::uuid[])
+      `, [board.tenantId, board.id, missingParents]);
+      for (const row of rows.rows) parents.set(row.id, row.legacy_task_id);
+    }
+    const tags = new Map<string, string[]>();
+    if (result.rows.length) {
+      const rows = await port.query<{ item_id: string; legacy_tag_id: string }>(`
+        SELECT assignment.item_id::text, tag.legacy_tag_id
+          FROM projed_core.wbs_item_tags assignment
+          JOIN projed_core.task_tags tag
+            ON tag.tenant_id=assignment.tenant_id AND tag.id=assignment.tag_id
+         WHERE assignment.tenant_id=$1::uuid AND assignment.project_id=$2::uuid
+           AND assignment.item_id=ANY($3::uuid[])
+         ORDER BY assignment.item_id, tag.sort_order, tag.id
+      `, [board.tenantId, board.id, result.rows.map(row => row.storage_id)]);
+      for (const row of rows.rows) {
+        const values = tags.get(row.item_id) ?? [];
+        values.push(row.legacy_tag_id);
+        tags.set(row.item_id, values);
+      }
+    }
     return result.rows.map(row => {
       if (!validTaskDetailNotes(row.detail_notes)) domainInvalid('Task detail notes are invalid');
       return {
@@ -381,7 +398,7 @@ export class DomainReadRepository {
         storageId: row.storage_id,
         workspaceId: board.legacyWorkspaceId,
         boardId: board.legacyBoardId,
-        parentId: row.parent_legacy_id,
+        parentId: row.parent_storage_id ? parents.get(row.parent_storage_id) ?? null : null,
         title: row.title,
         detailNotes: row.detail_notes,
         ...(row.description === null ? {} : { description: row.description }),
@@ -389,7 +406,7 @@ export class DomainReadRepository {
         assigneeIds: row.assignee_ids,
         ...(row.assignee_ids[0] ? { assigneeId: row.assignee_ids[0] } : {}),
         collaboratorIds: row.collaborator_ids,
-        tagIds: row.tag_ids,
+        tagIds: tags.get(row.storage_id) ?? [],
         ...(row.start_date === null ? {} : { startDate: row.start_date }),
         ...(row.end_date === null ? {} : { endDate: row.end_date }),
         ...(row.duration_locked === null ? {} : { isDurationLocked: row.duration_locked }),

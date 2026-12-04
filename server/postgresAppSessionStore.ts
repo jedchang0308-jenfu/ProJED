@@ -349,7 +349,10 @@ export class PostgresAppSessionStore implements AppSessionStore {
     hash(expected.tokenHash); timestamp(nowMs);
     if (!expected.rememberedDevice) throw new KernelError('IDENTITY_INVALID','Device Session is required',401);
     return this.#transaction(null,expected.tokenHash,false,async client => {
-      await client.query("SELECT pg_advisory_xact_lock(hashtextextended('projed:runtime-transaction:v1', 0))");
+      // Renewal only extends this exact Session's expiry. Share the app lock
+      // with readers; FOR UPDATE still serializes this Session, and revoke /
+      // permission publication keep the exclusive app lock.
+      await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('projed:runtime-transaction:v1', 0))");
       await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('projed:account:' || $1, 0))",[expected.localUserId]);
       const result = await client.query(`SELECT ${SESSION_COLUMNS},permission_snapshot FROM projed_core.app_sessions WHERE token_hash=$1 FOR UPDATE`,[expected.tokenHash]);
       if (result.rows.length !== 1) throw new KernelError('IDENTITY_INVALID','Device Session is unavailable',401);

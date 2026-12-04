@@ -36,7 +36,8 @@ test('managed Calendar bearer is its own authority and preserves only owned lega
   assert.equal(result, 'feed'); assert.equal(h.calls.some(call => call.sql.includes('FROM projed_core.app_sessions')), false);
   assert.deepEqual(h.permissions()?.visibleWorkspaces, [tenantId]);
   assert.deepEqual(Object.keys(h.permissions()?.boards as object), [boardId]);
-  assert.ok(h.calls.findIndex(call => call.sql.includes('projed:runtime-transaction:v1')) < h.calls.findIndex(call => call.sql.includes('FOR SHARE')));
+  assert.ok(h.calls.findIndex(call => call.sql.includes('projed:runtime-transaction:v1')) < h.calls.findIndex(call => call.sql.includes('FOR UPDATE')));
+  assert.match(h.calls.find(call => call.sql.includes('projed:runtime-transaction:v1'))!.sql, /pg_advisory_xact_lock_shared/u);
   assert.equal(h.calls.at(-1)?.sql, 'COMMIT');
 });
 test('known external principal reads only its currently approved Board capabilities', async () => {

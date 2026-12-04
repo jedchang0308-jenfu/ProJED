@@ -54,6 +54,46 @@ try{
  assert.equal(renewedQuick.localUserId,quick.localUserId);assert.ok(renewedQuick.expiresAtMs>quick.expiresAtMs);
  checks.push('quick-source-expired-renewal-original-account-and-actor');
  await assert.rejects(store.renewSession(legacy,Date.now()));checks.push('legacy-cannot-renew');
+ // Hold the real renewal transaction immediately after its app lock. No
+ // production hook or SQL function is changed; only this fixture lease pauses.
+ const probe=await enroll('main');
+ let entered!:()=>void;const locked=new Promise<void>(done=>{entered=done});
+ let release!:()=>void;const resume=new Promise<void>(done=>{release=done});
+ const heldDatabase={checkout:async()=>{
+  const lease=await database.checkout();const client=lease.client;const original=client.query;
+  client.query=(async(...args:unknown[])=>{
+   const result=await Reflect.apply(original,client,args);
+   if(typeof args[0]==='string'&&args[0].includes('projed:runtime-transaction:v1')){entered();await resume;}
+   return result;
+  }) as typeof client.query;
+  return {client,release:(destroy?:boolean)=>{client.query=original;lease.release(destroy);}};
+ }} as unknown as RuntimeDatabase;
+ const renewing=new PostgresAppSessionStore(heldDatabase).renewSession(probe,Date.now());
+ void renewing.catch(()=>undefined);let revoking:Promise<boolean>|undefined;
+ try{
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  try{await Promise.race([locked,new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new Error('RENEWAL_APP_LOCK_TIMEOUT')),1000)})]);}
+  finally{if(timer)clearTimeout(timer);}
+  // Both entry points remain readable during renewal's locked state.
+  await Promise.all([main,quick].map(session=>runActorTransaction(database,config,actor(session),port=>port.query('SELECT 1'),{readOnly:true})));
+  revoking=store.revokeSession(probe.tokenHash,probe.publicOrigin,Date.now());void revoking.catch(()=>undefined);
+  const monitor=await database.checkout();
+  try{
+   const until=performance.now()+500;let waiting=false;
+   do{
+    const result=await monitor.client.query<{waiting:boolean}>(`SELECT EXISTS(SELECT 1 FROM pg_stat_activity
+      WHERE datname=current_database() AND usename=current_user AND pid<>pg_backend_pid()
+        AND wait_event_type='Lock' AND wait_event='advisory' AND query LIKE '%projed:runtime-transaction:v1%') AS waiting`);
+    waiting=result.rows[0]?.waiting===true;if(!waiting)await wait(10);
+   }while(!waiting&&performance.now()<until);
+   assert.equal(waiting,true,'revocation must wait for the shared renewal lock');
+  }finally{monitor.release();}
+ }finally{release();await Promise.allSettled([renewing,...(revoking?[revoking]:[])]);}
+ await renewing;if(revoking)await revoking;
+ assert.notEqual((await store.readSession(probe.tokenHash))!.revokedAtMs,null);
+ await assert.rejects(store.renewSession(probe,Date.now()));
+ checks.push('renewal-shares-app-lock-with-main-quick-reads-and-excludes-revocation');
+
  const parallel=await Promise.all([store.renewSession(main,Date.now()),store.renewSession(main,Date.now())]);
  assert.ok(parallel[1]!.expiresAtMs>=parallel[0]!.expiresAtMs);checks.push('concurrent-monotonic-renewal');
  // Exact v1 source cap survives the forward migration; owner cannot accidentally convert old data.
