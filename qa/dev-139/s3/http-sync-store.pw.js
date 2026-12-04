@@ -42,6 +42,29 @@ async (page) => {
   await page.waitForFunction(() => window.__DEV139_HTTP_STORE_FIXTURE.snapshot().indexContexts.includes('context-B-new'));
   const context = await page.evaluate(() => window.__DEV139_HTTP_STORE_FIXTURE.snapshot());
   record('same-account-new-context-reloads-index', context.workspaces[0]?.id === 'ws-B');
+  for (const [status, code] of [[403, 'IDENTITY_INVALID'], [503, 'IDENTITY_STATE_UNAVAILABLE'], [401, 'IDENTITY_INVALID']]) {
+    const before = await page.evaluate(() => window.__DEV139_HTTP_STORE_FIXTURE.snapshot().revisionReadCount);
+    await page.evaluate(() => window.__DEV139_HTTP_STORE_FIXTURE.deferNextPoll());
+    await page.waitForFunction(count => window.__DEV139_HTTP_STORE_FIXTURE.snapshot().revisionReadCount > count, before);
+    await page.evaluate(([status, code]) => window.__DEV139_HTTP_STORE_FIXTURE.rejectPoll(status, code), [status, code]);
+    if (status === 401) {
+      await page.waitForFunction(() => window.__DEV139_HTTP_STORE_FIXTURE.snapshot().userId === null);
+      const expired = await page.evaluate(() => window.__DEV139_HTTP_STORE_FIXTURE.snapshot());
+      record('identity-invalid-401-returns-to-login-and-unbinds-actor', expired.actor === null);
+    } else {
+      await page.waitForTimeout(50);
+      record(`${status}-does-not-log-out-current-user`, (await page.evaluate(() => window.__DEV139_HTTP_STORE_FIXTURE.snapshot())).userId === 'B');
+    }
+  }
+  await page.evaluate(() => window.__DEV139_HTTP_STORE_FIXTURE.setActor('A', 'context-A-delayed'));
+  const beforeDelayed = await page.evaluate(() => window.__DEV139_HTTP_STORE_FIXTURE.snapshot().revisionReadCount);
+  await page.evaluate(() => window.__DEV139_HTTP_STORE_FIXTURE.deferNextPoll());
+  await page.waitForFunction(count => window.__DEV139_HTTP_STORE_FIXTURE.snapshot().revisionReadCount > count, beforeDelayed);
+  await page.evaluate(() => window.__DEV139_HTTP_STORE_FIXTURE.setActor('B', 'context-B-current'));
+  await page.evaluate(() => window.__DEV139_HTTP_STORE_FIXTURE.rejectPoll(401, 'IDENTITY_INVALID'));
+  await page.waitForTimeout(100);
+  const delayed = await page.evaluate(() => window.__DEV139_HTTP_STORE_FIXTURE.snapshot());
+  record('late-old-account-401-cannot-log-out-new-account', delayed.userId === 'B' && delayed.actor?.contextId === 'context-B-current');
   await page.evaluate(() => window.__DEV139_HTTP_STORE_FIXTURE.stop());
   const stopped = await page.evaluate(() => window.__DEV139_HTTP_STORE_FIXTURE.snapshot());
   record('unmounted-app-removes-published-private-cache', stopped.workspaces.length === 0 && stopped.nodes.length === 0 && stopped.tags.length === 0);
