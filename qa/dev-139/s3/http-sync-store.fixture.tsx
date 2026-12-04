@@ -8,6 +8,7 @@ import { useMemberStore } from '../../../src/store/useMemberStore';
 import useRecordStore from '../../../src/store/useRecordStore';
 import { httpApiClient, httpCollaborationService, httpDomainReadService, httpDomainWriteService } from '../../../src/services/httpApi/backend';
 import type { TaskNode, Workspace } from '../../../src/types';
+import { HttpApiError } from '../../../src/services/httpApi/httpApiClient';
 
 const boardId = 'same-legacy-board';
 const workspace = (owner: string): Workspace => ({ id: `ws-${owner}`, title: `${owner}-private-workspace`, boards: [{ id: boardId, title: `${owner}-board`, dependencies: [] }] });
@@ -33,7 +34,16 @@ httpDomainWriteService.updateTag = async () => slowOldMutation;
 
 // These service responses model already-parsed HTTP results waiting on other
 // store loaders. The HTTP actor guard cannot retract such earlier results.
-httpCollaborationService.listResourceRevisions = async () => [];
+let nextRevisionRead: Promise<never> | null = null;
+let revisionReadCount = 0;
+let rejectRevisionRead: ((error: HttpApiError) => void) | null = null;
+httpCollaborationService.listResourceRevisions = async () => {
+  revisionReadCount += 1;
+  const pending = nextRevisionRead;
+  nextRevisionRead = null;
+  if (pending) return pending;
+  return [];
+};
 httpDomainReadService.listWorkspaces = async () => {
   const user = useAuthStore.getState().user;
   indexContexts.push(user && 'authContextId' in user ? String(user.authContextId) : 'unknown');
@@ -76,7 +86,16 @@ const fixture = {
   },
   async releaseEarlierARead() { releaseMembers(); await new Promise(resolve => setTimeout(resolve, 0)); },
   snapshot() {
-    return { workspaces: useBoardStore.getState().workspaces, nodes: Object.values(useWbsStore.getState().nodes), tags: useTagStore.getState().tags, oldTasksRead, oldTaskReadCount, indexContexts };
+    return { workspaces: useBoardStore.getState().workspaces, nodes: Object.values(useWbsStore.getState().nodes), tags: useTagStore.getState().tags, oldTasksRead, oldTaskReadCount, indexContexts,
+      userId: useAuthStore.getState().user?.uid ?? null, actor: httpApiClient.getExpectedActor(), revisionReadCount };
+  },
+  deferNextPoll() {
+    nextRevisionRead = new Promise<never>((_resolve, reject) => { rejectRevisionRead = reject; });
+    window.dispatchEvent(new Event('focus'));
+  },
+  rejectPoll(status: number, code: string) {
+    rejectRevisionRead!(new HttpApiError(code, status, 'fixture-request', false));
+    rejectRevisionRead = null;
   },
   startOldTagLoad() { deferOldTags = true; oldTagLoad = useTagStore.getState().loadTags('ws-A'); },
   loadNewTags() { return useTagStore.getState().loadTags('ws-B'); },

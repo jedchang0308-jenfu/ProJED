@@ -41,14 +41,20 @@ const database = {
   end: async () => undefined,
 } as unknown as RuntimeDatabase;
 
-test('static runtime keeps main, quick and API fallback boundaries distinct', async () => {
+test('static runtime keeps main, quick, API and callback navigation boundaries distinct', async () => {
   const root = mkdtempSync(join(tmpdir(), 'projed-dev139-static-'));
   mkdirSync(join(root, 'quick-task'), { recursive: true });
   mkdirSync(join(root, 'assets'), { recursive: true });
   writeFileSync(join(root, 'index.html'), '<main>MAIN_SHELL</main>');
   writeFileSync(join(root, 'quick-task/index.html'), '<main>QUICK_SHELL</main>');
   writeFileSync(join(root, 'assets/app.js'), 'STATIC_ASSET');
-  const main = createKernelHttpServer(runtimeConfig(root, 'main'), database, []);
+  let authStatus = 401;
+  const main = createKernelHttpServer(runtimeConfig(root, 'main'), database, [], {
+    dispatchAuth: async request => request.url?.startsWith('/api/auth/jenfu-sso/callback')
+      ? { matched: true, status: authStatus, body: { error: { code: 'IDENTITY_INVALID', retryable: false } },
+        ...(authStatus === 303 ? { headers: { location: '/' } } : {}) }
+      : { matched: false },
+  });
   const quick = createKernelHttpServer(runtimeConfig(root, 'quick'), database, []);
   try {
     const mainAddress = await main.listen();
@@ -77,6 +83,30 @@ test('static runtime keeps main, quick and API fallback boundaries distinct', as
     const unknownApi = await fetch(`${mainBase}/api/v1/not-a-real-route`);
     assert.equal(unknownApi.status, 404);
     assert.equal(unknownApi.headers.get('content-type'), 'application/json; charset=utf-8');
+
+    const callbackUrl = `${mainBase}/api/auth/jenfu-sso/callback?code=ONE_TIME_SECRET&returnTo=https://foreign.invalid`;
+    for (const status of [401, 403, 409, 503]) {
+      authStatus = status;
+      const callback = await fetch(callbackUrl, { headers: { accept: 'text/html', cookie: '__session=newer-session' } });
+      assert.equal(callback.status, status);
+      assert.equal(callback.headers.get('content-type'), 'text/html; charset=utf-8');
+      assert.equal(callback.headers.get('cache-control'), 'no-store');
+      assert.equal(callback.headers.get('referrer-policy'), 'no-referrer');
+      assert.match(callback.headers.get('content-security-policy')!, /default-src 'none'/);
+      assert.equal(callback.headers.get('set-cookie'), null);
+      const html = await callback.text();
+      assert.match(html, /href="\/">返回登入/);
+      assert.match(html, /href="\/quick-task\/"/);
+      assert.doesNotMatch(html, /ONE_TIME_SECRET|foreign\.invalid|IDENTITY_INVALID|newer-session/);
+    }
+    authStatus = 401;
+    const jsonCallback = await fetch(callbackUrl, { headers: { accept: 'application/json' } });
+    assert.equal(jsonCallback.status, 401);
+    assert.equal((await jsonCallback.json()).error.code, 'IDENTITY_INVALID');
+    authStatus = 303;
+    const success = await fetch(callbackUrl, { headers: { accept: 'text/html' }, redirect: 'manual' });
+    assert.equal(success.status, 303);
+    assert.equal(success.headers.get('location'), '/');
   } finally {
     await Promise.all([main.shutdown(), quick.shutdown()]);
     rmSync(root, { recursive: true, force: true });
