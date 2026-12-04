@@ -118,11 +118,11 @@ export function createTaskTrackingHttpDispatcher(
         return { matched: true, status: 200, body: { data } };
       }
       if (operation.kind === 'list') {
-        const data = await runActorTransaction(database, config, actor, port => repository.list(port, operation.workspaceRef));
+        const data = await runActorTransaction(database, config, actor, port => repository.list(port, operation.workspaceRef), { readOnly: true });
         return { matched: true, status: 200, body: { data } };
       }
       if (operation.kind === 'staged') {
-        const data = await runActorTransaction(database, config, actor, port => repository.listStaged(port, operation.workspaceRef));
+        const data = await runActorTransaction(database, config, actor, port => repository.listStaged(port, operation.workspaceRef), { readOnly: true });
         return { matched: true, status: 200, body: { data } };
       }
       const body = await readJsonBody(request);
@@ -135,6 +135,7 @@ export function createTaskTrackingHttpDispatcher(
           config,
           actor,
           port => repository.listCanonicalTasks(port, operation.workspaceRef, body.taskIds),
+          { readOnly: true },
         );
         return { matched: true, status: 200, body: { data } };
       }

@@ -129,9 +129,9 @@ export function createCalendarHttpDispatcher(
       assertExpectedActor(request, actor);
       let data: unknown;
       if (operation.kind === 'list') {
-        data = await runActorTransaction(database, config, actor, port => repository.list(port));
+        data = await runActorTransaction(database, config, actor, port => repository.list(port), { readOnly: true });
       } else if (operation.kind === 'references') {
-        data = await runActorTransaction(database, config, actor, port => repository.listReferences(port));
+        data = await runActorTransaction(database, config, actor, port => repository.listReferences(port), { readOnly: true });
       } else if (operation.kind === 'create' || operation.kind === 'update') {
         const body = await readJsonBody(request, MAX_BODY_BYTES);
         const updateId = operation.kind === 'update' ? operation.id : null;

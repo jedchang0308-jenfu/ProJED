@@ -304,7 +304,7 @@ export function createPreferencesHttpDispatcher(
       assertExpectedActor(request, actor);
       let data: unknown;
       if (operation.kind === 'layout-read') {
-        data = await runActorTransaction(database, config, actor, port => readOrUpdateLayout(port));
+        data = await runActorTransaction(database, config, actor, port => readOrUpdateLayout(port), { readOnly: true });
       } else if (operation.kind === 'layout-update') {
         const body = await readJsonBody(request, MAX_PREFERENCES_BODY_BYTES);
         if (Object.keys(body).length !== 1 || !('updates' in body)) {
@@ -313,7 +313,7 @@ export function createPreferencesHttpDispatcher(
         const updates = normalizeLayout(body.updates, true);
         data = await runActorTransaction(database, config, actor, port => readOrUpdateLayout(port, updates));
       } else if (operation.kind === 'filter-read') {
-        data = await runActorTransaction(database, config, actor, port => readTaskFilter(port, operation.boardRef));
+        data = await runActorTransaction(database, config, actor, port => readTaskFilter(port, operation.boardRef), { readOnly: true });
       } else if (operation.kind === 'filter-upsert') {
         const body = await readJsonBody(request, MAX_PREFERENCES_BODY_BYTES);
         const input = parseFilterUpdate(body);

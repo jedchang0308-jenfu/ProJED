@@ -96,7 +96,7 @@ export async function readSessionProfile(
         `, [displayName]);
     if (result.rows.length !== 1) throw new KernelError('ACTOR_INVALID', 'Session profile is unavailable', 401);
     return profileData(result.rows[0]!, actor, expiresAtMs, rememberedDevice);
-  });
+  }, { readOnly: displayName === undefined });
 }
 
 export function createSessionHttpDispatcher(

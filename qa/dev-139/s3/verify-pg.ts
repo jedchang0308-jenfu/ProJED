@@ -1922,6 +1922,7 @@ console.log(JSON.stringify({
     'rag-record-mirror-index-consumer-current-retrieval-private-denial-and-supersession',
     'meeting-text-synthesis-current-scope-quality-model-fallback-and-stale-reply-denial',
     'actor-transaction-cross-account-serialization-native-advisory-wait',
+    'actor-four-read-shared-lock-main-quick-rls-write-exclusion-and-postgres-read-only-enforcement',
     'http-task-order-atomic-rank-concurrency-rollback-parent-capability-and-notes-cas',
     'meeting-capture-http-source-clock-pointer-private-cancel-atomic-refund-and-cleanup',
     'meeting-audio-private-proxy-generation-readback-cancel-parent-delete-and-cleanup-proof',
