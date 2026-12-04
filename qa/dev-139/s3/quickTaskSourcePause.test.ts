@@ -3,6 +3,12 @@ import test from 'node:test';
 
 import { classifyQuickSyncError, isQuickCaptureWritePaused, isQuickSourceWritePaused, QUICK_SOURCE_WRITE_PAUSED } from '../../../src/features/quickTaskCapture/model';
 
+test('actor changes wait for authenticated owner recovery while other conflicts stay permanent', () => {
+  assert.equal(classifyQuickSyncError({ status: 409, code: 'ACTOR_CHANGED' }), 'failed_auth');
+  assert.equal(classifyQuickSyncError({ status: 409, code: 'IDEMPOTENCY_CONFLICT' }), 'failed_permanent');
+  assert.equal(classifyQuickSyncError({ status: 409, code: 'VERSION_CONFLICT' }), 'failed_permanent');
+});
+
 test('the exact source write fence keeps a Quick draft out of automatic retries', () => {
   const error = Object.assign(new Error('PROJED_SOURCE_WRITE_PAUSED'), { code: 'PT503', status: 503 });
   assert.equal(classifyQuickSyncError(error), 'failed_permanent');

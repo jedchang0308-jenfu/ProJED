@@ -133,6 +133,7 @@ export const classifyQuickSyncError = (error: unknown): QuickCaptureState => {
     ? Number((error as { status?: unknown }).status)
     : NaN;
   const combined = `${code} ${message}`.toUpperCase();
+  if (status === 409 && code === 'ACTOR_CHANGED') return 'failed_auth';
   if (/INVALID_TITLE|INVALID_CAPTURE|INVALID_RECEIPT|RECEIPT_INVALID|IDEMPOTENCY_CONFLICT|EXISTING_ROW_INVALID|ORDER_EXHAUSTED|NO_AVAILABLE_WORKSPACE|42501|23503|23505|23514/u.test(combined)) return 'failed_permanent';
   if (status === 401 || status === 403 || /QT_AUTH_REQUIRED|AUTH_REQUIRED|\b401\b|\b403\b|PGRST301/u.test(combined)) return 'failed_auth';
   if (status === 408 || status === 429 || status >= 500) return 'failed_retryable';
