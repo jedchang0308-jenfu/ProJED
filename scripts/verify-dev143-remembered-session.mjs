@@ -28,6 +28,7 @@ const user = { localUserId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
   expiresAt: Date.now() + 90 * 86_400_000, rememberedDevice: true };
 let status = 401;
 let renewalStatus = 200;
+let domainStatus = 200;
 let renewals = 0;
 const logins = [];
 const checks = [];
@@ -79,6 +80,7 @@ const server = http.createServer(async (request, response) => {
     }
     if (url.pathname === '/api/v1/session') return json(status, status === 200 ? { data: user }
       : { error: { code: status === 401 ? 'ACTOR_INVALID' : 'DEPENDENCY_UNAVAILABLE' } });
+    if (domainStatus !== 200) return json(domainStatus, { error: { code: 'IDENTITY_INVALID', requestId: 'domain-fixture' } });
     if (request.method !== 'GET') return json(503, { error: { code: 'DEPENDENCY_UNAVAILABLE' } });
     return json(200, { data: [] });
   }
@@ -112,20 +114,31 @@ try {
   await page.goto(origin);
   const choice = page.getByRole('checkbox', { name: '在此裝置保持登入', exact: false });
   await choice.waitFor();
-  check('main-remember-device-default-off', !await choice.isChecked());
-  await choice.check();
+  check('main-remember-device-default-on', await choice.isChecked());
   await page.getByRole('button', { name: '使用 Google 帳號登入' }).click();
   await page.waitForURL('**/api/sso/authorize?**');
   check('main-login-forwards-explicit-choice', logins.at(-1)?.rememberDevice === true && logins.at(-1)?.entry === 'main');
+
+  await page.goto(origin);
+  await page.getByRole('checkbox', { name: '在此裝置保持登入', exact: false }).uncheck();
+  await page.getByRole('button', { name: '使用 Google 帳號登入' }).click();
+  await page.waitForURL('**/api/sso/authorize?**');
+  check('main-shared-device-can-opt-out', logins.at(-1)?.rememberDevice !== true);
 
   const firstQuickStart = performance.now();
   await page.goto(origin + '/quick-task/');
   await page.getByRole('textbox', { name: '任務名稱' }).waitFor();
   timings.firstQuickEditableMs = Math.round(performance.now() - firstQuickStart);
-  await page.getByRole('checkbox', { name: '在此裝置保持登入', exact: false }).check();
+  check('quick-remember-device-default-on', await page.getByRole('checkbox', { name: '在此裝置保持登入', exact: false }).isChecked());
   await page.getByRole('button', { name: '登入快速建任務' }).click();
   await page.waitForURL('**/api/sso/authorize?**');
   check('quick-login-forwards-explicit-choice', logins.at(-1)?.rememberDevice === true && logins.at(-1)?.returnPath === '/quick-task/');
+
+  await page.goto(origin + '/quick-task/');
+  await page.getByRole('checkbox', { name: '在此裝置保持登入', exact: false }).uncheck();
+  await page.getByRole('button', { name: '登入快速建任務' }).click();
+  await page.waitForURL('**/api/sso/authorize?**');
+  check('quick-shared-device-can-opt-out', logins.at(-1)?.rememberDevice !== true);
 
   status = 200;
   const mainRenewal = page.waitForResponse(response => response.url() === origin + '/api/v1/session/renew' && response.status() === 200);
@@ -137,6 +150,11 @@ try {
   await page.reload();
   await temporaryFailure;
   check('temporary-main-renewal-failure-keeps-current-session', await page.getByRole('button', { name: '使用 Google 帳號登入' }).count() === 0);
+  domainStatus = 401;
+  await page.reload();
+  await page.getByRole('button', { name: '使用 Google 帳號登入' }).waitFor();
+  check('ordinary-api-identity-failure-returns-main-to-login', await page.getByText('登入已失效，請重新登入。', { exact: true }).isVisible());
+  domainStatus = 200;
   renewalStatus = 200;
   const before = renewals;
   await page.goto(origin + '/quick-task/');
@@ -232,7 +250,7 @@ try {
   if (context) await context.close();
   await new Promise(resolve => server.close(resolve));
   fs.writeFileSync(path.join(output, 'result.json'), JSON.stringify({
-    status: checks.length === 12 ? 'PASS' : 'INCOMPLETE',
+    status: checks.length === 16 ? 'PASS' : 'INCOMPLETE',
     evidenceLevel: 'ISOLATED_HEADLESS_EDGE_SYNTHETIC_HTTP_REAL_PWA_INDEXEDDB',
     production: 'NOT_RUN', checks, timings, diagnostics,
     artifact: Object.fromEntries(['index.html', 'quick-task/index.html', 'sw.js'].map(file => [file,
