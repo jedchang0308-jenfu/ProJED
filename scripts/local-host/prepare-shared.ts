@@ -1,7 +1,7 @@
 /** Owner-only preparation for the explicitly assigned DEV-021 disposable copy. */
 import {readFileSync,writeFileSync,mkdirSync,existsSync} from 'node:fs';
 import {resolve,join} from 'node:path';
-import {randomBytes} from 'node:crypto';
+import {randomBytes,randomUUID} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import pg from 'pg';
 import {sha256} from '../../server/config.js';
@@ -107,7 +107,12 @@ try {
     await client.query(readFileSync('scripts/local-host/revocation-global-caller-v2.sql','utf8'));
     await client.query('COMMIT');
   }catch(error){await client.query('ROLLBACK');throw error;}
-  if(authorityReceipt)save('central-authority-reconcile.json',authorityReceipt);
+  if(authorityReceipt){
+    const receiptFile=join(root,'central-authority-reconcile-'+randomUUID()+'.json');
+    const receipt=JSON.stringify(authorityReceipt,null,2);
+    writeFileSync(receiptFile,receipt,{mode:0o600,flag:'wx'});
+    save('central-authority-reconcile.json',{receiptFile,sha256:sha256(Buffer.from(receipt))});
+  }
   // Read as the real runtime, retaining the producer's ACL and filtering.
   const runtime=new pg.Client({connectionString:databaseUrl('projed_local_runtime_login')});
   await runtime.connect();

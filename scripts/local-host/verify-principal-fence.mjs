@@ -87,12 +87,31 @@ try {
  if(!(await admin.query('SELECT * FROM orgmaster_contract.v_active_principal_mappings_v1 LIMIT 0')).fields.some(field=>field.name==='contract_version')){
   await admin.query(`CREATE OR REPLACE VIEW orgmaster_contract.v_active_principal_mappings_v1 AS SELECT 'urn:jenfu:local-principal-sandbox'::text principal_issuer,principal_id principal_subject,principal_id,employee_id,mapping_version,'active'::text employee_status,'organization.active-principal.v1'::text contract_version FROM orgmaster_contract.central_authority_fixture_v1 WHERE active`);
  }
- await admin.query(`CREATE TABLE IF NOT EXISTS orgmaster_contract.central_pending_fixture_v1(principal_id text PRIMARY KEY,global_pending boolean NOT NULL DEFAULT false,applications text[] NOT NULL DEFAULT '{}');
-  CREATE OR REPLACE FUNCTION orgmaster_contract.read_projed_authority_admission_v1(text)
-   RETURNS TABLE(contract_version text,principal_id text,application_id text,global_pending boolean,application_pending boolean,ready boolean)
-   LANGUAGE sql AS 'SELECT ''orgmaster.projed-authority-admission.v1''::text,$1,''projed''::text,COALESCE(p.global_pending,false),COALESCE(''projed''=ANY(p.applications),false),NOT(COALESCE(p.global_pending,false) OR COALESCE(''projed''=ANY(p.applications),false)) FROM (SELECT 1) singleton LEFT JOIN orgmaster_contract.central_pending_fixture_v1 p ON p.principal_id=$1';
-  REVOKE ALL ON orgmaster_contract.central_pending_fixture_v1 FROM PUBLIC;
-  REVOKE ALL ON FUNCTION orgmaster_contract.read_projed_authority_admission_v1(text) FROM PUBLIC`);
+ const provenance=JSON.parse(readFileSync('qa/dev-139/local-host/orgmaster-authority-provenance.json'));
+ for(const artifact of provenance.artifacts)assert.equal(createHash('sha256').update(readFileSync('qa/dev-139/local-host/'+artifact.file)).digest('hex'),artifact.sha256);
+ await admin.query(`CREATE SCHEMA IF NOT EXISTS orgmaster_core;
+  CREATE TABLE IF NOT EXISTS orgmaster_core.principal_lifecycle_events_v2(event_id uuid PRIMARY KEY,reason_code text,snapshot_text text);
+  CREATE TABLE IF NOT EXISTS orgmaster_core.principal_lifecycle_delivery_v2(event_id uuid PRIMARY KEY,status text);
+  GRANT USAGE,CREATE ON SCHEMA orgmaster_core,orgmaster_contract TO jenfu_orgmaster_migrator;
+  GRANT SELECT ON orgmaster_core.principal_lifecycle_events_v2,orgmaster_core.principal_lifecycle_delivery_v2 TO jenfu_orgmaster_migrator;
+  CREATE OR REPLACE VIEW orgmaster_contract.v_principal_lifecycle_targets_v2 AS SELECT event_id::text,p.value->>'principalId' principal_id FROM orgmaster_core.principal_lifecycle_events_v2 CROSS JOIN LATERAL jsonb_array_elements(snapshot_text::jsonb->'principals') p(value);
+  CREATE OR REPLACE VIEW orgmaster_contract.v_active_principal_accounts_v1 AS SELECT principal_id,'active'::text employee_status FROM orgmaster_contract.central_authority_fixture_v1 WHERE active;
+  GRANT SELECT ON orgmaster_contract.v_principal_lifecycle_targets_v2,orgmaster_contract.v_active_principal_accounts_v1 TO jenfu_orgmaster_migrator`);
+ const scopeSql=readFileSync('qa/dev-139/local-host/orgmaster-083-scope.sql','utf8');
+ if(!(await admin.query("SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='orgmaster_core' AND p.proname='lifecycle_blocks_application_v1'")).rowCount){
+  await admin.query(scopeSql);await admin.query('ALTER FUNCTION orgmaster_core.lifecycle_blocks_application_v1(uuid,text,text) OWNER TO jenfu_orgmaster_migrator');
+  await admin.query('REVOKE ALL ON FUNCTION orgmaster_core.lifecycle_blocks_application_v1(uuid,text,text) FROM PUBLIC');
+ }
+ const admissionBody=(await admin.query("SELECT p.prosrc FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='orgmaster_contract' AND p.proname='read_projed_authority_admission_v1'")).rows[0]?.prosrc;
+ const producerSql=readFileSync('qa/dev-139/local-host/orgmaster-087.sql','utf8');
+ if(admissionBody?.includes('central_pending_fixture_v1'))await admin.query('DROP FUNCTION orgmaster_contract.read_projed_authority_admission_v1(text)');
+ else if(admissionBody&&!producerSql.includes(admissionBody))throw Error('Producer authority fixture source drift.');
+ if(!admissionBody||admissionBody.includes('central_pending_fixture_v1'))await admin.query(producerSql);
+ const ownerAdmissionFunctionSha256=createHash('sha256').update((await admin.query("SELECT pg_get_functiondef('orgmaster_contract.read_projed_authority_admission_v1(text)'::regprocedure) AS definition")).rows[0].definition).digest('hex');
+ const unknownAdmission=await admin.query('SELECT * FROM orgmaster_contract.read_projed_authority_admission_v1($1)',['unknown-'+suffix]);
+ assert.equal(unknownAdmission.rowCount,1);assert.equal(unknownAdmission.rows[0].ready,false);
+ const readerAcl=(await admin.query("SELECT has_function_privilege('projed_runtime_disposable',p.oid,'EXECUTE') AS runtime,has_function_privilege('projed_migrator_disposable',p.oid,'EXECUTE') AS owner FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='orgmaster_contract' AND p.proname='read_projed_authority_admission_v1'")).rows[0];
+ assert.equal(readerAcl.runtime,false);assert.equal(readerAcl.owner,true);
  const pending={identitySubject:'bootstrap-'+suffix,principalId:'bootstrap-'+suffix,employeeId:'fence-employee',localUserId:randomUUID(),label:'Unbound placeholder',mappingRevision:'1',authEpoch:1,role:null};
  await seedCentralPeople(admin,[pending],true);
  await admin.query('INSERT INTO orgmaster_contract.central_authority_fixture_v1 VALUES($1,$2,15,0,true)',[pending.principalId,pending.employeeId]);
@@ -110,11 +129,13 @@ try {
  assert.deepEqual((await admin.query('SELECT xmin::text FROM projed_local.people WHERE principal_id=$1',[pending.principalId])).rows,beforeXmin);
  assert.deepEqual((await admin.query('SELECT generation FROM projed_contract.v_principal_session_fences_v1 WHERE principal_id=$1',[pending.principalId])).rows,beforeReplay);
  results.push('publication advances through normal callback without re-seeding or invalidating the existing Session');
- await admin.query('INSERT INTO orgmaster_contract.central_pending_fixture_v1 VALUES($1,false,ARRAY[\'projed\'])',[pending.principalId]);
+ const pendingEvent=randomUUID();const eventSnapshot=apps=>JSON.stringify({principals:[{principalId:pending.principalId,affectedApplicationIds:apps}]});
+ await admin.query("INSERT INTO orgmaster_core.principal_lifecycle_events_v2 VALUES($1,'administration_changed',$2)",[pendingEvent,eventSnapshot(['projed'])]);
+ await admin.query("INSERT INTO orgmaster_core.principal_lifecycle_delivery_v2 VALUES($1,'pending')",[pendingEvent]);
  await assert.rejects(reconcile(),/publication is pending/);
- await admin.query('UPDATE orgmaster_contract.central_pending_fixture_v1 SET global_pending=true,applications=\'{}\' WHERE principal_id=$1',[pending.principalId]);
+ await admin.query("UPDATE orgmaster_core.principal_lifecycle_events_v2 SET reason_code='identity_changed' WHERE event_id=$1",[pendingEvent]);
  await assert.rejects(reconcile(),/publication is pending/);
- await admin.query("UPDATE orgmaster_contract.central_pending_fixture_v1 SET global_pending=false,applications=ARRAY['ai-pdm'] WHERE principal_id=$1",[pending.principalId]);
+ await admin.query("UPDATE orgmaster_core.principal_lifecycle_events_v2 SET reason_code='administration_changed',snapshot_text=$2 WHERE event_id=$1",[pendingEvent,eventSnapshot(['ai-pdm'])]);
  assert.equal((await reconcile())[0].firstBinding,false);assert.equal(await status(bound),200);
  results.push('real-PG reconcile rejects identity and ProJED pending despite active canonical, permits unrelated-App pending, and replay preserves floor/generation/Session');
  publication=14;await finish(await start({...pending,authEpoch:0}),401);publication=16;
@@ -131,6 +152,7 @@ try {
  assert.equal((await admin.query('SELECT authority_bound FROM projed_local.people WHERE principal_id=$1',[pending.principalId])).rows[0].authority_bound,true);
  results.push('historical verified Sessions prevent placeholder reuse and transaction rollback preserves the original binding');
  const partial={...pending,identitySubject:'partial-'+suffix,principalId:'partial-'+suffix,localUserId:randomUUID()};
+ await admin.query('UPDATE orgmaster_core.principal_lifecycle_events_v2 SET snapshot_text=$2 WHERE event_id=$1',[pendingEvent,eventSnapshot(['projed'])]);
  await seedCentralPeople(admin,[partial],true);await admin.query('INSERT INTO orgmaster_contract.central_authority_fixture_v1 VALUES($1,$2,16,0,true)',[partial.principalId,partial.employeeId]);
  await assert.rejects(reconcile([partial,{...pending,employeeId:'wrong'}]),/Immutable central identity/);
  assert.equal((await admin.query('SELECT authority_bound FROM projed_local.people WHERE principal_id=$1',[partial.principalId])).rows[0].authority_bound,false);
@@ -187,6 +209,6 @@ try {
  const oldGlobal=await start(people[0]);const global=await publisherQuery("SELECT * FROM projed_contract.invalidate_test_sessions_v1('urn:jenfu:local-principal-sandbox',$1,$2,'1',1,'1',2)",[people[0].identitySubject,principal],'jenfu_platform_migrator');assert.equal(global.rowCount,1);
  assert.equal(await status(upgraded),401);await finish(oldGlobal,401);await finish(await start(people[0]),401);people[0].authEpoch=2;assert.equal(await status(await login(people[0])),200);assert.equal(await status(unrelated),200);
  results.push('original global epoch CAS still rejects old identity/handoff; exact new global epoch login works through Platform caller grant');
- writeFileSync('output/local-host/principal-fence.json',JSON.stringify({status:'PASS',scope:'SYNTHETIC_OWNER_REAL_POSTGRES_AND_NATIVE_HTTP',wire:'unchanged jenfu.local-host-handoff.v1 authorization:null',results,principal,exchanges,otherApplicationRuntime:'NOT_TESTED_HERE; central integration owns actual other-App Session evidence'},null,2));
+ writeFileSync('output/local-host/principal-fence.json',JSON.stringify({status:'PASS',scope:'SYNTHETIC_OWNER_REAL_POSTGRES_AND_NATIVE_HTTP',wire:'unchanged jenfu.local-host-handoff.v1 authorization:null',ownerAdmissionFunctionSha256,producerContractProvenance:provenance,results,principal,exchanges,otherApplicationRuntime:'NOT_TESTED_HERE; central integration owns actual other-App Session evidence'},null,2));
  console.log(JSON.stringify({status:'PASS',results}));
 }finally{writeFileSync('output/local-host/principal-fence-runtime.log',log);if(child.exitCode===null){child.stdin.write('stop\n');await Promise.race([new Promise(done=>child.once('exit',done)),wait(10000)]);}await new Promise(done=>broker.close(done));writeFileSync('output/local-host/principal-fence-runtime.log',log);await admin.end();if(child.exitCode===null)throw Error('Task runtime did not close normally');}

@@ -90,6 +90,8 @@ Active repo：`C:\VIBE CODING\ProJED\ProJED`。不要從 `C:\VIBE CODING\ProJED`
 
 ### 2026-12-03 · JENFU/DEV-021 本機接入
 
+**版本接合首版CI與真owner契約補驗**。`b5b5d67e5efffbce2bc620eb9af1da74eadf45b5`的正常workflow_dispatch run47276714408兩job isolated144852133907／oci144852133622均SUCCESS，保留head綁定，不借舊50d88df宣稱新source通過。後續同PR補不可覆寫的reconcile receipt（固定檔僅為latest pointer），及Org實際087／083 scope原bytes的nonce conformance artifact：`qa/dev-139/local-host/orgmaster-authority-provenance.json`鎖來源與SHA，CI/runtime不依賴相鄰checkout。已在自有PG用真正087 reader及083 scope predicate重驗16組PASS，`authority-v2-owner087-first.log`，result另存pg_get_functiondef SHA供shared實例比對。pending測試不再只靠簡化boolean function：active canonical仍存在時，真正identity／ProJED事件pending拒、無關App／Principal允許；bound replay比較people.xmin／floor／generation與舊Session均不變。Org087未知Principal回單列ready=false，僅owner bootstrap role有EXECUTE，runtime無此權。正式Org發布／ACK→產品鏈仍須實際續驗。
+
 **2026-12-04 真中央版本接合修正（原PR80，開發／自查中）**。人類已明示「允許原PR必要修正」及「解除不改程式限制」，保留不merge／不發布／不接真人browser或cookie。真Org初始化9df3ecae-1c2b-4e2d-916c-902a8714b579及identity ACK已閉合，初canonical15、admin grant後16，正常Portal測試登入產生actual epoch0；舊owner預置1/1不能視為authority。Org074 legacy mapping_version取policy publication版本；穩定連結為exact URN provider pair／Principal／Employee／native UUID。只改一次fixture無法解決後續publication遞增。
 
 local central-test現將已核對mapping視為publication floor，handoff只可不倒退，global epoch完全相等；Employee補為明示DB pin，原PKCE／單次caller／期限／App Principal intent fence／SQL INSERT／一次Org權限解析及native scope guards保留。Google v4與正式managed/profile/migrations0001～0059 bytes不改。新`scripts/local-host/central-authority-v2.sql`為forward-only localhost extension，透過checksum ledger套用Employee與authority_bound欄位；runtime仍只有people SELECT，不能bind／DDL／改epoch。

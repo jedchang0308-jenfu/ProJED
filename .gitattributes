@@ -1,2 +1,3 @@
 db/migrations/0055_dependency_schedule_operations_v1.sql text eol=lf
 scripts/local-host/central-authority-v2.sql text eol=lf
+qa/dev-139/local-host/*.sql text eol=lf
