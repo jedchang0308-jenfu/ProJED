@@ -4,6 +4,21 @@ import {createHash} from 'node:crypto';
 import type {CentralPerson} from './accounts.js';
 import {KernelError} from '../../server/errors.js';
 
+/** The task admin record must already identify this copy; never rewrite a daily target. */
+export function authorityOwnerConnection(source:Record<string,unknown>) {
+  let value:Record<string,unknown>;
+  try {
+    if(typeof source.migratorUrl==='string'){
+      const url=new URL(source.migratorUrl);
+      if(!['postgres:','postgresql:'].includes(url.protocol)||url.search||url.hash)throw Error();
+      value={host:url.hostname,port:Number(url.port),database:decodeURIComponent(url.pathname.slice(1)),user:decodeURIComponent(url.username),password:decodeURIComponent(url.password)};
+    }else value=(source.connection??source) as Record<string,unknown>;
+    if(value.host!=='127.0.0.1'||Number(value.port)!==53461||value.database!=='jenfu_local_shared_daily'
+      ||value.user!=='postgres'||typeof value.password!=='string'||!value.password||value.connectionString)throw Error();
+  }catch{throw Error('Exact DEV-021 task admin connection required; daily targets are never rewritten.');}
+  return {host:'127.0.0.1',port:53461,database:'jenfu_local_shared_daily',user:'postgres',password:value.password as string,ssl:false as const,connectionTimeoutMillis:5000};
+}
+
 export async function ensureCentralAuthoritySchema(client:Client) {
   const target=(await client.query('SELECT current_database() AS db,host(inet_server_addr()) AS host')).rows[0];
   if(!/^(dev139_s3_[a-f0-9]{32}|jenfu_local_[a-z0-9_]+)$/.test(target.db)||target.host!=='127.0.0.1')throw Error('Local authority target required.');

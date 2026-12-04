@@ -1,8 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseCentralProof, validateCentralBinding } from './central-handoff.js';
-import {assertCentralAuthority} from './central-authority.js';
+import {assertCentralAuthority,authorityOwnerConnection} from './central-authority.js';
 const binding = {brokerOrigin:'http://localhost:22400',callerToken:'a'.repeat(43)};
+test('owner preparation never rewrites daily, remote or wrong-role credentials',()=>{
+  const valid={migratorUrl:'postgresql://postgres:synthetic@127.0.0.1:53461/jenfu_local_shared_daily'};
+  assert.equal(authorityOwnerConnection(valid).port,53461);
+  for(const from of ['localhost:53461','127.0.0.1:5432','remote.example:53461'])assert.throws(()=>authorityOwnerConnection({migratorUrl:valid.migratorUrl.replace('127.0.0.1:53461',from)}));
+  assert.throws(()=>authorityOwnerConnection({migratorUrl:valid.migratorUrl.replace('/jenfu_local_shared_daily','/postgres')}));
+  assert.throws(()=>authorityOwnerConnection({migratorUrl:valid.migratorUrl.replace('postgres:synthetic','runtime:synthetic')}));
+  assert.throws(()=>authorityOwnerConnection({migratorUrl:valid.migratorUrl+'?sslmode=disable'}));
+});
 test('publication advances independently of exact identity and global epoch',()=>{
   const row={authority_bound:true,identity_subject:'s',principal_id:'p',employee_id:'e',mapping_revision:'15',auth_epoch:'0'};
   const valid={identity:{identitySubject:'s',principalId:'p',employeeId:'e'},mappingRevision:'16',authState:{authEpoch:0}};

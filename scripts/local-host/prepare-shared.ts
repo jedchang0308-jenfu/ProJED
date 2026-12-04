@@ -6,21 +6,44 @@ import {execFileSync} from 'node:child_process';
 import pg from 'pg';
 import {sha256} from '../../server/config.js';
 import {seedLocalWorkspace,seedCentralPeople,type CentralPerson} from './accounts.js';
-import {ensureCentralAuthoritySchema,reconcileCentralPeople} from './central-authority.js';
+import {authorityOwnerConnection,ensureCentralAuthoritySchema,reconcileCentralPeople} from './central-authority.js';
 
 const supplied=JSON.parse(readFileSync(process.argv[2]!,'utf8'));
-const connection={...(supplied.connection ?? supplied),host:'127.0.0.1',port:53461,database:'jenfu_local_shared_daily'};
+const connection=authorityOwnerConnection(supplied);
 const root=resolve('output/local-host/shared-private');
 mkdirSync(root,{recursive:true});
 const save=(name:string,value:unknown)=>writeFileSync(join(root,name),JSON.stringify(value,null,2),{mode:0o600});
+const saveAuthorityReceipt=(value:unknown)=>{
+  const receiptFile=join(root,'central-authority-reconcile-'+randomUUID()+'.json');
+  const receipt=JSON.stringify(value,null,2);
+  writeFileSync(receiptFile,receipt,{mode:0o600,flag:'wx'});
+  save('central-authority-reconcile.json',{receiptFile,sha256:sha256(Buffer.from(receipt))});
+};
 const profilePath='config/dev-139/s3-local-shared.profile.json';
 const bytes=readFileSync(profilePath),profile=JSON.parse(bytes.toString());
 const client=new pg.Client(connection);
 await client.connect();
 try {
+  const marker=(await client.query("SELECT current_database() AS db,session_user,inet_server_port() AS port,host(inet_server_addr()) AS host,current_setting('data_directory') AS directory,shobj_description((SELECT oid FROM pg_database WHERE datname=current_database()),'pg_database') AS sandbox,to_regclass('orgmaster_contract.v_projed_application_administrators_v1') AS upstream,to_regnamespace('projed_core') AS app")).rows[0];
+  if(marker.db!=='jenfu_local_shared_daily'||marker.port!==53461||marker.host!=='127.0.0.1'||marker.session_user!=='postgres'
+    ||marker.directory.replaceAll('\\','/')!==String(supplied.disposableDataDirectory??'').replaceAll('\\','/')
+    ||!marker.sandbox?.startsWith('jenfu.local-principal-bootstrap.v1:')||!marker.upstream)throw Error('Wrong assigned disposable target.');
   await client.query("SELECT pg_advisory_lock(hashtextextended('projed:dev021-prepare:v1',0))");
-  const marker=(await client.query("SELECT current_database() AS db,inet_server_port() AS port,to_regclass('orgmaster_contract.v_projed_application_administrators_v1') AS upstream,to_regnamespace('projed_core') AS app")).rows[0];
-  if(marker.db!=='jenfu_local_shared_daily'||marker.port!==53461||!marker.upstream)throw Error('Wrong assigned disposable target.');
+  if(process.argv.includes('--authority-only')){
+    if(!marker.app||!process.argv[3])throw Error('Existing native schema and exact account pins required.');
+    let bindings:unknown;
+    await client.query('BEGIN');
+    try{
+      await ensureCentralAuthoritySchema(client);
+      const people=JSON.parse(readFileSync(process.argv[3],'utf8')) as CentralPerson[];
+      await seedCentralPeople(client,people,true);
+      if(process.argv.includes('--reconcile'))bindings=await reconcileCentralPeople(client,people);
+      await client.query('COMMIT');
+    }catch(error){await client.query('ROLLBACK');throw error;}
+    const result={at:new Date().toISOString(),mode:'authority-only',status:bindings?'bound':'prepared',
+      target:{host:marker.host,port:marker.port,database:marker.db,directory:marker.directory},bindings};
+    saveAuthorityReceipt(result);console.log(JSON.stringify(result));
+  }else{
   const credentialsFile=join(root,'role-passwords.json');
   if(marker.app&&!existsSync(credentialsFile))throw Error('Existing app schema is not owned by this preparation.');
   const passwords:Record<string,string>=existsSync(credentialsFile)?JSON.parse(readFileSync(credentialsFile,'utf8')):
@@ -107,12 +130,7 @@ try {
     await client.query(readFileSync('scripts/local-host/revocation-global-caller-v2.sql','utf8'));
     await client.query('COMMIT');
   }catch(error){await client.query('ROLLBACK');throw error;}
-  if(authorityReceipt){
-    const receiptFile=join(root,'central-authority-reconcile-'+randomUUID()+'.json');
-    const receipt=JSON.stringify(authorityReceipt,null,2);
-    writeFileSync(receiptFile,receipt,{mode:0o600,flag:'wx'});
-    save('central-authority-reconcile.json',{receiptFile,sha256:sha256(Buffer.from(receipt))});
-  }
+  if(authorityReceipt)saveAuthorityReceipt(authorityReceipt);
   // Read as the real runtime, retaining the producer's ACL and filtering.
   const runtime=new pg.Client({connectionString:databaseUrl('projed_local_runtime_login')});
   await runtime.connect();
@@ -127,4 +145,5 @@ try {
   save('preparation.json',{status:'PASS',database:connection.database,port:53461,migrations:profile.migrations.length,
     ownerProjectionColumns:shape,runtimeRole:profile.roles.runtime,centralAppointmentsModified:false});
   console.log(JSON.stringify({status:'PASS',privateDirectory:root,migrations:profile.migrations.length,ownerProjectionColumns:shape}));
+  }
 }finally {await client.end();}
