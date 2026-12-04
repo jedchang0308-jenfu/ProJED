@@ -153,6 +153,16 @@ jobs:
         # DEV-143 uses a separate nonce fixture because its tests revoke accounts.
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: '& ./qa/dev-139/s3/verify-isolated.ps1 -RememberedDeviceOnly -PostgresBin $env:PGBIN'
+      - name: Read the immutable deployed 55 source for forward-recovery qualification
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 57f2ec0d1097c4202c43c60a4e3e524ff48c9656
+          path: output/dev139-release-baseline-55
+          persist-credentials: false
+      - name: Atomic 55 to 59 migration and native forward recovery
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: '& ./qa/dev-139/s3/verify-isolated.ps1 -ReleaseRecoveryOnly -PostgresBin $env:PGBIN'
       - name: Principal-scoped local host publication and admission fences
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: node scripts/local-host/verify-principal-fence-owned.mjs

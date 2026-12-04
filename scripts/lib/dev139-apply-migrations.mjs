@@ -1,0 +1,48 @@
+// The caller has already checked the source profile, file hashes, target login
+// and database, and holds the existing session migration advisory lock.
+const PRINCIPAL_TAIL = Object.freeze([
+  ['0056_application_administrator_v1', '1b4cd093cef0971e77bee80012bee9e1eb0b4e97cc1479014ac56fbec5dff534'],
+  ['0057_principal_session_fence_v1', '2581e5ad9de42441b7a58032e04ef1cbfcb10601c7bf1f68af7fa06686c7dec5'],
+  ['0058_principal_session_fence_acl_v1', '13836bbb8d8930d07b45ef42c3096c3d9934e18ced89102ebc14cba68efe73e7'],
+  ['0059_session_admission_principal_fence_v1', '5962d4b71145002fc8f0a06a40b4b68fe710a143bf93bf150c690ddef4f62c0f'],
+]);
+
+export async function applySourceMigrations(client, migrations, ownerRole) {
+  if (ownerRole !== 'projed_owner_disposable') throw new Error('Unexpected migration owner');
+  const atomicTail = migrations.length === 59 && PRINCIPAL_TAIL.every(([version, checksum], i) =>
+    migrations[55 + i]?.version === version && migrations[55 + i]?.checksum === checksum);
+  for (let index = 0; index < migrations.length;) {
+    // A failed expansion remains the original 55 schema. Never leave a
+    // partially enabled administrator policy/fence or alter old ledger rows.
+    const end = atomicTail && index === 55 ? 59 : index + 1;
+    await client.query('BEGIN');
+    try {
+      await client.query('SET LOCAL ROLE projed_owner_disposable');
+      if (end === 59 && index === 55) {
+        await client.query("SET LOCAL lock_timeout='5s'");
+        await client.query("SET LOCAL statement_timeout='30s'");
+        await client.query("SELECT pg_advisory_xact_lock(hashtextextended('projed:runtime-transaction:v1',0))");
+      }
+      const exists = await client.query("SELECT to_regclass('projed_core.schema_migrations') AS ledger");
+      const ledger = exists.rows[0]?.ledger
+        ? (await client.query('SELECT version, checksum FROM projed_core.schema_migrations ORDER BY version')).rows : [];
+      if (!exists.rows[0]?.ledger && index !== 0) throw new Error('Migration ledger is missing');
+      if (ledger.length < index || ledger.length > migrations.length || ledger.some((row, i) =>
+        row.version !== migrations[i]?.version || row.checksum !== migrations[i]?.checksum)) {
+        throw new Error(`Migration ledger prefix mismatch before ${migrations[index].version}`);
+      }
+      for (let i = index; i < end; i++) {
+        if (i < ledger.length) continue;
+        const migration = migrations[i];
+        await client.query(migration.sql);
+        await client.query('INSERT INTO projed_core.schema_migrations(version, checksum) VALUES ($1, $2)',
+          [migration.version, migration.checksum]);
+      }
+      await client.query('COMMIT');
+      index = end;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    }
+  }
+}
