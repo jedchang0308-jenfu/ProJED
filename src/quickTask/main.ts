@@ -132,7 +132,7 @@ const createRememberDeviceChoice = () => {
       choice.checked = rememberDeviceOnLogin;
     });
   });
-  label.append(input, '在此裝置保持登入（僅限個人裝置）');
+  label.append(input, '在此裝置保持登入（共用裝置請勿勾選）');
   return label;
 };
 const setAuthStatus = (text: string, showLogin: boolean, showLogout = false) => {

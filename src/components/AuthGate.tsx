@@ -294,7 +294,7 @@ export default function AuthGate({ children }: AuthGateProps) {
           {/* Login button */}
           {isHttpBackend && <label className="mb-4 flex items-center gap-2 text-sm text-slate-200">
             <input type="checkbox" checked={rememberDevice} onChange={event => setRememberDevice(event.target.checked)} />
-            在此裝置保持登入（僅限個人裝置）
+            在此裝置保持登入（共用裝置請勿勾選）
           </label>}
           <button
             onClick={isLocalTestMode ? handleLocalTestSignIn : () => signInWithGoogle(rememberDevice)}
