@@ -1,3 +1,7 @@
 db/migrations/0055_dependency_schedule_operations_v1.sql text eol=lf
+db/migrations/0056_application_administrator_v1.sql text eol=lf
+db/migrations/0057_principal_session_fence_v1.sql text eol=lf
+db/migrations/0058_principal_session_fence_acl_v1.sql text eol=lf
+db/migrations/0059_session_admission_principal_fence_v1.sql text eol=lf
 scripts/local-host/central-authority-v2.sql text eol=lf
 qa/dev-139/local-host/*.sql text eol=lf

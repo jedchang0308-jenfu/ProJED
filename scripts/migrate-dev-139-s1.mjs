@@ -12,6 +12,7 @@ import {
   validateManagedDatabaseUrl,
 } from '../shared/dev139ManagedDatabase.mjs';
 import { S1_MIGRATION_PATHS, S3_MIGRATION_PATHS } from './lib/dev139-migration-paths.mjs';
+import { applySourceMigrations } from './lib/dev139-apply-migrations.mjs';
 
 const { Client } = pg;
 const profileContracts = new Map([
@@ -128,37 +129,7 @@ try {
     throw new Error('Migrator identity mismatch');
   }
   await client.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', ['projed:migration:dev139']);
-  for (let index = 0; index < migrations.length; index += 1) {
-    const migration = migrations[index];
-    await client.query('BEGIN');
-    try {
-      await client.query(`SET LOCAL ROLE ${profile.roles.owner}`);
-      const ledgerExists = await client.query("SELECT to_regclass('projed_core.schema_migrations') AS ledger");
-      if (ledgerExists.rows[0]?.ledger) {
-        const ledger = await client.query('SELECT version, checksum FROM projed_core.schema_migrations ORDER BY version');
-        const preceding = ledger.rows.slice(0, index);
-        if (preceding.length !== index || preceding.some((row, rowIndex) => row.version !== migrations[rowIndex].version || row.checksum !== migrations[rowIndex].checksum)) {
-          throw new Error(`Migration ledger prefix mismatch before ${migration.version}`);
-        }
-        const existing = ledger.rows[index];
-        if (existing) {
-          if (existing.version !== migration.version || existing.checksum !== migration.checksum) {
-            throw new Error(`Migration checksum mismatch: ${migration.version}`);
-          }
-          await client.query('ROLLBACK');
-          continue;
-        }
-      } else if (index !== 0) {
-        throw new Error('Migration ledger is missing');
-      }
-      await client.query(migration.sql);
-      await client.query('INSERT INTO projed_core.schema_migrations(version, checksum) VALUES ($1, $2)', [migration.version, migration.checksum]);
-      await client.query('COMMIT');
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    }
-  }
+  await applySourceMigrations(client, migrations, profile.roles.owner);
   let finalLedger;
   if (managed) {
     await client.query('BEGIN');
