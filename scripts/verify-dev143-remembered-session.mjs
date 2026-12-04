@@ -29,6 +29,8 @@ const user = { localUserId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
 let status = 401;
 let renewalStatus = 200;
 let domainStatus = 200;
+let quickCreateStatus = 503;
+const committedCaptures = new Map();
 let renewals = 0;
 const logins = [];
 const checks = [];
@@ -68,6 +70,16 @@ const server = http.createServer(async (request, response) => {
     if (url.pathname === '/api/sso/authorize') {
       response.writeHead(200, { 'Content-Type': 'text/html' });
       return response.end('<title>Synthetic login choice recorded</title>');
+    }
+    if (url.pathname === '/api/v1/quick-tasks' && request.method === 'POST') {
+      let body = '';
+      for await (const chunk of request) body += chunk;
+      const capture = JSON.parse(body);
+      if (quickCreateStatus !== 200) return json(quickCreateStatus, { error: { code: quickCreateStatus === 409 ? 'ACTOR_CHANGED' : 'DEPENDENCY_UNAVAILABLE', requestId: 'quick-fixture' } });
+      const existing = committedCaptures.get(capture.captureId);
+      const receipt = existing || { status: 'committed', captureId: capture.captureId, ownerId: user.localUserId, titleHash: createHash('sha256').update(capture.title).digest('hex'), created: true, committedAt: Date.now() };
+      committedCaptures.set(capture.captureId, receipt);
+      return json(200, { data: { ...receipt, created: !existing } });
     }
     if (url.pathname === '/api/v1/session/renew') {
       renewals++;
@@ -246,11 +258,49 @@ try {
   check('same-account-reauthentication-restores-owned-draft', await retainedForOwner()
     && await reopened.getByRole('textbox', { name: '任務名稱' }).inputValue() === title);
   await reopened.screenshot({ path: path.join(output, 'quick-restored-draft.png') });
+  quickCreateStatus = 409;
+  await reopened.getByRole('button', { name: '建立', exact: true }).click();
+  await reopened.locator('#quick-task-auth-status').filter({ hasText: /此快速 App 尚未登入|登入已失效/u }).waitFor();
+  const readTestCaptures = () => reopened.evaluate(async () => {
+    const q = indexedDB.open('projed-quick-task-v1');
+    const db = await new Promise((resolve, reject) => { q.onsuccess = () => resolve(q.result); q.onerror = () => reject(q.error); });
+    try { return await new Promise((resolve, reject) => {
+      const tx = db.transaction('captures'), read = tx.objectStore('captures').getAll();
+      tx.oncomplete = () => resolve(read.result); tx.onabort = () => reject(tx.error);
+    }); } finally { db.close(); }
+  });
+  const failed = (await readTestCaptures()).find(row => row.title === title);
+  check('quick-actor-change-waits-for-original-account', failed?.state === 'failed_auth' && failed.lastErrorCode === 'ACTOR_CHANGED');
+  const legacyId = 'task_workbench_unplaced_' + randomUUID();
+  const foreignId = 'task_workbench_unplaced_' + randomUUID();
+  const conflictId = 'task_workbench_unplaced_' + randomUUID();
+  await reopened.evaluate(async ({ failed, legacyId, foreignId, conflictId }) => {
+    const q = indexedDB.open('projed-quick-task-v1');
+    const db = await new Promise((resolve, reject) => { q.onsuccess = () => resolve(q.result); q.onerror = () => reject(q.error); });
+    try { await new Promise((resolve, reject) => {
+      const tx = db.transaction('captures', 'readwrite'), store = tx.objectStore('captures');
+      const legacy = { ...failed, state: 'failed_permanent', leaseId: null, leaseExpiresAt: null, nextAttemptAt: null };
+      store.put({ ...legacy, captureId: legacyId, title: 'legacy owner recovery' });
+      store.put({ ...legacy, captureId: foreignId, accountId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', title: 'foreign private capture' });
+      store.put({ ...legacy, captureId: conflictId, title: 'permanent conflict', lastErrorCode: 'IDEMPOTENCY_CONFLICT' });
+      tx.oncomplete = resolve; tx.onabort = () => reject(tx.error);
+    }); } finally { db.close(); }
+  }, { failed, legacyId, foreignId, conflictId });
+  quickCreateStatus = 200;
+  user.authContextId = '44444444-4444-4444-8444-444444444444';
+  await reopened.reload();
+  await reopened.locator('#quick-task-auth-status').filter({ hasText: '此快速 App 已登入' }).waitFor();
+  for (let attempt = 0; attempt < 50 && committedCaptures.size < 2; attempt++) await reopened.waitForTimeout(100);
+  const recovered = await readTestCaptures();
+  check('quick-new-session-recovers-auth-failure-with-original-capture-id', recovered.find(row => row.captureId === failed.captureId)?.state === 'synced' && committedCaptures.has(failed.captureId));
+  check('quick-legacy-permanent-actor-change-recovers-for-owner', recovered.find(row => row.captureId === legacyId)?.state === 'synced' && committedCaptures.has(legacyId));
+  check('quick-recovery-keeps-other-owner-and-real-conflicts-paused', recovered.find(row => row.captureId === foreignId)?.state === 'failed_permanent' && recovered.find(row => row.captureId === conflictId)?.state === 'failed_permanent' && committedCaptures.size === 2);
+
 } finally {
   if (context) await context.close();
   await new Promise(resolve => server.close(resolve));
   fs.writeFileSync(path.join(output, 'result.json'), JSON.stringify({
-    status: checks.length === 16 ? 'PASS' : 'INCOMPLETE',
+    status: checks.length === 20 ? 'PASS' : 'INCOMPLETE',
     evidenceLevel: 'ISOLATED_HEADLESS_EDGE_SYNTHETIC_HTTP_REAL_PWA_INDEXEDDB',
     production: 'NOT_RUN', checks, timings, diagnostics,
     artifact: Object.fromEntries(['index.html', 'quick-task/index.html', 'sw.js'].map(file => [file,
