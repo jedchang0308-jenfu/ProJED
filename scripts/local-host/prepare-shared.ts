@@ -6,6 +6,7 @@ import {execFileSync} from 'node:child_process';
 import pg from 'pg';
 import {sha256} from '../../server/config.js';
 import {seedLocalWorkspace,seedCentralPeople,type CentralPerson} from './accounts.js';
+import {ensureCentralAuthoritySchema,reconcileCentralPeople} from './central-authority.js';
 
 const supplied=JSON.parse(readFileSync(process.argv[2]!,'utf8'));
 const connection={...(supplied.connection ?? supplied),host:'127.0.0.1',port:53461,database:'jenfu_local_shared_daily'};
@@ -76,6 +77,7 @@ try {
   }finally {
     if(!hadCreate)await client.query(`REVOKE CREATE ON DATABASE jenfu_local_shared_daily FROM ${profile.roles.owner}`);
   }
+  let authorityReceipt:unknown;
   await client.query('BEGIN');
   try {
     if(!(await client.query("SELECT to_regnamespace('projed_local') AS local")).rows[0].local){
@@ -93,10 +95,19 @@ try {
       await client.query('ALTER VIEW projed_contract.v_local_test_accounts_v1 OWNER TO projed_owner_disposable');
       await client.query('ALTER FUNCTION projed_contract.invalidate_test_sessions_v1(text,text,text,text,bigint,text,bigint) OWNER TO projed_owner_disposable');
     }
-    if(process.argv[3])await seedCentralPeople(client,JSON.parse(readFileSync(process.argv[3],'utf8')) as CentralPerson[]);
+    await ensureCentralAuthoritySchema(client);
+    if(process.argv[3]){
+      const people=JSON.parse(readFileSync(process.argv[3],'utf8')) as CentralPerson[];
+      await seedCentralPeople(client,people,true);
+      if(process.argv.includes('--reconcile')){
+        const bindings=await reconcileCentralPeople(client,people);
+        authorityReceipt={at:new Date().toISOString(),source:'existing canonical and Platform v3 readers',bindings};
+      }
+    }
     await client.query(readFileSync('scripts/local-host/revocation-global-caller-v2.sql','utf8'));
     await client.query('COMMIT');
   }catch(error){await client.query('ROLLBACK');throw error;}
+  if(authorityReceipt)save('central-authority-reconcile.json',authorityReceipt);
   // Read as the real runtime, retaining the producer's ACL and filtering.
   const runtime=new pg.Client({connectionString:databaseUrl('projed_local_runtime_login')});
   await runtime.connect();

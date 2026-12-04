@@ -15,6 +15,7 @@ import { googleCallback } from './google-session.js';
 import { readLocalCalendarAdministration } from './administration.js';
 import { readApplicationAdministrator, type ApplicationAdministratorGrant } from '../../server/applicationAdministration.js';
 import {assertLoginPrincipalFence} from '../../server/loginPrincipalFence.js';
+import {assertCentralAuthority} from './central-authority.js';
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const nonce = () => randomBytes(32).toString('base64url');
@@ -75,8 +76,7 @@ export function createLocalAuth(_config: RuntimeConfig, database: RuntimeDatabas
         [subject,proof ? 'central-test' : 'standalone']);
       if (person.rows.length !== 1) throw invalid();
       const row = person.rows[0];
-      if (proof && (row.identity_subject !== proof.identity.identitySubject || row.principal_id !== proof.identity.principalId
-        || row.mapping_revision !== proof.mappingRevision || Number(row.auth_epoch) !== proof.authState.authEpoch)) throw invalid();
+      if (proof) assertCentralAuthority(row,proof);
       if(proof){
         if(!intent)throw invalid();
         await client.query("SELECT set_config('projed.login_token_hash',$1,true)",[intent.tokenHash]);
@@ -192,8 +192,10 @@ export function createLocalAuth(_config: RuntimeConfig, database: RuntimeDatabas
           const cookie = await login('projed:central-test:'+proof.identity.identitySubject,request,proof,{tokenHash:hash(token),claimHash});
           return {matched:true,status:303,body:null,headers:{location:intent.returnPath,'set-cookie':cookie}};
         } catch (error) {
-          const failure=error as {code?:string;cause?:{code?:string}};
+          const failure=error as {code?:string;name?:string;message?:string;cause?:{code?:string}};
           console.error(JSON.stringify({event:'local-host-callback-refused',code:failure.code??'CALLBACK_FAILED',
+            errorType:typeof failure.name==='string'&&/^[A-Za-z0-9_]{1,80}$/.test(failure.name)?failure.name:'unknown',
+            ...(failure.message?{messageSha256:hash(failure.message)}:{}),
             ...(failure.cause?.code?{sqlState:failure.cause.code}:{})}));
           return {matched:true,status:401,body:{error:{code:'IDENTITY_INVALID',requestId,retryable:false}},
           headers:{'set-cookie':clearSessionCookie(cookieContext)}}; }

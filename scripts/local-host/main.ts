@@ -13,6 +13,7 @@ import { createLocalAuth } from './auth.js';
 import { validateCentralBinding, type CentralBinding } from './central-handoff.js';
 import { lockDataService } from './data-lock.js';
 import { startExternalHost } from './external.js';
+import {ensureCentralAuthoritySchema} from './central-authority.js';
 
 const root = process.cwd();
 const mode = process.argv.includes('--integrated') ? 'integrated' : 'standalone';
@@ -117,6 +118,9 @@ if (process.env.PROJED_LOCAL_RUNTIME_ENV_FILE) {
       await setup.query('COMMIT');
     } catch(error) { await setup.query('ROLLBACK'); throw error; }
   }
+  await setup.query('BEGIN');
+  try {await ensureCentralAuthoritySchema(setup);await setup.query('COMMIT');}
+  catch(error){await setup.query('ROLLBACK');throw error;}
   if (process.env.PROJED_LOCAL_ACCOUNT_BINDING) {
     await setup.query('BEGIN');
     try {

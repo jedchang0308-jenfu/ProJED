@@ -10,6 +10,7 @@ export const people = [
 export interface CentralPerson {
   identitySubject: string;
   principalId: string;
+  employeeId: string;
   localUserId: string;
   label: string;
   mappingRevision: string;
@@ -17,10 +18,11 @@ export interface CentralPerson {
   role: 'owner' | 'viewer' | null;
 }
 
-export async function seedCentralPeople(client: Client, entries: CentralPerson[]) {
+export async function seedCentralPeople(client: Client, entries: CentralPerson[], pendingAuthority=false) {
   for (const person of entries) {
     if (!/^[a-zA-Z0-9:._-]{1,255}$/.test(person.identitySubject)
       || !/^[a-zA-Z0-9:._-]{1,255}$/.test(person.principalId)
+      || typeof person.employeeId!=='string'||!person.employeeId.trim()||person.employeeId.length>255
       || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(person.localUserId)
       || !/^[1-9][0-9]{0,18}$/.test(person.mappingRevision)
       || !Number.isSafeInteger(person.authEpoch) || person.authEpoch < 0
@@ -30,16 +32,21 @@ export async function seedCentralPeople(client: Client, entries: CentralPerson[]
     if (existing.rowCount) {
       const row = existing.rows[0];
       if (row.local_user_id !== person.localUserId || row.principal_id !== person.principalId
-        || row.mapping_revision !== person.mappingRevision || Number(row.auth_epoch) !== person.authEpoch) {
+        || row.identity_subject!==person.identitySubject||(row.employee_id!==null&&row.employee_id!==person.employeeId)
+        || (!pendingAuthority&&(row.mapping_revision !== person.mappingRevision || Number(row.auth_epoch) !== person.authEpoch))) {
         throw Error('Central mapping changed. Apply owner revocation before updating its local binding.');
+      }
+      if(row.employee_id===null){
+        if((await client.query("SELECT 1 FROM projed_core.app_sessions WHERE local_user_id=$1 AND identity->>'contractVersion'='jenfu.local-host-handoff.v1' LIMIT 1",[person.localUserId])).rowCount)throw Error('Legacy identity requires an explicit established-binding migration.');
+        await client.query('UPDATE projed_local.people SET employee_id=$1 WHERE subject=$2 AND employee_id IS NULL AND authority_bound=false',[person.employeeId,subject]);
       }
       continue;
     }
     await client.query('INSERT INTO projed_core.profiles(id,display_name) VALUES($1,$2)',[person.localUserId,person.label]);
     await client.query('INSERT INTO projed_core.account_authorization_guards(local_user_id,active,revision) VALUES($1,true,1)',[person.localUserId]);
-    await client.query(`INSERT INTO projed_local.people(subject,local_user_id,label,source,identity_subject,principal_id,mapping_revision,auth_epoch)
-      VALUES($1,$2,$3,'central-test',$4,$5,$6,$7)`,
-      [subject,person.localUserId,person.label,person.identitySubject,person.principalId,person.mappingRevision,person.authEpoch]);
+    await client.query(`INSERT INTO projed_local.people(subject,local_user_id,label,source,identity_subject,principal_id,mapping_revision,auth_epoch,employee_id,authority_bound)
+      VALUES($1,$2,$3,'central-test',$4,$5,$6,$7,$8,$9)`,
+      [subject,person.localUserId,person.label,person.identitySubject,person.principalId,person.mappingRevision,person.authEpoch,person.employeeId,!pendingAuthority]);
     if (person.role) {
       const workspace = '64d753a4-7471-45eb-9ec1-8ba0907755a1', board = '64d753a4-7471-45eb-9ec1-8ba0907755a2';
       await client.query("INSERT INTO projed_core.tenant_members(tenant_id,user_id,role,status) VALUES($1,$2,$3,'active')",[workspace,person.localUserId,person.role]);

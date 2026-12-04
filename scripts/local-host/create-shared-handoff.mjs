@@ -6,7 +6,7 @@ const save=(name,value)=>writeFileSync(join(root,name),JSON.stringify(value,null
 const accountsFile=join(root,'accounts.json');
 if(!existsSync(accountsFile))save('accounts.json',[
   ['admin','中央 ProJED 管理員',null],['viewer','中央 ProJED 唯讀','viewer'],['outsider','中央 ProJED 非成員',null],
-].map(([key,label,role])=>({identitySubject:'dev021-projed-'+key,principalId:'dev021-projed-'+key,
+].map(([key,label,role])=>({identitySubject:'dev021-projed-'+key,principalId:'dev021-projed-'+key,employeeId:'employee-dev021-projed-'+key,
   employeeId:'employee-dev021-projed-'+key,localUserId:randomUUID(),label,mappingRevision:'1',authEpoch:1,role})));
 const portalFile=join(root,'portal.json');
 if(!existsSync(portalFile))save('portal.json',{brokerOrigin:'http://localhost:12000',callerToken:randomBytes(32).toString('base64url')});

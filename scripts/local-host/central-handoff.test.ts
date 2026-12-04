@@ -1,7 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseCentralProof, validateCentralBinding } from './central-handoff.js';
+import {assertCentralAuthority} from './central-authority.js';
 const binding = {brokerOrigin:'http://localhost:22400',callerToken:'a'.repeat(43)};
+test('publication advances independently of exact identity and global epoch',()=>{
+  const row={authority_bound:true,identity_subject:'s',principal_id:'p',employee_id:'e',mapping_revision:'15',auth_epoch:'0'};
+  const valid={identity:{identitySubject:'s',principalId:'p',employeeId:'e'},mappingRevision:'16',authState:{authEpoch:0}};
+  assertCentralAuthority(row,valid);
+  for(const bad of [{...valid,mappingRevision:'14'},{...valid,authState:{authEpoch:1}},
+    {...valid,identity:{...valid.identity,employeeId:'other'}},{...valid,identity:{...valid.identity,principalId:'other'}},
+    {...valid,identity:{...valid.identity,identitySubject:'other'}}])assert.throws(()=>assertCentralAuthority(row,bad));
+  assert.throws(()=>assertCentralAuthority({...row,authority_bound:false},valid));
+});
 function proof() {
   const now = Date.now();
   return {contractVersion:'jenfu.local-host-handoff.v1',issuer:binding.brokerOrigin+'/api/sso',audience:'projed',

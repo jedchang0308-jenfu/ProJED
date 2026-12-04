@@ -13,11 +13,11 @@ const identitySubject = 'dev021-projed-'+randomBytes(8).toString('hex');
 const principalId = 'principal-'+identitySubject;
 const localUserId = randomUUID();
 const people = [
-  {identitySubject,principalId,localUserId,label:'中央測試管理員',mappingRevision:'1',authEpoch:1,role:'owner'},
+  {identitySubject,principalId,employeeId:'dev021-employee',localUserId,label:'中央測試管理員',mappingRevision:'1',authEpoch:1,role:'owner'},
   {identitySubject:identitySubject+'-viewer',principalId:principalId+'-viewer',localUserId:randomUUID(),
-    label:'中央唯讀人員',mappingRevision:'1',authEpoch:1,role:'viewer'},
+    employeeId:'dev021-employee',label:'中央唯讀人員',mappingRevision:'1',authEpoch:1,role:'viewer'},
   {identitySubject:identitySubject+'-outsider',principalId:principalId+'-outsider',localUserId:randomUUID(),
-    label:'中央非成員',mappingRevision:'1',authEpoch:1,role:null},
+    employeeId:'dev021-employee',label:'中央非成員',mappingRevision:'1',authEpoch:1,role:null},
 ];
 let selectedPerson = people[0];
 const privateRoot = resolve('output/local-host/integrated-private');

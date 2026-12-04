@@ -7,6 +7,7 @@ import {spawn} from 'node:child_process';
 import {setTimeout as wait} from 'node:timers/promises';
 import pg from 'pg';
 import {seedCentralPeople} from './accounts.ts';
+import {reconcileCentralPeople} from './central-authority.ts';
 
 const origin='http://127.0.0.1:22447',brokerOrigin='http://localhost:22446';
 const settings=JSON.parse(readFileSync(resolve(process.env.PROJED_LOCAL_DATA_ROOT??'output/local-host/data','settings.json')));
@@ -15,7 +16,7 @@ const admin=new pg.Client({host:'127.0.0.1',port:settings.databasePort,user:'pos
 await admin.connect();
 const suffix=randomBytes(8).toString('hex');
 const people=['admin','viewer'].map((key,index)=>({identitySubject:'fence-'+key+'-'+suffix,principalId:'fence-'+key+'-'+suffix,
- localUserId:randomUUID(),label:'Fence '+key,mappingRevision:'1',authEpoch:1,role:index?'viewer':null}));
+ employeeId:'fence-employee',localUserId:randomUUID(),label:'Fence '+key,mappingRevision:'1',authEpoch:1,role:index?'viewer':null}));
 const principal=people[0].principalId;
 await admin.query('BEGIN');
 try {
@@ -39,12 +40,12 @@ try {
 const privateRoot=resolve('output/local-host/principal-fence-private');mkdirSync(privateRoot,{recursive:true});
 const caller=randomBytes(32).toString('base64url');
 writeFileSync(privateRoot+'/portal.json',JSON.stringify({brokerOrigin,callerToken:caller}),{mode:0o600});
-const codes=new Map();let selected=people[0],exchanges=0;
+const codes=new Map();let selected=people[0],exchanges=0,publication=15;
 const broker=createServer(async(request,response)=>{
  const url=new URL(request.url,brokerOrigin);
  if(url.pathname==='/api/sso/authorize'){
   const code=randomBytes(32).toString('base64url');
-  codes.set(code,{person:{...selected},callback:url.searchParams.get('redirect_uri'),challenge:url.searchParams.get('code_challenge')});
+  codes.set(code,{person:{...selected},publication,callback:url.searchParams.get('redirect_uri'),challenge:url.searchParams.get('code_challenge')});
   const callback=new URL(url.searchParams.get('redirect_uri'));callback.search=new URLSearchParams({code,state:url.searchParams.get('state'),iss:brokerOrigin+'/api/sso'}).toString();
   response.writeHead(303,{location:callback.href});response.end();return;
  }
@@ -55,23 +56,86 @@ const broker=createServer(async(request,response)=>{
  const now=Date.now();exchanges++;response.writeHead(200,{'content-type':'application/json'});
  response.end(JSON.stringify({contractVersion:'jenfu.local-host-handoff.v1',issuer:brokerOrigin+'/api/sso',audience:'projed',source:'central-test',
   identity:{identityIssuer:'urn:jenfu:local-principal-sandbox',identitySubject:entry.person.identitySubject,principalId:entry.person.principalId,employeeId:'fence-employee'},
-  mappingRevision:'1',authState:{authEpoch:entry.person.authEpoch,revokedBefore:null},authenticatedAt:new Date(now-1000).toISOString(),issuedAt:new Date(now).toISOString(),
+  mappingRevision:String(entry.publication),authState:{authEpoch:entry.person.authEpoch,revokedBefore:null},authenticatedAt:new Date(now-1000).toISOString(),issuedAt:new Date(now).toISOString(),
   expiresAt:new Date(now+60000).toISOString(),sourceSessionExpiresAt:new Date(now+3600000).toISOString(),authorization:null}));
 });
 await new Promise((done,reject)=>{broker.once('error',reject);broker.listen(22446,'127.0.0.1',done);});
 const child=spawn(process.execPath,['--import','tsx','scripts/local-host/main.ts','--integrated'],{env:{...process.env,PROJED_LOCAL_PORT:'22447',PROJED_LOCAL_PORTAL_BINDING:privateRoot+'/portal.json'},windowsHide:true,stdio:['pipe','pipe','pipe']});
-let log='';child.stdout.on('data',data=>{log+=data;});child.stderr.on('data',data=>{log+=data;});
+let log='';child.stdout.on('data',data=>{log+=data;});child.stderr.on('data',data=>{log+=data;});child.stdin.on('error',()=>{});
 const results=[];
 async function start(person){selected=person;const r=await fetch(origin+'/api/v1/session/login',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify({entry:'main',returnPath:'/'})});assert.equal(r.status,200);const cookie=r.headers.get('set-cookie').split(';')[0];const next=await fetch((await r.json()).data.authorizationUrl,{redirect:'manual'});assert.equal(next.status,303);return {cookie,url:next.headers.get('location')};}
 async function finish(intent,status=303){const r=await fetch(intent.url,{headers:{cookie:intent.cookie},redirect:'manual'});assert.equal(r.status,status,'callback status');return status===303?r.headers.get('set-cookie').split(';')[0]:null;}
 const login=async person=>finish(await start(person));
 const status=async cookie=>(await fetch(origin+'/api/v1/session',{headers:{cookie}})).status;
 async function snapshot(cookie){const session=(await(await fetch(origin+'/api/v1/session',{headers:{cookie}})).json()).data;return(await admin.query('SELECT permission_snapshot FROM projed_core.app_sessions WHERE context_id=$1',[session.authContextId])).rows[0].permission_snapshot;}
-async function publish(operation,expected,grantStatus,rollback=false){await admin.query('BEGIN');try{await admin.query('SET LOCAL ROLE jenfu_orgmaster_migrator');const r=(await admin.query('SELECT * FROM projed_contract.invalidate_principal_sessions_v1($1,$2,$3)',[principal,operation,expected])).rows[0];await admin.query('UPDATE orgmaster_contract.projed_administration_fixture_v1 SET status=$2,administration_version=administration_version+1 WHERE principal_id=$1',[principal,grantStatus]);await admin.query(rollback?'ROLLBACK':'COMMIT');return r;}catch(error){await admin.query('ROLLBACK');throw error;}}
+async function publish(operation,expected,grantStatus,rollback=false){await admin.query('BEGIN');try{await admin.query('SET LOCAL ROLE jenfu_orgmaster_migrator');const r=(await admin.query('SELECT * FROM projed_contract.invalidate_principal_sessions_v1($1,$2,$3)',[principal,operation,expected])).rows[0];await admin.query('UPDATE orgmaster_contract.projed_administration_fixture_v1 SET status=$2,administration_version=administration_version+1 WHERE principal_id=$1',[principal,grantStatus]);await admin.query(rollback?'ROLLBACK':'COMMIT');if(!rollback)publication++;return r;}catch(error){await admin.query('ROLLBACK');throw error;}}
 async function publisherQuery(sql,values,role='jenfu_orgmaster_migrator'){await admin.query('BEGIN');try{await admin.query('SET LOCAL ROLE '+role);const r=await admin.query(sql,values);await admin.query('COMMIT');return r;}catch(error){await admin.query('ROLLBACK');throw error;}}
 try {
  for(let attempt=0;attempt<120&&!log.includes('local-host-ready');attempt++){if(child.exitCode!==null)throw Error('Task runtime exited');await wait(250);}
  assert.ok(log.includes('local-host-ready'));
+ // Only the nonce-owned DB receives these versioned synthetic owner fixtures.
+ const hasFixture=(await admin.query("SELECT to_regclass('orgmaster_contract.central_authority_fixture_v1') AS fixture,to_regclass('orgmaster_contract.v_active_principal_mappings_v1') AS source,to_regprocedure('platform_contract.read_principal_auth_state_v3(text)') AS epoch")).rows[0];
+ if((hasFixture.source||hasFixture.epoch)&&!hasFixture.fixture)throw Error('Never replace a real canonical authority.');
+ if(!hasFixture.fixture){
+  await admin.query(`CREATE TABLE orgmaster_contract.central_authority_fixture_v1(principal_id text PRIMARY KEY,employee_id text,mapping_version bigint,auth_epoch bigint,active boolean);
+   CREATE VIEW orgmaster_contract.v_active_principal_mappings_v1 AS SELECT 'organization.active-principal.v1'::text contract_version,'urn:jenfu:local-principal-sandbox'::text principal_issuer,principal_id principal_subject,principal_id,employee_id,mapping_version,'active'::text employee_status FROM orgmaster_contract.central_authority_fixture_v1 WHERE active;
+   CREATE SCHEMA IF NOT EXISTS platform_contract;
+   CREATE FUNCTION platform_contract.read_principal_auth_state_v3(text) RETURNS TABLE(principal_id text,auth_epoch bigint) LANGUAGE sql AS 'SELECT principal_id,auth_epoch FROM orgmaster_contract.central_authority_fixture_v1 WHERE principal_id=$1 AND active';
+   REVOKE ALL ON orgmaster_contract.central_authority_fixture_v1,orgmaster_contract.v_active_principal_mappings_v1 FROM PUBLIC;
+   REVOKE ALL ON FUNCTION platform_contract.read_principal_auth_state_v3(text) FROM PUBLIC`);
+ }
+ if(!(await admin.query('SELECT * FROM orgmaster_contract.v_active_principal_mappings_v1 LIMIT 0')).fields.some(field=>field.name==='contract_version')){
+  await admin.query(`CREATE OR REPLACE VIEW orgmaster_contract.v_active_principal_mappings_v1 AS SELECT 'urn:jenfu:local-principal-sandbox'::text principal_issuer,principal_id principal_subject,principal_id,employee_id,mapping_version,'active'::text employee_status,'organization.active-principal.v1'::text contract_version FROM orgmaster_contract.central_authority_fixture_v1 WHERE active`);
+ }
+ await admin.query(`CREATE TABLE IF NOT EXISTS orgmaster_contract.central_pending_fixture_v1(principal_id text PRIMARY KEY,global_pending boolean NOT NULL DEFAULT false,applications text[] NOT NULL DEFAULT '{}');
+  CREATE OR REPLACE FUNCTION orgmaster_contract.read_projed_authority_admission_v1(text)
+   RETURNS TABLE(contract_version text,principal_id text,application_id text,global_pending boolean,application_pending boolean,ready boolean)
+   LANGUAGE sql AS 'SELECT ''orgmaster.projed-authority-admission.v1''::text,$1,''projed''::text,COALESCE(p.global_pending,false),COALESCE(''projed''=ANY(p.applications),false),NOT(COALESCE(p.global_pending,false) OR COALESCE(''projed''=ANY(p.applications),false)) FROM (SELECT 1) singleton LEFT JOIN orgmaster_contract.central_pending_fixture_v1 p ON p.principal_id=$1';
+  REVOKE ALL ON orgmaster_contract.central_pending_fixture_v1 FROM PUBLIC;
+  REVOKE ALL ON FUNCTION orgmaster_contract.read_projed_authority_admission_v1(text) FROM PUBLIC`);
+ const pending={identitySubject:'bootstrap-'+suffix,principalId:'bootstrap-'+suffix,employeeId:'fence-employee',localUserId:randomUUID(),label:'Unbound placeholder',mappingRevision:'1',authEpoch:1,role:null};
+ await seedCentralPeople(admin,[pending],true);
+ await admin.query('INSERT INTO orgmaster_contract.central_authority_fixture_v1 VALUES($1,$2,15,0,true)',[pending.principalId,pending.employeeId]);
+ async function reconcile(entries=[pending]){await admin.query('BEGIN');try{const result=await reconcileCentralPeople(admin,entries);await admin.query('COMMIT');return result;}catch(error){await admin.query('ROLLBACK');throw error;}}
+ await assert.rejects(reconcile([{...pending,authEpoch:0}]),/Placeholder CAS/);
+ const firstBinding=(await reconcile())[0];assert.equal(firstBinding.firstBinding,true);assert.equal(firstBinding.authEpoch,0);assert.equal(firstBinding.mappingPublicationFloor,'15');
+ assert.equal((await reconcile())[0].firstBinding,false);
+ const bound=await login({...pending,authEpoch:0});assert.equal(await status(bound),200);
+ results.push('first canonical bind preserves UUID and binds actual zero epoch without a global bump; exact replay is idempotent');
+ await admin.query('UPDATE orgmaster_contract.central_authority_fixture_v1 SET mapping_version=16 WHERE principal_id=$1',[pending.principalId]);
+ publication=16;assert.equal(await status(await login({...pending,authEpoch:0})),200);assert.equal(await status(bound),200);
+ const beforeReplay=(await admin.query('SELECT generation FROM projed_contract.v_principal_session_fences_v1 WHERE principal_id=$1',[pending.principalId])).rows;
+ const beforeXmin=(await admin.query('SELECT xmin::text FROM projed_local.people WHERE principal_id=$1',[pending.principalId])).rows;
+ assert.equal((await reconcile())[0].mappingPublicationFloor,'15');assert.equal(await status(bound),200);
+ assert.deepEqual((await admin.query('SELECT xmin::text FROM projed_local.people WHERE principal_id=$1',[pending.principalId])).rows,beforeXmin);
+ assert.deepEqual((await admin.query('SELECT generation FROM projed_contract.v_principal_session_fences_v1 WHERE principal_id=$1',[pending.principalId])).rows,beforeReplay);
+ results.push('publication advances through normal callback without re-seeding or invalidating the existing Session');
+ await admin.query('INSERT INTO orgmaster_contract.central_pending_fixture_v1 VALUES($1,false,ARRAY[\'projed\'])',[pending.principalId]);
+ await assert.rejects(reconcile(),/publication is pending/);
+ await admin.query('UPDATE orgmaster_contract.central_pending_fixture_v1 SET global_pending=true,applications=\'{}\' WHERE principal_id=$1',[pending.principalId]);
+ await assert.rejects(reconcile(),/publication is pending/);
+ await admin.query("UPDATE orgmaster_contract.central_pending_fixture_v1 SET global_pending=false,applications=ARRAY['ai-pdm'] WHERE principal_id=$1",[pending.principalId]);
+ assert.equal((await reconcile())[0].firstBinding,false);assert.equal(await status(bound),200);
+ results.push('real-PG reconcile rejects identity and ProJED pending despite active canonical, permits unrelated-App pending, and replay preserves floor/generation/Session');
+ publication=14;await finish(await start({...pending,authEpoch:0}),401);publication=16;
+ await admin.query('UPDATE orgmaster_contract.central_authority_fixture_v1 SET mapping_version=14 WHERE principal_id=$1',[pending.principalId]);
+ await assert.rejects(reconcile(),/rollback/);await admin.query('UPDATE orgmaster_contract.central_authority_fixture_v1 SET mapping_version=16,auth_epoch=1 WHERE principal_id=$1',[pending.principalId]);
+ await assert.rejects(reconcile(),/global change/);await admin.query('UPDATE orgmaster_contract.central_authority_fixture_v1 SET auth_epoch=0,active=false WHERE principal_id=$1',[pending.principalId]);
+ await assert.rejects(reconcile(),/pending/);await admin.query('UPDATE orgmaster_contract.central_authority_fixture_v1 SET active=true,employee_id=$2 WHERE principal_id=$1',[pending.principalId,'wrong-employee']);
+ await assert.rejects(reconcile(),/Canonical identity/);await admin.query('UPDATE orgmaster_contract.central_authority_fixture_v1 SET employee_id=$2 WHERE principal_id=$1',[pending.principalId,pending.employeeId]);
+ results.push('normal reconcile and callbacks reject publication rollback, global epoch drift, pending publication and changed Employee');
+ await admin.query('BEGIN');try{
+  await admin.query('UPDATE projed_local.people SET authority_bound=false WHERE principal_id=$1',[pending.principalId]);
+  await assert.rejects(reconcileCentralPeople(admin,[{...pending,mappingRevision:'15',authEpoch:0}]),/established identity/);
+ }finally{await admin.query('ROLLBACK');}
+ assert.equal((await admin.query('SELECT authority_bound FROM projed_local.people WHERE principal_id=$1',[pending.principalId])).rows[0].authority_bound,true);
+ results.push('historical verified Sessions prevent placeholder reuse and transaction rollback preserves the original binding');
+ const partial={...pending,identitySubject:'partial-'+suffix,principalId:'partial-'+suffix,localUserId:randomUUID()};
+ await seedCentralPeople(admin,[partial],true);await admin.query('INSERT INTO orgmaster_contract.central_authority_fixture_v1 VALUES($1,$2,16,0,true)',[partial.principalId,partial.employeeId]);
+ await assert.rejects(reconcile([partial,{...pending,employeeId:'wrong'}]),/Immutable central identity/);
+ assert.equal((await admin.query('SELECT authority_bound FROM projed_local.people WHERE principal_id=$1',[partial.principalId])).rows[0].authority_bound,false);
+ assert.equal((await admin.query('SELECT 1 FROM projed_contract.v_principal_session_fences_v1 WHERE principal_id=$1',[partial.principalId])).rowCount,0);
+ results.push('first-bind expected-placeholder CAS rejects drift and a later batch identity failure rolls back earlier binding and fence');
  const original=await login(people[0]),unrelated=await login(people[1]);
  assert.ok((await snapshot(original)).applicationAdministration);
  const oldIntent=await start(people[0]),otherIntent=await start(people[1]);
@@ -101,6 +165,7 @@ try {
  const empty=(await publisherQuery('SELECT * FROM projed_contract.invalidate_principal_sessions_v1($1,$2,0)',['never-logged-'+suffix,randomUUID()])).rows[0];assert.equal(empty.invalidated_accounts,0);assert.equal(empty.generation,'1');
  results.push('never-logged Principal returns valid zero count and still records admission fence');
  const runtime=new pg.Client({host:'127.0.0.1',port:settings.databasePort,user:'projed_runtime_disposable',password:settings.rolePasswords.projed_runtime_disposable,database:settings.databaseName});await runtime.connect();try{
+  await assert.rejects(runtime.query('UPDATE projed_local.people SET authority_bound=false'),error=>error.code==='42501');
   await assert.rejects(runtime.query('SELECT projed_contract.invalidate_principal_sessions_v1($1)',[principal]),error=>error.code==='42501');
   await assert.rejects(runtime.query('UPDATE projed_core.principal_session_fence_clock_v1 SET cursor=0'),error=>error.code==='42501');
   const liveHash=createHash('sha256').update(upgraded.split('=')[1]).digest('hex');
@@ -124,4 +189,4 @@ try {
  results.push('original global epoch CAS still rejects old identity/handoff; exact new global epoch login works through Platform caller grant');
  writeFileSync('output/local-host/principal-fence.json',JSON.stringify({status:'PASS',scope:'SYNTHETIC_OWNER_REAL_POSTGRES_AND_NATIVE_HTTP',wire:'unchanged jenfu.local-host-handoff.v1 authorization:null',results,principal,exchanges,otherApplicationRuntime:'NOT_TESTED_HERE; central integration owns actual other-App Session evidence'},null,2));
  console.log(JSON.stringify({status:'PASS',results}));
-}finally{child.stdin.write('stop\n');await Promise.race([new Promise(done=>child.once('exit',done)),wait(10000)]);if(child.exitCode===null)throw Error('Task runtime did not close normally');await new Promise(done=>broker.close(done));writeFileSync('output/local-host/principal-fence-runtime.log',log);await admin.end();}
+}finally{writeFileSync('output/local-host/principal-fence-runtime.log',log);if(child.exitCode===null){child.stdin.write('stop\n');await Promise.race([new Promise(done=>child.once('exit',done)),wait(10000)]);}await new Promise(done=>broker.close(done));writeFileSync('output/local-host/principal-fence-runtime.log',log);await admin.end();if(child.exitCode===null)throw Error('Task runtime did not close normally');}
