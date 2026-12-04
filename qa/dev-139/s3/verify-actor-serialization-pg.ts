@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import pg, { type PoolClient, type QueryResultRow } from 'pg';
 
 import { runActorTransaction, type ServerActorV1 } from '../../../server/actorTransaction.js';
@@ -235,7 +236,8 @@ export async function verifyActorSerializationPostgres(
 
 
 /** Revocation committed ahead of a queued reader must deny its callback. */
-async function verifyQueuedReadRevocation(database: RuntimeDatabase, config: RuntimeConfig, actor: ServerActorV1) {
+async function verifyQueuedReadRevocation(database: RuntimeDatabase, config: RuntimeConfig, templateActor: ServerActorV1) {
+  const actor = { ...templateActor, localUserId: randomUUID(), contextId: randomUUID() };
   const adminUrl = new URL(process.env.PROJED_QA_MEETING_ADMIN_URL ?? 'invalid:');
   const runtimeUrl = new URL(config.databaseUrl);
   assert.ok(adminUrl.protocol === 'postgresql:' && adminUrl.hostname === '127.0.0.1'
@@ -246,19 +248,18 @@ async function verifyQueuedReadRevocation(database: RuntimeDatabase, config: Run
   await admin.connect();
   let reader: Promise<unknown> | undefined;
   let entered = false;
-  let changed = false;
-  let original: { active: boolean; revision: string } | undefined;
   try {
     const identity = await admin.query<{ valid: boolean }>(
       "SELECT current_database()=$1 AND session_user='postgres' AND inet_server_addr()='127.0.0.1'::inet AS valid",
       [config.binding.databaseName]);
     assert.equal(identity.rows[0]?.valid, true);
+    // Own fixture: revocation revisions are monotonic. Never rewind the
+    // shared actors' guards to make later cases pass. The nonce DB owns cleanup.
+    await admin.query('INSERT INTO projed_core.profiles(id) VALUES($1)', [actor.localUserId]);
+    await admin.query('INSERT INTO projed_core.account_authorization_guards(local_user_id,active,revision) VALUES($1,true,1)', [actor.localUserId]);
+    await runActorTransaction(database, config, actor, port => port.query('SELECT 1'), { readOnly: true });
     await admin.query('BEGIN');
     await admin.query("SELECT pg_advisory_xact_lock(hashtextextended('projed:runtime-transaction:v1', 0))");
-    const guard = await admin.query<{ active: boolean; revision: string }>(
-      'SELECT active, revision::text FROM projed_core.account_authorization_guards WHERE local_user_id=$1', [actor.localUserId]);
-    original = guard.rows[0];
-    assert.ok(original);
     await admin.query('UPDATE projed_core.account_authorization_guards SET active=false,revision=revision+1 WHERE local_user_id=$1', [actor.localUserId]);
     const marker = (await admin.query<{ marker: Date }>('SELECT clock_timestamp() AS marker')).rows[0]!.marker;
     reader = runActorTransaction(database, config, actor, async () => { entered = true; }, { readOnly: true });
@@ -275,15 +276,11 @@ async function verifyQueuedReadRevocation(database: RuntimeDatabase, config: Run
       assert.equal(entered, false);
     } finally { monitor.release(); }
     await admin.query('COMMIT');
-    changed = true;
     await assert.rejects(reader, (error: unknown) => error instanceof KernelError && error.code === 'ACCESS_DENIED');
     assert.equal(entered, false, 'revoked reader must never enter its callback');
   } finally {
     await admin.query('ROLLBACK');
     if (reader) await Promise.allSettled([reader]);
-    if (changed && original) await admin.query(
-      'UPDATE projed_core.account_authorization_guards SET active=$2,revision=$3 WHERE local_user_id=$1',
-      [actor.localUserId, original.active, original.revision]);
     await admin.end();
   }
 }
