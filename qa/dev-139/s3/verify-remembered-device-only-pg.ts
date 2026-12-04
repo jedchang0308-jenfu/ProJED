@@ -68,7 +68,7 @@ try{
   return {client,release:(destroy?:boolean)=>{client.query=original;lease.release(destroy);}};
  }} as unknown as RuntimeDatabase;
  const renewing=new PostgresAppSessionStore(heldDatabase).renewSession(probe,Date.now());
- void renewing.catch(()=>undefined);let revoking:Promise<void>|undefined;
+ void renewing.catch(()=>undefined);let revoking:Promise<boolean>|undefined;
  try{
   let timer:ReturnType<typeof setTimeout>|undefined;
   try{await Promise.race([locked,new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new Error('RENEWAL_APP_LOCK_TIMEOUT')),1000)})]);}
