@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import type { PoolClient } from 'pg';
 import {
   PROJED_ADMINISTRATION_VERSION,PROJED_ADMINISTRATION_PROFILE,PROJED_ADMINISTRATION_SHA256,
-  validateApplicationAdministrator,
+  validateApplicationAdministrator,readApplicationAdministrator,
 } from '../../../server/applicationAdministration.js';
 
 const identity = {principalId:'principal-admin',employeeId:'employee-admin'};
@@ -22,6 +23,24 @@ function canonical(value: unknown): unknown {
     Object.keys(value).sort().map(key => [key,canonical((value as Record<string,unknown>)[key])]));
   return value;
 }
+
+test('an immutable personal Principal resolves its explicit App grant from the typed owner projection',async() => {
+  const client={query:async(_sql:string,values:unknown[])=>{
+    assert.deepEqual(values,[identity.principalId,null]);return {rows:[grant()]};
+  }} as unknown as PoolClient;
+  const administration=await readApplicationAdministrator(client,{principalId:identity.principalId,employeeId:null});
+  assert.equal(administration?.principalId,identity.principalId);
+  assert.equal(administration?.employeeId,identity.employeeId);
+  assert.equal(administration?.roleCode,'application_system_admin');
+});
+
+test('personal identity without an exact single ProJED projection gains no administration',async() => {
+  const read=(rows:unknown[])=>readApplicationAdministrator({query:async()=>({rows})} as unknown as PoolClient,
+    {principalId:identity.principalId,employeeId:null});
+  assert.equal(await read([]),null);
+  for(const rows of [[grant(),grant()],[{...grant(),principal_id:'other'}],[{...grant(),application_id:'ai-pdm'}],
+    [{...grant(),employee_id:''}],[{...grant(),status:'revoked'}]])await assert.rejects(read(rows));
+});
 test('ProJED full-access definition is pinned to its canonical content',() => {
   const source = JSON.parse(readFileSync('config/access-control/projed-administrative-capability-definition.v1.json','utf8'));
   assert.equal(createHash('sha256').update(JSON.stringify(canonical(source))).digest('hex'),PROJED_ADMINISTRATION_SHA256);

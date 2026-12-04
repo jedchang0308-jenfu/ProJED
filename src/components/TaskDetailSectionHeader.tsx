@@ -4,13 +4,15 @@ type SectionContainerProps = Omit<HTMLAttributes<HTMLDivElement>, 'className'>;
 
 type SectionHeaderProps = SectionContainerProps & {
   titleContent: ReactNode;
+  titleAccessory?: ReactNode;
 };
 
-export function TaskDetailSectionHeader({ titleContent, children, ...props }: SectionHeaderProps) {
+export function TaskDetailSectionHeader({ titleContent, titleAccessory, children, ...props }: SectionHeaderProps) {
   return (
-    <div {...props} className="relative mb-1 flex min-w-0 flex-wrap items-center gap-1 md:flex-nowrap">
-      <div className="flex h-9 w-[60pt] shrink-0 items-center whitespace-nowrap text-sm font-semibold text-slate-800 md:h-7">
+    <div {...props} className={`relative mb-1 flex min-w-0 flex-wrap items-center gap-1 md:flex-nowrap ${titleAccessory ? 'has-[[data-task-purpose-guidance]:popover-open]:pb-[var(--purpose-guidance-space,0px)]' : ''}`}>
+      <div className={`flex h-9 shrink-0 items-center whitespace-nowrap text-sm font-semibold text-slate-800 md:h-7 ${titleAccessory ? 'w-auto gap-1' : 'w-[60pt]'}`}>
         {titleContent}
+        {titleAccessory}
       </div>
       {children}
     </div>

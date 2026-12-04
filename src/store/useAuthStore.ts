@@ -5,6 +5,7 @@ import { clearMeetingDraftRecoveryForUser } from '../services/meetingDraftRecove
 import { markRecordSessionLogout, cancelRecordSessionLogout } from '../services/recordSessionProtection';
 import type { AuthStore } from '../types';
 import { HttpApiError } from '../services/httpApi/httpApiClient';
+import { httpApiClient } from '../services/httpApi/backend';
 
 let authGeneration = 0;
 let loginController: AbortController | undefined;
@@ -80,6 +81,17 @@ const useAuthStore = create<AuthStore>((set, get) => ({
     }
   },
 }));
+
+if (isHttpBackend) {
+  httpApiClient.subscribeSessionFailure(actor => {
+    const user = useAuthStore.getState().user;
+    if (!user || user.uid !== actor.accountId || !('authContextId' in user) || user.authContextId !== actor.contextId) return;
+    ++authGeneration;
+    clearLoginAttempt();
+    httpApiClient.clearExpectedActor(actor);
+    useAuthStore.setState({ user: null, loading: false, signingIn: false, error: '登入已失效，請重新登入。' });
+  });
+}
 
 // The HTTP callback runs on the server. One Session read resolves the initial
 // state; a second bootstrap response could overwrite a newer login or denial.

@@ -119,7 +119,7 @@ const draftEditor = installQuickDraftEditor(titleInput, state => {
   draftRetry.textContent = state === 'conflict' ? '另存本機副本' : '重試本機保存';
 });
 draftRetry.addEventListener('click', () => { void draftEditor.retry(); });
-let rememberDeviceOnLogin = false;
+let rememberDeviceOnLogin = true;
 const createRememberDeviceChoice = () => {
   const label = document.createElement('label');
   const input = document.createElement('input');
@@ -132,7 +132,7 @@ const createRememberDeviceChoice = () => {
       choice.checked = rememberDeviceOnLogin;
     });
   });
-  label.append(input, '在此裝置保持登入（僅限個人裝置）');
+  label.append(input, '在此裝置保持登入（共用裝置請勿勾選）');
   return label;
 };
 const setAuthStatus = (text: string, showLogin: boolean, showLogout = false) => {

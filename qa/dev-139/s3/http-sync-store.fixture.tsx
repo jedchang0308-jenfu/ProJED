@@ -33,7 +33,16 @@ httpDomainWriteService.updateTag = async () => slowOldMutation;
 
 // These service responses model already-parsed HTTP results waiting on other
 // store loaders. The HTTP actor guard cannot retract such earlier results.
-httpCollaborationService.listResourceRevisions = async () => [];
+let deferRevisionRead = false;
+let revisionReadCount = 0;
+httpCollaborationService.listResourceRevisions = async () => {
+  revisionReadCount += 1;
+  if (deferRevisionRead) {
+    deferRevisionRead = false;
+    return httpApiClient.request('/api/v1/fixture-deferred-poll');
+  }
+  return [];
+};
 httpDomainReadService.listWorkspaces = async () => {
   const user = useAuthStore.getState().user;
   indexContexts.push(user && 'authContextId' in user ? String(user.authContextId) : 'unknown');
@@ -76,7 +85,12 @@ const fixture = {
   },
   async releaseEarlierARead() { releaseMembers(); await new Promise(resolve => setTimeout(resolve, 0)); },
   snapshot() {
-    return { workspaces: useBoardStore.getState().workspaces, nodes: Object.values(useWbsStore.getState().nodes), tags: useTagStore.getState().tags, oldTasksRead, oldTaskReadCount, indexContexts };
+    return { workspaces: useBoardStore.getState().workspaces, nodes: Object.values(useWbsStore.getState().nodes), tags: useTagStore.getState().tags, oldTasksRead, oldTaskReadCount, indexContexts,
+      userId: useAuthStore.getState().user?.uid ?? null, actor: httpApiClient.getExpectedActor(), revisionReadCount };
+  },
+  deferNextPoll() {
+    deferRevisionRead = true;
+    window.dispatchEvent(new Event('focus'));
   },
   startOldTagLoad() { deferOldTags = true; oldTagLoad = useTagStore.getState().loadTags('ws-A'); },
   loadNewTags() { return useTagStore.getState().loadTags('ws-B'); },

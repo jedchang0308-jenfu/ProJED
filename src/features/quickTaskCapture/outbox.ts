@@ -401,7 +401,8 @@ export const prepareQuickCapturesForSync = async (accountId: string) => {
   const records = await listQuickCaptures(accountId);
   for (const record of records) {
     const legacy = record.state === 'synced' && !await hasMatchingReceiptHash(record);
-    if (!legacy && record.state !== 'failed_auth') continue;
+    const legacyAuthFailure = record.state === 'failed_permanent' && record.lastErrorCode === 'ACTOR_CHANGED';
+    if (!legacy && !legacyAuthFailure && record.state !== 'failed_auth') continue;
     await transaction(QUICK_CAPTURE_STORE, 'readwrite', tx => {
       const store = tx.objectStore(QUICK_CAPTURE_STORE), request = store.get(record.captureId);
       request.onsuccess = () => {

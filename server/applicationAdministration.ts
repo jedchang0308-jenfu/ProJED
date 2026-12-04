@@ -24,8 +24,10 @@ export type ApplicationAdministratorReader = (
 
 /** Reads only the exact app-scoped owner projection while creating a Session. */
 export const readApplicationAdministrator: ApplicationAdministratorReader = async (client, identity) => {
-  if (identity.employeeId === null) return null;
-  return readAdministratorProjection(client,identity.principalId,identity.employeeId);
+  // A personal Principal remains immutable after an employee link is published.
+  // The typed owner projection supplies the grant's Employee binding, as it does
+  // for Calendar; a missing/ambiguous projection never confers administration.
+  return readAdministratorProjection(client,identity.principalId,identity.employeeId ?? undefined);
 };
 
 /** Machine Calendar authority already resolved the current immutable Google/Principal pair. */

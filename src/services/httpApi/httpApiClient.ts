@@ -204,6 +204,7 @@ export class HttpApiClient {
   private expectedActor: HttpExpectedActor | null = null;
   private bindingRevision = 0;
   private readonly actorListeners = new Set<() => void>();
+  private readonly sessionFailureListeners = new Set<(actor: Readonly<HttpExpectedActor>) => void>();
   private activeJsonRequests = 0;
   private readonly queuedJsonRequests: Array<() => void> = [];
   private readonly sharedReads = new Map<string, Promise<unknown>>();
@@ -211,12 +212,37 @@ export class HttpApiClient {
   constructor(private readonly fetcher: HttpApiFetch = globalThis.fetch.bind(globalThis)) {}
 
   getExpectedActor = (): Readonly<HttpExpectedActor> | null => this.expectedActor;
+  subscribeSessionFailure = (listener: (actor: Readonly<HttpExpectedActor>) => void): (() => void) => {
+    this.sessionFailureListeners.add(listener);
+    return () => { this.sessionFailureListeners.delete(listener); };
+  };
   subscribeExpectedActor = (listener: () => void): (() => void) => {
     this.actorListeners.add(listener);
     return () => { this.actorListeners.delete(listener); };
   };
   private notifyActorChange(): void {
     for (const listener of this.actorListeners) { try { listener(); } catch { /* Observers do not alter auth results. */ } }
+  }
+
+  private rejectForActor(error: HttpApiError, actor: Readonly<HttpExpectedActor> | null): never {
+    const sessionFailed = (error.status === 401 && (error.code === 'IDENTITY_INVALID' || error.code === 'ACTOR_INVALID'))
+      || (error.status === 409 && error.code === 'ACTOR_CHANGED' && error.requestId !== null);
+    if (actor && sessionFailed && this.expectedActor?.accountId === actor.accountId
+        && this.expectedActor.contextId === actor.contextId) {
+      for (const listener of this.sessionFailureListeners) {
+        try { listener(actor); } catch { /* Recovery observers must preserve the request result. */ }
+      }
+    }
+    throw error;
+  }
+
+  private async rejectAudioResponse(response: Response, actor: Readonly<HttpExpectedActor>): Promise<never> {
+    try { return await throwMeetingAudioResponseError(response); }
+    catch (error) {
+      this.assertExpectedActorUnchanged(actor);
+      if (error instanceof HttpApiError) return this.rejectForActor(error, actor);
+      throw error;
+    }
   }
 
   private scheduleJsonRequest<T>(run: () => Promise<T>, signal?: AbortSignal): Promise<T> {
@@ -311,7 +337,7 @@ export class HttpApiClient {
       return requestFailure(error);
     }
     await this.assertAudioResponseActor(actor,response);
-    if (!response.ok) return throwMeetingAudioResponseError(response);
+    if (!response.ok) return this.rejectAudioResponse(response, actor);
     if (response.status !== 200) {
       await cancelResponseBody(response);
       throw invalidResponse(response);
@@ -348,7 +374,7 @@ export class HttpApiClient {
       return requestFailure(error);
     }
     await this.assertAudioResponseActor(actor,response);
-    if (!response.ok) return throwMeetingAudioResponseError(response);
+    if (!response.ok) return this.rejectAudioResponse(response, actor);
     if (response.status !== 200) {
       await cancelResponseBody(response);
       throw invalidResponse(response);
@@ -428,7 +454,7 @@ export class HttpApiClient {
       if (response.status === 204) return undefined as T;
       const payload = await parseJson(response);
       assertBinding();
-      if (!response.ok) throw errorFromResponse(response, payload);
+      if (!response.ok) return this.rejectForActor(errorFromResponse(response, payload), expectedActor);
       return payload as T;
     };
 

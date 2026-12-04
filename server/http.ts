@@ -190,6 +190,7 @@ export interface KernelHttpOptions {
 }
 
 function writeAuthResult(
+  request: IncomingMessage,
   response: ServerResponse,
   result: { status?: number; body?: unknown; headers?: Readonly<Record<string, string>> },
   requestId: string,
@@ -197,6 +198,26 @@ function writeAuthResult(
   const status = result.status ?? 200;
   if (!Number.isInteger(status) || status < 200 || status > 599 || [204, 205, 304].includes(status)) {
     throw new Error('Invalid auth response status');
+  }
+  // An OAuth callback is a document navigation. Keep API failures machine-readable,
+  // but give a failed navigation a way back without replaying its one-time code,
+  // trusting a return URL, or clearing a newer Session shared by another tab.
+  const browserCallback = request.method === 'GET'
+    && request.url?.split('?', 1)[0] === '/api/auth/jenfu-sso/callback'
+    && (request.headers['sec-fetch-mode'] === 'navigate'
+      || request.headers.accept?.split(',').some(value => value.trim().split(';', 1)[0] === 'text/html'));
+  if (browserCallback && status >= 400) {
+    response.writeHead(status, {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+      'x-request-id': requestId,
+      ...safeResponseHeaders(result.headers),
+      'referrer-policy': 'no-referrer',
+      'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    });
+    response.end(`<!doctype html><html lang="zh-Hant"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ProJED 登入</title><style>body{margin:0;background:#f8fafc;color:#0f172a;font:16px/1.6 system-ui,sans-serif}main{max-width:28rem;margin:15vh auto;padding:2rem}h1{font-size:1.5rem}a{display:inline-block;padding:.7rem 1rem;color:#fff;background:#0f766e;border-radius:.5rem;text-decoration:none}a:focus-visible{outline:3px solid #2563eb;outline-offset:3px}.quick{display:block;width:fit-content;margin-top:1rem;padding:0;color:#0f766e;background:none}</style></head><body><main><h1>${status >= 500 ? '暫時無法完成登入' : '這次登入未完成'}</h1><p>${status >= 500 ? '請稍後返回登入，再試一次。' : '登入連結可能已失效，請返回登入重試。'}</p><a href="/">返回登入</a><a class="quick" href="/quick-task/">開啟建待辦</a></main></body></html>`);
+    return;
   }
   const body = JSON.stringify(result.body ?? null);
   response.writeHead(status, {
@@ -290,7 +311,7 @@ export function createKernelHttpServer(
         if (!auth || typeof auth.matched !== 'boolean') throw new Error('Invalid auth dispatcher result');
         if (auth.matched) {
           try {
-            writeAuthResult(response, auth, requestId);
+            writeAuthResult(request, response, auth, requestId);
           } catch {
             authUnavailable(response, requestId);
           }

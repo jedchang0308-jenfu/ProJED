@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowLeft, ArrowRight, ArrowUp, ChevronDown, Ellipsis, Plus } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ArrowUp, ChevronDown, Plus } from 'lucide-react';
 import { DndContext, pointerWithin, type DragEndEvent, type DragOverEvent, useDroppable } from '@dnd-kit/core';
 import type { TaskNode } from '../types';
 import type { TaskTrackingReference } from '../features/taskTracking/types';
@@ -17,9 +17,62 @@ import { TaskDragPresenter } from './Wbs/taskDrag/TaskDragPresenter';
 import { MobileTaskActionContext } from './Wbs/mobileTaskActionContext';
 import { KanbanInsertionMarker } from './Wbs/KanbanInsertionMarker';
 import { TaskDetailSectionAction, TaskDetailSectionActions, TaskDetailSectionHeader } from './TaskDetailSectionHeader';
+import { useTaskInteractionBinding } from '../interactions/task/useTaskInteractionBinding';
+import { TaskInteractionScope } from '../interactions/task/TaskInteractionScope';
 
 const EMPTY_IDS: string[] = [];
 const TASK_CHILD_DROP_RETAIN_MARGIN_PX = 32;
+
+type TaskMapTaskRowProps = React.HTMLAttributes<HTMLDivElement> & {
+  task: TaskNode;
+  trackingReference?: TaskTrackingReference | null;
+};
+
+const TaskMapTaskRow = ({ task, trackingReference, children, ...props }: TaskMapTaskRowProps) => {
+  const permissions = useTaskPlacementPermissions(task, trackingReference);
+  const placementId = trackingReference?.id || primaryPlacementId(task.id);
+  const interaction = useTaskInteractionBinding({
+    taskId: task.id,
+    title: task.title,
+    trackingReferenceId: trackingReference?.id,
+    surfaceId: 'task-details.subtask-row',
+    nodeRole: task.nodeType || 'task',
+    placementContext: {
+      taskId: task.id,
+      placementId,
+      placementKind: trackingReference ? 'tracking_reference' : 'primary',
+      boardId: trackingReference?.boardId || task.boardId,
+      parentPlacementId: trackingReference
+        ? trackingReference.parentPlacementId
+        : task.parentId ? primaryPlacementId(task.parentId) : null,
+      canEditCanonicalTask: permissions.canEditTask,
+      canManageReferenceHere: permissions.canManageTaskReference,
+    },
+  });
+
+  return (
+    <div
+      {...props}
+      tabIndex={0}
+      data-task-id={task.id}
+      data-task-placement-id={placementId}
+      onContextMenu={event => {
+        event.preventDefault();
+        event.stopPropagation();
+        void interaction.openMenu({ x: event.clientX, y: event.clientY });
+      }}
+      onKeyDown={event => {
+        if (event.key !== 'F10' || !event.shiftKey) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const bounds = event.currentTarget.getBoundingClientRect();
+        void interaction.openMenu({ x: bounds.left + 12, y: bounds.top + 12 });
+      }}
+    >
+      {children}
+    </div>
+  );
+};
 
 type TaskDetailsSubtaskDragHostProps = {
   rootTask: TaskNode;
@@ -335,8 +388,6 @@ export const TaskDetailsSubtaskSection: React.FC<TaskDetailsSubtaskSectionProps>
   onOpenDetails,
 }) => {
   const headingId = React.useId();
-  const pathId = React.useId();
-  const [isPathExpanded, setIsPathExpanded] = React.useState(false);
   const parent = ancestorPath[ancestorPath.length - 1];
   const navigationActions = [
     { icon: ArrowLeft, label: '返回上一個任務', marker: 'data-task-details-history-back', action: onBack },
@@ -366,14 +417,9 @@ export const TaskDetailsSubtaskSection: React.FC<TaskDetailsSubtaskSectionProps>
   }, [childIds, node.boardId, nodes, rootPlacementId, trackingReference, trackingReferences]);
 
   return (
-    <section className="task-details-task-map mt-4 min-w-0" aria-labelledby={headingId} data-task-details-subtasks="true" data-task-details-task-map="true">
-      <TaskDetailSectionHeader titleContent={<h3 id={headingId}>任務地圖</h3>} />
-      <div
-        id="task-details-subtask-panel"
-        className="min-w-0 rounded-lg border border-slate-200 bg-white px-2 pb-1"
-        data-task-details-subtask-panel="true"
-      >
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 border-b border-slate-200 py-1" data-task-details-navigation-row="true">
+    <TaskInteractionScope hostMode="board" enablePlacementHoverSync={false}>
+      <section className="task-details-task-map mt-4 min-w-0" aria-labelledby={headingId} data-task-details-subtasks="true" data-task-details-task-map="true">
+        <TaskDetailSectionHeader titleContent={<h3 id={headingId}>任務地圖</h3>}>
           <div className="flex shrink-0 items-center gap-1" role="group" aria-label="任務導覽" data-task-details-navigation="true">
             {navigationActions.map(({ icon: Icon, label, marker, action }) => (
               <button
@@ -390,97 +436,85 @@ export const TaskDetailsSubtaskSection: React.FC<TaskDetailsSubtaskSectionProps>
               </button>
             ))}
           </div>
-          {ancestorPath.length > 1 ? (
-            <button
-              type="button"
-              className="task-details-task-map-path-toggle h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 focus-visible:outline focus-visible:outline-primary"
-              aria-label={isPathExpanded ? '收合父任務路徑' : '展開完整父任務路徑'}
-              aria-controls={pathId}
-              aria-expanded={isPathExpanded}
-              onClick={() => setIsPathExpanded(expanded => !expanded)}
-            >
-              {isPathExpanded ? <ChevronDown size={14} aria-hidden="true" /> : <Ellipsis size={14} aria-hidden="true" />}
-            </button>
-          ) : null}
-          {parent ? (
-            <nav
-              id={pathId}
-              aria-label="任務完整位置"
-              className="task-details-task-map-path flex min-w-0 flex-1 items-center gap-x-1 text-xs font-medium text-slate-500"
-              data-task-details-parent-path="true"
-              data-expanded={isPathExpanded}
-            >
-              {ancestorPath.map((ancestor, index) => {
-                const taskTitle = ancestor.task.title || '未命名任務';
-                return (
-                  <React.Fragment key={ancestor.placementId}>
-                    {index > 0 ? (
-                      <span className="task-details-task-map-earlier shrink-0 text-slate-400" aria-hidden="true">/</span>
-                    ) : null}
-                    <button
-                      type="button"
-                      disabled={navigationPending || !onNavigateToAncestor}
-                      onClick={() => onNavigateToAncestor?.(ancestor)}
-                      aria-label={`開啟上層任務：${taskTitle}`}
-                      title={taskTitle}
-                      className={`task-details-task-map-crumb min-w-0 truncate rounded px-0.5 text-left enabled:hover:underline focus-visible:outline focus-visible:outline-primary ${ancestor === parent ? '' : 'task-details-task-map-earlier'}`}
-                      data-task-details-parent-name="true"
-                      data-task-details-parent-link="true"
-                      data-task-details-parent-id={ancestor.task.id}
-                      data-task-id={ancestor.task.id}
-                      data-task-description-hover-trigger={ancestor.task.description?.trim() ? 'true' : undefined}
-                    >
-                      {taskTitle}
-                    </button>
-                  </React.Fragment>
-                );
-              })}
-            </nav>
-          ) : null}
-        </div>
-        <div className="task-details-task-map-tree min-w-0 pt-1">
-          <div className="task-details-task-map-current relative flex min-w-0 items-center gap-1.5" data-has-children={childCount > 0} aria-current="location">
-            <span className="task-tree-dot task-details-task-map-origin" aria-hidden="true" />
-            <strong className="min-w-0 break-words text-sm font-bold text-black">現在任務位置</strong>
-            <TaskDetailSectionActions data-task-details-task-map-actions="true">
-              <TaskDetailSectionAction
-                onClick={() => onCreateChild?.(node.id)}
-                disabled={navigationPending || !canCreateTask || !onCreateChild}
-                className="rounded-[5px]"
-                title="新增子任務"
-                aria-label="新增子任務"
-                data-task-details-add-subtask="true"
+        </TaskDetailSectionHeader>
+        <div
+          id="task-details-subtask-panel"
+          className="min-w-0 rounded-lg border border-slate-200 bg-white px-2 pb-1"
+          data-task-details-subtask-panel="true"
+        >
+          <div className="task-details-task-map-tree min-w-0 pt-1">
+            {ancestorPath.map((ancestor, index) => (
+              <TaskMapTaskRow
+                key={ancestor.placementId}
+                task={ancestor.task}
+                trackingReference={trackingReferences.find(reference => reference.id === ancestor.trackingReferenceId && !reference.removedAt)}
+                className="task-details-task-map-current relative flex min-w-0 items-center"
+                style={{ marginInlineStart: `calc(var(--task-map-indent) * ${index})` }}
+                data-task-details-tree-ancestor={ancestor.task.id}
+                data-has-parent={index > 0}
+                data-has-children="true"
               >
-                <Plus size={14} aria-hidden="true" />
-              </TaskDetailSectionAction>
-            </TaskDetailSectionActions>
+                <span className="task-tree-dot task-details-task-map-origin" aria-hidden="true" />
+                <button
+                  type="button"
+                  disabled={navigationPending || !onNavigateToAncestor}
+                  onClick={() => onNavigateToAncestor?.(ancestor)}
+                  aria-label={`開啟上層任務：${ancestor.task.title || '未命名任務'}`}
+                  className="min-w-0 rounded px-2 py-1 text-left text-sm font-medium text-slate-600 [overflow-wrap:anywhere] enabled:hover:bg-slate-100 enabled:hover:text-blue-700 focus-visible:outline focus-visible:outline-primary"
+                >
+                  {ancestor.task.title || '未命名任務'}
+                </button>
+              </TaskMapTaskRow>
+            ))}
+            <div style={{ marginInlineStart: `calc(var(--task-map-indent) * ${ancestorPath.length})` }}>
+              <TaskMapTaskRow task={node} trackingReference={trackingReference} className="task-details-task-map-current relative flex min-w-0 items-center gap-1.5" data-has-parent={ancestorPath.length > 0} data-has-children={childCount > 0} aria-current="location">
+                <span className="task-tree-dot task-details-task-map-origin" aria-hidden="true" />
+                <strong
+                  className="min-w-0 max-w-full break-words rounded-md bg-blue-50 px-2 py-1 text-sm font-semibold text-blue-900 ring-1 ring-inset ring-blue-100"
+                  title={node.title || '未命名任務'}
+                  data-task-details-current-task-name="true"
+                >
+                  {node.title || '未命名任務'}
+                </strong>
+                <TaskDetailSectionActions data-task-details-task-map-actions="true">
+                  <TaskDetailSectionAction
+                    onClick={() => onCreateChild?.(node.id)}
+                    disabled={navigationPending || !canCreateTask || !onCreateChild}
+                    className="rounded-[5px]"
+                    title="新增子任務"
+                    aria-label="新增子任務"
+                    data-task-details-add-subtask="true"
+                  >
+                    <Plus size={14} aria-hidden="true" />
+                  </TaskDetailSectionAction>
+                </TaskDetailSectionActions>
+              </TaskMapTaskRow>
+              {childCount > 0 ? (
+                <TaskDetailsSubtaskDragHost
+                  rootTask={node}
+                  trackingReference={trackingReference}
+                  bodyRef={bodyRef}
+                  onOpenDetails={onOpenDetails}
+                />
+              ) : null}
+            </div>
           </div>
-          {childCount > 0 ? (
-            <TaskDetailsSubtaskDragHost
-              rootTask={node}
-              trackingReference={trackingReference}
-              bodyRef={bodyRef}
-              onOpenDetails={onOpenDetails}
-            />
-          ) : (
-            <p className="py-1 pl-6 text-xs text-slate-500" data-task-details-subtask-empty="true">尚無子任務</p>
-          )}
+          {dateDependencies.length > 0 ? (
+            <details className="group/task-dates ml-4 text-xs text-slate-500" data-task-details-task-map-date-dependencies="true">
+              <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded px-1 py-1.5 hover:bg-slate-100 focus-visible:outline focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
+                <span aria-hidden="true">⇢</span>
+                日期依賴
+                <ChevronDown size={12} aria-hidden="true" className="group-open/task-dates:rotate-180" />
+              </summary>
+              <ul className="ml-2 space-y-1 border-l border-dashed border-slate-300 pl-2">
+                {dateDependencies.map(({ id, from, to }) => (
+                  <li key={id} className="break-words">{from} → {to}</li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
         </div>
-        {dateDependencies.length > 0 ? (
-          <details className="group/task-dates ml-4 text-xs text-slate-500" data-task-details-task-map-date-dependencies="true">
-            <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded px-1 py-1.5 hover:bg-slate-100 focus-visible:outline focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
-              <span aria-hidden="true">⇢</span>
-              日期依賴
-              <ChevronDown size={12} aria-hidden="true" className="group-open/task-dates:rotate-180" />
-            </summary>
-            <ul className="ml-2 space-y-1 border-l border-dashed border-slate-300 pl-2">
-              {dateDependencies.map(({ id, from, to }) => (
-                <li key={id} className="break-words">{from} → {to}</li>
-              ))}
-            </ul>
-          </details>
-        ) : null}
-      </div>
-    </section>
+      </section>
+    </TaskInteractionScope>
   );
 };

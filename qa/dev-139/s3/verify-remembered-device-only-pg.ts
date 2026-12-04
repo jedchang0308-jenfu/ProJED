@@ -10,6 +10,7 @@ import { REMEMBERED_DEVICE_TTL_MS,type StoredLoginIntent } from '../../../server
 import { runActorTransaction,type ServerActorV1 } from '../../../server/actorTransaction.js';
 import type { ProducerVerifiedIdentity } from '../../../server/identityConsumer.js';
 import { publishSyntheticPrincipalState } from '../s2/principalStateFixture.js';
+import { readApplicationAdministrator } from '../../../server/applicationAdministration.js';
 
 const config=loadRuntimeConfig();const database=new RuntimeDatabase(config);const store=new PostgresAppSessionStore(database);
 assert.equal(config.env,'disposable');assert.match(config.binding.databaseName,/^dev139_s3_[a-f0-9]{32}$/u);
@@ -20,7 +21,7 @@ const admin=new pg.Client({connectionString:adminUrl.toString()});const checks:s
 const hash=()=>randomBytes(32).toString('hex');
 const actor=(s:Awaited<ReturnType<typeof store.complete>>):ServerActorV1=>({principalId:s.identity.principalId,localUserId:s.localUserId,entry:s.entry,
  contextId:s.contextId,sessionTokenHash:s.tokenHash,accountGuardRevision:s.accountGuardRevision,expiresAtMs:s.expiresAtMs});
-async function enroll(entry:'main'|'quick',rememberDevice=true,shortSource=false){
+async function enroll(entry:'main'|'quick',rememberDevice=true,shortSource=false,targetStore=store){
  const now=Date.now();const origin=entry==='main'?'https://projed.example.invalid':'https://quick.example.invalid';
  const row:StoredLoginIntent={tokenHash:hash(),stateHash:hash(),entry,publicOrigin:origin,returnPath:'/',oldSessionHash:null,
  codeVerifier:randomBytes(32).toString('base64url'),status:'pending',claimHash:null,completedSessionHash:null,expiresAtMs:now+300000,rememberDevice};
@@ -29,8 +30,8 @@ async function enroll(entry:'main'|'quick',rememberDevice=true,shortSource=false
  principalId:'principal:a',principalKind:'personal',employeeId:null,googleSubject:'synthetic-google-a',authEpoch:1,authenticatedAtMs:now-60000,
  revokedBeforeMs:null,issuedAtMs:now-1000,expiresAtMs:now+(shortSource?1000:60000),currentStateExpiresAtMs:now+(shortSource?1000:10000),
  sourceSessionExpiresAtMs:now+(shortSource?2000:8*60*60*1000),mappingRevision:'12'};
- await publishSyntheticPrincipalState(config,proof);await store.begin(row);const claim=hash();await store.claim(row.tokenHash,row.stateHash,claim,Date.now());
- return store.complete({tokenHash:row.tokenHash,stateHash:row.stateHash,claimHash:claim,sessionTokenHash:hash(),entry,contextId:randomUUID(),identity:proof,nowMs:Date.now()});
+ await publishSyntheticPrincipalState(config,proof);await targetStore.begin(row);const claim=hash();await targetStore.claim(row.tokenHash,row.stateHash,claim,Date.now());
+ return targetStore.complete({tokenHash:row.tokenHash,stateHash:row.stateHash,claimHash:claim,sessionTokenHash:hash(),entry,contextId:randomUUID(),identity:proof,nowMs:Date.now()});
 }
 try{
  await database.assertRuntimeBoundary(config.profile.migrations.map(({version,path})=>({version,checksum:sha256(readFileSync(path))})));
@@ -110,5 +111,31 @@ try{
  assert.equal(freshApp.identity.mappingRevision,appSession.identity.mappingRevision);
  await runActorTransaction(database,config,actor(freshApp),port=>port.query('SELECT 1'));
  checks.push('app-only-fence-v4-fresh-login-preserves-global-epoch-and-mapping');
+ // The personal v4 identity stays personal/null-Employee. An explicit typed
+ // owner App grant supplies its own exact Employee pin without relinking it.
+ await admin.query(readFileSync('scripts/local-host/admin-projection-fixture.sql','utf8'));
+ await admin.query('INSERT INTO orgmaster_contract.projed_administration_fixture_v1(principal_id,employee_id,grant_id) VALUES($1,$2,$3)',
+  ['principal:a','published-employee-a',randomUUID()]);
+ const administratorStore=new PostgresAppSessionStore(database,{readApplicationAdministrator});
+ const personalAdmin=await enroll('main',true,false,administratorStore);
+ assert.equal(personalAdmin.identity.principalKind,'personal');assert.equal(personalAdmin.identity.employeeId,null);
+ const adminSnapshot=(await admin.query('SELECT permission_snapshot FROM projed_core.app_sessions WHERE token_hash=$1',[personalAdmin.tokenHash])).rows[0].permission_snapshot;
+ assert.equal(adminSnapshot.applicationAdministration.principalId,personalAdmin.identity.principalId);
+ assert.equal(adminSnapshot.applicationAdministration.employeeId,'published-employee-a');
+ await runActorTransaction(database,config,actor(personalAdmin),async port=>{
+  assert.equal((await port.query('SELECT projed_core.actor_is_application_admin_v1() allowed')).rows[0]!.allowed,true);
+ });checks.push('personal-v4-explicit-appadmin-native-snapshot-without-identity-relink');
+ await admin.query('BEGIN');try{
+  await admin.query("UPDATE orgmaster_contract.projed_administration_fixture_v1 SET status='revoked' WHERE principal_id=$1",[personalAdmin.identity.principalId]);
+  await admin.query('SET LOCAL ROLE projed_owner_disposable');
+  await admin.query('SELECT projed_contract.invalidate_principal_sessions_v1($1)',[personalAdmin.identity.principalId]);
+  await admin.query('COMMIT');
+ }catch(error){await admin.query('ROLLBACK');throw error;}
+ await assert.rejects(runActorTransaction(database,config,actor(personalAdmin),port=>port.query('SELECT 1')));
+ const personalOrdinary=await enroll('main',true,false,administratorStore);
+ assert.equal(personalOrdinary.identity.employeeId,null);
+ const ordinarySnapshot=(await admin.query('SELECT permission_snapshot FROM projed_core.app_sessions WHERE token_hash=$1',[personalOrdinary.tokenHash])).rows[0].permission_snapshot;
+ assert.equal(ordinarySnapshot.applicationAdministration,undefined);
+ checks.push('personal-v4-appadmin-revocation-keeps-global-identity-and-denies-old-snapshot');
  console.log(JSON.stringify({status:'PASS',scope:'DEV143_DEVICE_SESSION_LOCAL_ACCEPTANCE',checks}));
 }finally{await admin.end();await database.end();}

@@ -1,5 +1,7 @@
 # ProJED Dev Task Control Board
 
+- **2026-12-04 / DEV-139 員工關係修復**：新增 OrgMaster verified employee-link reader，接入 Main／Quick 權限擷取、Calendar 與邀請接受，沿用原 UUID、Principal、membership／角色及資料；無 ProJED migration。相關契約與隔離驗證見 [SPEC-139 員工關係](specs/SPEC-139-projed-jenfu-platform-onboarding.md#verified-employee-link)。本輪為 source 交付，正式發布與實際帳號關係確認尚未執行。
+
 Active repo：`C:\VIBE CODING\ProJED\ProJED`。不要從 `C:\VIBE CODING\ProJED`
 外層遞迴讀取 sibling clone 或備份資料夾。
 
@@ -89,6 +91,8 @@ Active repo：`C:\VIBE CODING\ProJED\ProJED`。不要從 `C:\VIBE CODING\ProJED`
 ## DEV-139：ProJED 納入 Jenfu-Platform，Cloud Run／Cloud SQL 對齊並保留 Vite
 
 ### 2026-12-03 · JENFU/DEV-021 本機接入
+
+**2026-12-04 main 正常同步（209e9be，PR85／86 等合法更新）**。PR80 live mergeability 發現衝突後，先保存實測證據為8667130，再正常 merge origin/main，不 force／rebase。唯一文字衝突在 `sessionPermissions.ts`：保留 Appadmin 全權快照，合併 main 的 typed employeeLink 與既有邀請／Session recovery／Quick 更新；兩種快照欄位可共存。local central-test 使用 employee-kind，employee-link reader 分支不執行，上游計數及原 guard／global epoch／publication floor 路徑等價；已完成真中央撤回鏈不重跑。另補 personal/null-Employee wire 的明示 Appadmin grant 解析，沿既有 Calendar 的 exact-Principal typed owner 投影解析 Employee，不換 Principal／UUID／wire，不做同名連結；無投影／錯人／跨App／撤回仍拒絕。Org task source仍f401312、087 reader bytes／既有hash／ABI未變，沒有改其他 owner source 或新增consumer grants。型別及11個受影響單元案例通過；新增 nonce 真PG personal-v4 原生 Store／Appadmin 撤權案例與正常 CI結果另依實際執行收斂，未以 fake DB 當正式 Google。
 
 **2026-12-04 15:17 +08：真 Org synthetic Appadmin 撤回／恢復 CLOSED PASS。** sole writer 為 Org source `f401312163e11c4e5da1bc30153bf5ff21d763bc`／PID33552，正常 preview→commands→ACK，run=`projed-appadmin-20261204-01`。撤回 command `87446203-62de-4d2a-b2b4-921adf1e320d`、恢復 `26a59aa4-cdca-4eda-9f59-450d311bec99`，published version19→20→21、administration10→11→12，兩次 pending0。原 grant `aa093d47-ce92-41a8-abd7-6a37632609a0` 正常撤回，恢復正常建立新 grant `128ce0e2-23ed-434d-bb7a-8d101ee379f9`；admin 在此之前 workspace／board membership 各0，沒有普通成員 fallback。三人 local publication floor 固定19、actual canonical21、global epoch0，沒有逐階段改 fixture／reconcile／抬 epoch。native readback `output/local-host/real-org-final-native-readback.json`。
 

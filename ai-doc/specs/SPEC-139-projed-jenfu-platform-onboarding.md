@@ -1,5 +1,17 @@
 # SPEC-139：ProJED 納入 Jenfu-Platform 的產品與技術交接契約
 
+<a id="verified-employee-link"></a>
+
+## 既有個人帳號的員工關係（2026-12-04）
+
+共享看板已接受的舊邀請不等於外部協作資格。若 canonical personal Principal 與 OrgMaster managed Directory 的 Employee 是同一個 Google immutable subject，管理員可沿 OrgMaster DEV-057 的 verified 命令明確確認 `orgmaster.projed-employee-link.v1` 關係；ProJED 不自行以 Email、帳號顯示名稱或瀏覽器欄位判斷員工，不重寫原 Principal、Google proof、UUID 或既有業務資料。
+
+`captureSessionPermissions` 在 Main／Quick 登入及 managed Calendar 擷取現行權利時讀取此 additive contract。只有匹配 Principal＋Google subject、版本、有效 Employee 與 revision 的 ACTIVE 關係才採用原員工判斷路徑，仍受既有工作區／看板 membership 與 capability 限制；沒有關係或舊 owner 尚未發布 contract 時，不增加權限。已發布 contract 發生錯誤或資料不一致時拒絕該次擷取。既有 explicit external invitation 仍保留外部資格檢查。
+
+新增關係記錄在原 server Session permission snapshot；邀請預覽／接受讀取同 token、context、UUID、Principal 的有效 Session，不在每次業務寫入重新查上游。OrgMaster 在同交易撤銷舊 Session／guard；停用關係後，舊 Session 不可繼續使用，重新登入只保留個人既有權限。無 ProJED schema migration，也沒有搬移帳號、補建成員、提升角色或改寫歷史邀請。
+
+RD 驗證：`npm run verify:dev-139:s2:unit` 包含 contract 版本／錯配／失敗與 Session 綁定拒絕；跨 owner 的 `ORGMASTER/DEV-057` PostgreSQL 腳本實跑原 personal shared-member 失效、管理確認、Main／Quick 真 Session、Calendar 現行權利、內部邀請接受及逐列資料一致性。Google／Directory 為合成 fixture，正式個案、兩邊發布及實際管理員確認尚未執行。正式啟用須先完成 OrgMaster 082 受控 migration packaging／發布及此 consumer 發布，再沿正常管理介面確認關係；既有 SSO v4 不變。
+
 ## Google 帳號選擇維護（2026-11-26，來源待發布）
 
 登入卡片統一顯示 Google 圖示與「使用 Google 帳號登入」。目前 HTTP client 以 `accountSelection: true` 開始登入，由後端產生固定 broker `/login?reason=account-selection&returnTo=...`，內層仍是原本六欄 PKCE authorize URL，callback 與原頁返回路徑綁定不變。client 驗證外層只能含精確 reason／單一 returnTo，並驗證內層同 broker 與本 App callback；外部、遞迴、重複或額外欄位拒絕。

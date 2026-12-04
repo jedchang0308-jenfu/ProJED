@@ -1,5 +1,5 @@
 import type { QuickAuthSnapshot } from './contract';
-import { httpSessionService } from '../../services/httpApi/backend';
+import { httpApiClient, httpSessionService } from '../../services/httpApi/backend';
 import { HttpApiError } from '../../services/httpApi/httpApiClient';
 import { isQuickProductionOrigin } from './origins';
 import { getQuickAuthContext, saveQuickAuthContext } from './outbox';
@@ -281,6 +281,21 @@ export const startQuickGoogleSignIn = async (redirectTo: string, rememberDevice 
 export const completeQuickOAuthCallback = async () => undefined;
 export const consumeQuickOAuthClaimIntent = () => null;
 export const subscribeQuickAuth = async (onChange: (snapshot: QuickAuthSnapshot | null) => void) => {
+  let active = true;
+  const unsubscribeFailure = httpApiClient.subscribeSessionFailure(actor => {
+    const expected = getQuickAuthSnapshot();
+    if (!expected || expected.accountId !== actor.accountId || expected.accessToken !== sessionIdentity(actor.contextId)) return;
+    const revision = sessionLoadRevision;
+    void (async () => {
+      const observed = await getQuickAuthContext().catch(() => undefined);
+      const currentActor = httpApiClient.getExpectedActor();
+      if (!active || getQuickAuthSnapshot() !== expected || revision !== sessionLoadRevision
+          || currentActor?.accountId !== actor.accountId || currentActor.contextId !== actor.contextId) return;
+      httpApiClient.clearExpectedActor(actor);
+      await rejectSession(observed?.sessionId === expected.accessToken ? observed : undefined);
+      if (active && locallyStopped) onChange(null);
+    })();
+  });
   const stop = installForegroundSessionRenewal(async signal => {
     const expected = getQuickAuthSnapshot();
     if (!rememberedDevice || !expected) return;
@@ -293,10 +308,10 @@ export const subscribeQuickAuth = async (onChange: (snapshot: QuickAuthSnapshot 
     } catch (error) {
       if (isCurrent() && !signal.aborted && isAuthFailure(error)) {
         await rejectSession(observed?.sessionId === expected.accessToken ? observed : undefined);
-        onChange(null);
+        if (active && locallyStopped) onChange(null);
       }
       throw error;
     }
   });
-  return { unsubscribe: stop };
+  return { unsubscribe: () => { active = false; unsubscribeFailure(); stop(); } };
 };

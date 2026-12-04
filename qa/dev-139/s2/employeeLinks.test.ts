@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readEmployeeLink, hasEmployeeSession } from '../../../server/employeeLinks.js';
+import type { ActorQueryPort, ServerActorV1 } from '../../../server/actorTransaction.js';
+import type { PoolClient } from 'pg';
+import { captureSessionPermissions } from '../../../server/sessionPermissions.js';
+import { PROJED_ADMINISTRATION_VERSION, PROJED_ADMINISTRATION_PROFILE, PROJED_ADMINISTRATION_SHA256,
+  type ApplicationAdministratorGrant } from '../../../server/applicationAdministration.js';
+
+const identity = { principalId: 'existing-personal-principal', googleSubject: 'immutable-google-subject' };
+const row = { contract_version: 'orgmaster.projed-employee-link.v1', principal_id: identity.principalId,
+  google_subject: identity.googleSubject, employee_id: 'existing-employee', status: 'ACTIVE', revision: '2' };
+function client(rows: unknown[], available = true) {
+  let reads = 0;
+  return { query: async (_sql: string, values?: unknown[]) => {
+    reads++;
+    if (reads === 1) return { rows: [{ available }] };
+    assert.deepEqual(values, [identity.principalId, identity.googleSubject]);
+    return { rows };
+  } } as unknown as PoolClient;
+}
+test('a verified employee relation retains the immutable personal Principal and Google subject', async () => {
+  assert.deepEqual(await readEmployeeLink(client([row]), identity), { ...identity, employeeId: row.employee_id, revision: '2' });
+});
+test('older owner, missing relation and inactive relation confer no employee access', async () => {
+  assert.equal(await readEmployeeLink(client([], false), identity), null);
+  assert.equal(await readEmployeeLink(client([]), identity), null);
+  assert.equal(await readEmployeeLink(client([{ ...row, status: 'INACTIVE' }]), identity), null);
+});
+test('ambiguous, mismatched and malformed owner records fail closed', async () => {
+  for (const rows of [[row, row], [{ ...row, principal_id: 'other' }], [{ ...row, google_subject: 'other' }],
+    [{ ...row, contract_version: 'unknown' }], [{ ...row, revision: '0' }], [{ ...row, revision: '9223372036854775808' }]]) {
+    await assert.rejects(readEmployeeLink(client(rows), identity), { code: 'IDENTITY_STATE_UNAVAILABLE' });
+  }
+});
+test('a published contract transport error cannot downgrade to an unverified grant', async () => {
+  const database = { query: async () => { throw new Error('database unavailable'); } } as unknown as PoolClient;
+  await assert.rejects(readEmployeeLink(database, identity), /database unavailable/);
+});
+test('invite acceptance uses a bound Session snapshot, not just a personal actor label', async () => {
+  let calls = 0;
+  const port = { query: async (_sql: string, values: unknown[]) => { calls++; assert.deepEqual(values.slice(0, 2), [identity.principalId, identity.googleSubject]); assert.equal(values[2], 'a'.repeat(64)); return { rows: [{ allowed: true }] }; } } as unknown as ActorQueryPort;
+  const actor = { ...identity, principalKind: 'personal', sessionTokenHash: 'a'.repeat(64) } as ServerActorV1;
+  assert.equal(await hasEmployeeSession(port, { ...actor, sessionTokenHash: undefined }), false);
+  assert.equal(await hasEmployeeSession(port, actor), true);
+  assert.equal(await hasEmployeeSession(port, { ...actor, principalKind: 'employee' }), true);
+  assert.equal(calls, 1);
+});
+
+test('a personal App administrator retains both verified employee linkage and full App authority in one snapshot', async () => {
+  const administration: ApplicationAdministratorGrant = { applicationId:'projed',roleCode:'application_system_admin',
+    principalId:identity.principalId,employeeId:row.employee_id,grantId:'exact-app-grant',administrationVersion:'12',
+    definitionVersion:PROJED_ADMINISTRATION_VERSION,profileId:PROJED_ADMINISTRATION_PROFILE,
+    definitionSha256:PROJED_ADMINISTRATION_SHA256,expiresAtMs:Number.MAX_SAFE_INTEGER };
+  let primed=false,employeeReads=0;
+  const database={query:async(sql:string,values?:unknown[])=>{
+    if(sql.includes('set_config')){assert.deepEqual(JSON.parse(values![0] as string).applicationAdministration,administration);primed=true;return {rows:[]};}
+    assert.equal(primed,true,'App authority is available before scope capture');
+    if(sql.includes('to_regprocedure'))return {rows:[{available:true}]};
+    if(sql.includes('read_projed_employee_link_v1')){employeeReads++;assert.deepEqual(values,[identity.principalId,identity.googleSubject]);return {rows:[row]};}
+    if(sql.includes('FROM projed_core.tenants')){assert.equal(values![1],true);return {rows:[{id:'workspace',role:'admin',capabilities:['read_workspace','create_board']}]};}
+    if(sql.includes('FROM projed_core.projects'))return {rows:[{id:'private-board',workspace_id:'workspace',owns_workspace:false,created_board:false,board_role:null,external_invite_id:null}]};
+    throw Error('Unexpected permission capture query');
+  }} as unknown as PoolClient;
+  const snapshot=await captureSessionPermissions(database,{...identity,principalKind:'personal'},administration);
+  assert.deepEqual(snapshot.applicationAdministration,administration);
+  assert.deepEqual(snapshot.employeeLink,{...identity,employeeId:row.employee_id,revision:'2'});
+  const board=snapshot.boards['private-board'];assert.ok(board);
+  assert.equal(board.role,'admin');
+  assert.ok(board.capabilities.includes('edit_task'));
+  assert.ok(board.capabilities.includes('configure_permissions'));
+  assert.equal(employeeReads,1);
+});
