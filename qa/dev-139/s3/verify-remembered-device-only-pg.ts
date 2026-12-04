@@ -94,8 +94,14 @@ try{
  await assert.rejects(store.renewSession(probe,Date.now()));
  checks.push('renewal-shares-app-lock-with-main-quick-reads-and-excludes-revocation');
 
+ const beforeParallel=(await store.readSession(main.tokenHash))!;
  const parallel=await Promise.all([store.renewSession(main,Date.now()),store.renewSession(main,Date.now())]);
- assert.ok(parallel[1]!.expiresAtMs>=parallel[0]!.expiresAtMs);checks.push('concurrent-monotonic-renewal');
+ // Promise.all preserves input order, not the database lock/commit order.
+ // Neither result may shorten the existing expiry; the durable row must retain
+ // the greatest result regardless of which transaction acquired its lock first.
+ assert.ok(parallel.every(value=>value.expiresAtMs>=beforeParallel.expiresAtMs));
+ assert.equal((await store.readSession(main.tokenHash))!.expiresAtMs,Math.max(...parallel.map(value=>value.expiresAtMs)));
+ checks.push('concurrent-monotonic-renewal');
  // Exact v1 source cap survives the forward migration; owner cannot accidentally convert old data.
  await assert.rejects(admin.query(`INSERT INTO projed_core.app_sessions(token_hash,public_origin,entry,local_user_id,google_subject,context_id,account_guard_revision,identity,expires_at_ms,permission_snapshot,session_version)
  SELECT $1,public_origin,entry,local_user_id,google_subject,$2::uuid,account_guard_revision,identity,expires_at_ms,permission_snapshot,1
