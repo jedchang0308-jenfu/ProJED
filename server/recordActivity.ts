@@ -272,22 +272,36 @@ const RECORD_SELECT = `
          record.source_document_id::text, record.metadata, record.created_by::text, record.updated_by::text,
          floor(extract(epoch FROM record.created_at) * 1000)::bigint::text AS created_at_ms,
          floor(extract(epoch FROM record.updated_at) * 1000)::bigint::text AS updated_at_ms,
-         COALESCE(jsonb_agg(jsonb_build_object(
-           'id', link.id::text,
-           'nodeId', COALESCE(item.legacy_task_id, item.id::text),
-           'role', link.role,
-           'createdAt', floor(extract(epoch FROM link.created_at) * 1000)::bigint::text
-         ) ORDER BY link.created_at, link.id) FILTER (WHERE link.id IS NOT NULL), '[]'::jsonb) AS links
+         '[]'::jsonb AS links
     FROM projed_core.knowledge_records record
-    LEFT JOIN projed_core.record_task_links link
-      ON link.tenant_id = record.tenant_id AND link.project_id = record.project_id AND link.record_id = record.id
-    LEFT JOIN projed_core.wbs_items item
-      ON item.tenant_id = link.tenant_id AND item.project_id = link.project_id AND item.id = link.item_id
 `;
 
-const RECORD_GROUP = `
-  GROUP BY record.id
-`;
+async function populateRecordLinks(port: ActorQueryPort, board: BoardIdentity, records: RecordRow[]): Promise<void> {
+  if (!records.length) return;
+  const links = await port.query<{
+    id: string; record_id: string; item_id: string; role: string; created_at_ms: string;
+  }>(`
+    SELECT id::text, record_id::text, item_id::text, role,
+           floor(extract(epoch FROM created_at) * 1000)::bigint::text AS created_at_ms
+      FROM projed_core.record_task_links
+     WHERE tenant_id=$1::uuid AND project_id=$2::uuid AND record_id=ANY($3::uuid[])
+     ORDER BY created_at, id
+  `, [board.tenantId, board.id, records.map(row => row.id)]);
+  if (!links.rows.length) return;
+  const items = await port.query<{ id: string; legacy_task_id: string | null }>(`
+    SELECT id::text, legacy_task_id FROM projed_core.wbs_items
+     WHERE tenant_id=$1::uuid AND project_id=$2::uuid AND id=ANY($3::uuid[])
+  `, [board.tenantId, board.id, [...new Set(links.rows.map(row => row.item_id))]]);
+  const taskIds = new Map(items.rows.map(row => [row.id, row.legacy_task_id ?? row.id]));
+  const byRecord = new Map(records.map(row => [row.id, row]));
+  for (const link of links.rows) {
+    const record = byRecord.get(link.record_id);
+    if (record) (record.links as unknown[]).push({
+      id: link.id, nodeId: taskIds.get(link.item_id) ?? null,
+      role: link.role, createdAt: link.created_at_ms,
+    });
+  }
+}
 
 async function resolveRecordInternalId(
   port: ActorQueryPort,
@@ -373,9 +387,9 @@ export class RecordActivityRepository {
     const board = await resolveBoard(port, workspaceRef, boardRef);
     const result = await port.query<RecordRow>(`${RECORD_SELECT}
       WHERE record.tenant_id = $1::uuid AND record.project_id = $2::uuid AND record.status <> 'archived'
-      ${RECORD_GROUP}
       ORDER BY record.updated_at DESC, record.id
     `, [board.tenantId, board.id]);
+    await populateRecordLinks(port, board, result.rows);
     return result.rows.map(row => mapRecord(row, workspaceRef, boardRef));
   }
 
@@ -398,9 +412,9 @@ export class RecordActivityRepository {
              AND target_link.record_id = record.id
              AND target_link.item_id = $3::uuid
         )
-      ${RECORD_GROUP}
       ORDER BY record.updated_at DESC, record.id
     `, [board.tenantId, board.id, taskId, includeArchived]);
+    await populateRecordLinks(port, board, result.rows);
     return result.rows.map(row => mapRecord(row, workspaceRef, boardRef));
   }
 
@@ -530,8 +544,8 @@ export class RecordActivityRepository {
   ): Promise<DomainKnowledgeRecord[]> {
     const result = await port.query<RecordRow>(`${RECORD_SELECT}
       WHERE record.tenant_id = $1::uuid AND record.project_id = $2::uuid AND record.id = $3::uuid
-      ${RECORD_GROUP}
     `, [board.tenantId, board.id, internalId]);
+    await populateRecordLinks(port, board, result.rows);
     return result.rows.map(row => mapRecord(row, workspaceRef, boardRef));
   }
 
