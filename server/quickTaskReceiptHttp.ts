@@ -22,7 +22,7 @@ export function createQuickTaskReceiptHttpDispatcher(config: RuntimeConfig, data
     try {
       const actor = await resolveActor(request);
       assertExpectedActor(request, actor);
-      const data = await runActorTransaction(database, config, actor, port => repository.readReceipt(port, captureId));
+      const data = await runActorTransaction(database, config, actor, port => repository.readReceipt(port, captureId), { readOnly: true });
       return { matched: true, status: 200, body: { data } };
     } catch (failure) {
       const problem = asKernelError(failure);

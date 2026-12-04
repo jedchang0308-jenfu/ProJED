@@ -213,7 +213,7 @@ export function createRecordActivityHttpDispatcher(
             boardId: operation.boardRef ?? null,
           } as unknown as DomainAuditInput);
         }
-      });
+      }, { readOnly: request.method === 'GET' });
       return {
         matched: true,
         status: operation.kind === 'record-create' || operation.kind === 'activity-create' || operation.kind === 'audit-create' ? 201 : 200,

@@ -78,7 +78,7 @@ export function createTaskWorkbenchHttpDispatcher(
       }
       assertExpectedActor(request, actor);
       if (isList) {
-        const data = await runActorTransaction(database, config, actor, port => repository.list(port));
+        const data = await runActorTransaction(database, config, actor, port => repository.list(port), { readOnly: true });
         return { matched: true, status: 200, body: { data } };
       }
       if (isDelete) {

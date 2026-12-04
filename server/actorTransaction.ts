@@ -72,7 +72,7 @@ export async function runActorTransaction<T>(
   config: RuntimeConfig,
   actor: ServerActorV1,
   callback: (port: ActorQueryPort) => Promise<T>,
-  options: { readonly signal?: AbortSignal; readonly originSwitchIntentId?: string } = {},
+  options: { readonly signal?: AbortSignal; readonly originSwitchIntentId?: string; readonly readOnly?: boolean } = {},
 ): Promise<T> {
   if (options.originSwitchIntentId !== undefined && !UUID_RE.test(options.originSwitchIntentId)) {
     throw new KernelError('TRANSACTION_USAGE_INVALID', 'Origin intent scope is invalid');
@@ -361,7 +361,9 @@ export async function runActorTransaction<T>(
     checkCancellation();
     validateServerActor(actor);
     beginSent = true;
-    await client.query('BEGIN ISOLATION LEVEL READ COMMITTED');
+    await client.query(options.readOnly
+      ? 'BEGIN ISOLATION LEVEL READ COMMITTED READ ONLY'
+      : 'BEGIN ISOLATION LEVEL READ COMMITTED');
     transactionStarted = true;
     await client.query(`
       SELECT set_config('projed.actor_principal_id', $1, true),
@@ -376,10 +378,13 @@ export async function runActorTransaction<T>(
     `, [actor.principalId, actor.localUserId, actor.entry, actor.contextId, actor.accountGuardRevision,
       `${config.profile.runtime.timeouts.statementMillis}ms`, `${config.profile.runtime.timeouts.lockMillis}ms`,
       `${config.profile.runtime.timeouts.idleInTransactionMillis}ms`]);
-    // One app lock gives the internal app a clear order for record/privacy,
-    // membership and Board changes, including callers outside HTTP dispatch.
+    // PostgreSQL enforces READ ONLY before readers share the app lock. Writers,
+    // including privacy/membership changes and Session revocation, keep the
+    // exclusive lock, so authorization is still checked after conflicting work.
     // Provider/storage work stays outside these short transactions.
-    await client.query("SELECT pg_advisory_xact_lock(hashtextextended('projed:runtime-transaction:v1', 0))");
+    await client.query(options.readOnly
+      ? "SELECT pg_advisory_xact_lock_shared(hashtextextended('projed:runtime-transaction:v1', 0))"
+      : "SELECT pg_advisory_xact_lock(hashtextextended('projed:runtime-transaction:v1', 0))");
     await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('projed:account:' || $1, 0))", [actor.localUserId]);
     const guard = await client.query<{ valid: boolean }>('SELECT projed_core.actor_context_valid_v1() AS valid');
     if (guard.rows[0]?.valid !== true) throw new KernelError('ACCESS_DENIED', 'Actor is not authorized', 403);

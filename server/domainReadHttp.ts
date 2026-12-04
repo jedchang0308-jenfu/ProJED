@@ -123,7 +123,7 @@ export function createDomainReadHttpDispatcher(
           case 'dependencies': return repository.listDependencies(port, operation.workspaceRef, operation.boardRef);
           case 'invites': return collaborationRepository.listPendingInvites(port, operation.workspaceRef, operation.boardRef);
         }
-      });
+      }, { readOnly: true });
       return { matched: true, status: 200, body: { data } };
     } catch (error) {
       return errorResult(error, requestId);
