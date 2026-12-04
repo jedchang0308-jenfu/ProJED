@@ -119,7 +119,7 @@ const draftEditor = installQuickDraftEditor(titleInput, state => {
   draftRetry.textContent = state === 'conflict' ? '另存本機副本' : '重試本機保存';
 });
 draftRetry.addEventListener('click', () => { void draftEditor.retry(); });
-let rememberDeviceOnLogin = false;
+let rememberDeviceOnLogin = true;
 const createRememberDeviceChoice = () => {
   const label = document.createElement('label');
   const input = document.createElement('input');

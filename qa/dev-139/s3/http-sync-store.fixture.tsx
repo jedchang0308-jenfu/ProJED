@@ -8,7 +8,6 @@ import { useMemberStore } from '../../../src/store/useMemberStore';
 import useRecordStore from '../../../src/store/useRecordStore';
 import { httpApiClient, httpCollaborationService, httpDomainReadService, httpDomainWriteService } from '../../../src/services/httpApi/backend';
 import type { TaskNode, Workspace } from '../../../src/types';
-import { HttpApiError } from '../../../src/services/httpApi/httpApiClient';
 
 const boardId = 'same-legacy-board';
 const workspace = (owner: string): Workspace => ({ id: `ws-${owner}`, title: `${owner}-private-workspace`, boards: [{ id: boardId, title: `${owner}-board`, dependencies: [] }] });
@@ -34,14 +33,14 @@ httpDomainWriteService.updateTag = async () => slowOldMutation;
 
 // These service responses model already-parsed HTTP results waiting on other
 // store loaders. The HTTP actor guard cannot retract such earlier results.
-let nextRevisionRead: Promise<never> | null = null;
+let deferRevisionRead = false;
 let revisionReadCount = 0;
-let rejectRevisionRead: ((error: HttpApiError) => void) | null = null;
 httpCollaborationService.listResourceRevisions = async () => {
   revisionReadCount += 1;
-  const pending = nextRevisionRead;
-  nextRevisionRead = null;
-  if (pending) return pending;
+  if (deferRevisionRead) {
+    deferRevisionRead = false;
+    return httpApiClient.request('/api/v1/fixture-deferred-poll');
+  }
   return [];
 };
 httpDomainReadService.listWorkspaces = async () => {
@@ -90,12 +89,8 @@ const fixture = {
       userId: useAuthStore.getState().user?.uid ?? null, actor: httpApiClient.getExpectedActor(), revisionReadCount };
   },
   deferNextPoll() {
-    nextRevisionRead = new Promise<never>((_resolve, reject) => { rejectRevisionRead = reject; });
+    deferRevisionRead = true;
     window.dispatchEvent(new Event('focus'));
-  },
-  rejectPoll(status: number, code: string) {
-    rejectRevisionRead!(new HttpApiError(code, status, 'fixture-request', false));
-    rejectRevisionRead = null;
   },
   startOldTagLoad() { deferOldTags = true; oldTagLoad = useTagStore.getState().loadTags('ws-A'); },
   loadNewTags() { return useTagStore.getState().loadTags('ws-B'); },

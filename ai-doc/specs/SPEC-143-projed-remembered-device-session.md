@@ -46,10 +46,11 @@ ProJED 用於隨時記事與規劃。同一裝置完成一次登入後，平常�
 
 ## 5. 實作交接
 
-- 登入 API `POST /api/v1/session/login` 增加選用的 `rememberDevice: boolean`，預設未選用；主站、Quick 登入與 Quick 草稿的重新登入入口均可選擇。選擇只綁定該次登入意圖，不從其他帳號或入口推定。
-- [0054](../../db/migrations/0054_remembered_device_session_v1.sql) 追加 `remember_device` 及 `session_version`。既有 Session 為 v1，繼續受來源期限限制；正常登入明確選用才核發 v2。保留原身分 CHECK、RLS、權限快照、UUID 及撤銷 guard，既有 migration 不改寫。
+- 登入 API `POST /api/v1/session/login` 增加選用的 `rememberDevice: boolean`，API 未提供欄位時沿用短期登入；主站、Quick 登入與 Quick 草稿重新登入入口均預選保持登入，共用裝置可取消。選擇只綁定該次登入意圖，不從其他帳號或入口推定。
+- [0054](../../db/migrations/0054_remembered_device_session_v1.sql) 追加 `remember_device` 及 `session_version`。既有 Session 為 v1，繼續受來源期限限制；正常登入依畫面送出的保持登入選擇核發 v2。保留原身分 CHECK、RLS、權限快照、UUID 及撤銷 guard，既有 migration 不改寫。
 - `POST /api/v1/session/renew` 接受空 JSON `{}`，沿用同源 Cookie、CSRF 與 expected-account/context 標頭。僅原有效 v2 可續期，回傳與 Session GET 相同的 profile，加上 `rememberedDevice: true`。續期不換 token、context 或權限快照，不建立新業務資料；交易提交結果不明時先讀回同一憑證。
 - [前景續期](../../src/services/httpApi/foregroundSession.ts) 在開啟、回到前景或恢復連線時合併呼叫，同一頁成功後 12 小時內不重複續期，不使用週期計時器續期。續期不阻擋記事介面。暫時 503 保留有效登入；明確失效後沿既有帳號隔離，私人草稿保留在本機，原帳號重登才恢復。
+- 綁定目前帳號與 Session 的 HTTP 讀寫或音訊請求收到 `401 IDENTITY_INVALID`、`401 ACTOR_INVALID`，或含伺服器 requestId 的 `409 ACTOR_CHANGED` 時，由共用 HTTP client 通知入口恢復登入。主站停止原身分同步並保留私人編輯復原資料，Quick 沿原帳號草稿與綁定屏障處理。舊 Session 的延遲回應、看板 403／404、斷線與暫時 503 不使新 Session 登出，失敗寫入不自動重送。
 - `PROJED_REMEMBERED_DEVICE_ENABLED=false` 可停止新保持登入核發及續期，回覆暫時不可用；已核發 Session 仍按原有效期限讀取，普通登入不受影響。恢復版仍須支援 0054，不能將舊版不認識的 schema 當成相容；正式 migration／發布未在本次本機驗證執行。
 - 不新增上游身分契約：既有中央 Principal 狀態讀取依 Principal 鍵查詢，不依賴原 Platform Session 存活。一般業務請求維持原快照；續期核對目前啟用、映射與撤銷版本。零留存要求、模型啟用與雲端容量不變。
 

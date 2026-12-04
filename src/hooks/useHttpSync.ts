@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 
-import { httpApiClient, httpCollaborationService, httpDomainReadService } from '../services/httpApi/backend';
+import { httpCollaborationService, httpDomainReadService } from '../services/httpApi/backend';
 import { HttpApiError } from '../services/httpApi/httpApiClient';
 import {
   createRevisionSnapshot,
@@ -39,16 +39,6 @@ function discardBoardSnapshots(snapshots: BoardSnapshots, boardIds: Set<string>)
 }
 
 function handleReadError(error: unknown, snapshots: BoardSnapshots, boardRead: boolean) {
-  const user = useAuthStore.getState().user;
-  if (error instanceof HttpApiError && user && 'authContextId' in user && typeof user.authContextId === 'string'
-    && ((error.status === 401 && (error.code === 'ACTOR_INVALID' || error.code === 'IDENTITY_INVALID'))
-      || (error.status === 409 && error.code === 'ACTOR_CHANGED' && error.requestId !== null))) {
-    // A local rejection of a late request has no server request ID.
-    if (httpApiClient.clearExpectedActor({ accountId: user.uid, contextId: user.authContextId })) {
-      useAuthStore.setState({ user: null, loading: false, error: null });
-    }
-    return;
-  }
   console.error('[useHttpSync] Failed to refresh current scope:', error);
   const { activeWorkspaceId, activeBoardId } = useBoardStore.getState();
   const denied = error instanceof HttpApiError && (error.status === 401 || error.status === 403 || error.status === 404

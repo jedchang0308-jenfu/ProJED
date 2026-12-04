@@ -26,7 +26,6 @@ import { BOARD_INVITE_TOKEN_PARAM } from '../utils/boardInviteToken';
 import { refreshPwaReloadSafety, setPwaReloadReadiness } from '../services/pwaReloadSafety';
 import { getQuickCaptureUrl } from '../features/quickTaskCapture/origins';
 import { httpSessionService } from '../services/httpApi/backend';
-import { HttpApiError } from '../services/httpApi/httpApiClient';
 import { installForegroundSessionRenewal } from '../services/httpApi/foregroundSession';
 
 // 偵測是否為 App 內建瀏覽器 (Line, FB, IG 等)
@@ -40,7 +39,7 @@ interface AuthGateProps {
 
 export default function AuthGate({ children }: AuthGateProps) {
   const { user, loading, signingIn, error, signInWithGoogle } = useAuthStore();
-  const [rememberDevice, setRememberDevice] = useState(false);
+  const [rememberDevice, setRememberDevice] = useState(true);
   const userId = user?.uid ?? null;
   const userContext = user && 'authContextId' in user ? user.authContextId : null;
   const rememberedDevice = Boolean(user && 'rememberedDevice' in user && user.rememberedDevice === true);
@@ -51,15 +50,8 @@ export default function AuthGate({ children }: AuthGateProps) {
       return current?.uid === userId && current && 'authContextId' in current && current.authContextId === userContext;
     };
     return installForegroundSessionRenewal(async signal => {
-      try {
-        const renewed = await httpSessionService.renew(signal);
-        if (!signal.aborted && sameSession()) useAuthStore.setState({ user: renewed });
-      } catch (failure) {
-        if (!signal.aborted && failure instanceof HttpApiError && failure.status === 401 && sameSession()) {
-          useAuthStore.setState({ user: null, loading: false, error: '登入已失效，請重新登入。' });
-        }
-        throw failure;
-      }
+      const renewed = await httpSessionService.renew(signal);
+      if (!signal.aborted && sameSession()) useAuthStore.setState({ user: renewed });
     });
   }, [userId, userContext, rememberedDevice]);
   const [authWaitExpired, setAuthWaitExpired] = useState(false);
