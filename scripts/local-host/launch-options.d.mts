@@ -1,7 +1,4 @@
-export function localHostOptions(args: string[], env: {
-  PROJED_LOCAL_PORT?: string;
-  PROJED_LOCAL_PORTAL_BINDING?: string;
-}): {
+export function localHostOptions(args: string[], env: Record<string, string | undefined>): {
   mode: 'integrated' | 'standalone';
   port: number;
   origin: string;
