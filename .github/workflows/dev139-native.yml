@@ -67,6 +67,8 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
+      - name: Verify local startup modes and shutdown
+        run: npm run verify:dev-local
       - name: Install locked dependencies
         id: dependencies
         run: npm ci --no-audit --no-fund
