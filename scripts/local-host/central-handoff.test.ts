@@ -43,3 +43,14 @@ test('reject revoked, expired and overlong proof horizons',() => {
   assert.throws(() => parseCentralProof({...proof(),expiresAt:new Date(Date.now()+120000).toISOString()},binding));
   assert.throws(() => parseCentralProof({...proof(),authState:{authEpoch:1,revokedBefore:new Date().toISOString()}},binding));
 });
+
+
+test('synthetic issuer clock margin preserves strict future-issued rejection',t => {
+  const now=Date.now();
+  t.mock.method(Date,'now',()=>now);
+  const valid=proof();
+  assert.throws(()=>parseCentralProof({...valid,issuedAt:new Date(now+1).toISOString()},binding),/Expired central test identity/);
+  const issued=now-1000;
+  assert.equal(parseCentralProof({...valid,authenticatedAt:new Date(issued-1000).toISOString(),
+    issuedAt:new Date(issued).toISOString(),expiresAt:new Date(issued+60000).toISOString()},binding).source,'central-test');
+});

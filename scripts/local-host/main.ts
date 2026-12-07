@@ -1,3 +1,4 @@
+import { localHostOptions } from './launch-options.mjs';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, rmdirSync } from 'node:fs';
 import { resolve, join } from 'node:path';
@@ -16,12 +17,9 @@ import { startExternalHost } from './external.js';
 import {ensureCentralAuthoritySchema} from './central-authority.js';
 
 const root = process.cwd();
-const mode = process.argv.includes('--integrated') ? 'integrated' : 'standalone';
-const port = Number(process.env.PROJED_LOCAL_PORT ?? (mode === 'standalone' ? 1041 : 1042));
-if (!Number.isInteger(port) || port < 1024 || port > 65535 || port === 1040) throw Error('Invalid local port.');
-const origin = `http://${mode === 'standalone' ? 'localhost' : '127.0.0.1'}:${port}`;
+const {mode,port,origin,portalBinding} = localHostOptions(process.argv.slice(2),process.env);
 const central: CentralBinding | undefined = mode === 'integrated'
-  ? JSON.parse(readFileSync(process.env.PROJED_LOCAL_PORTAL_BINDING ?? '', 'utf8')) : undefined;
+  ? JSON.parse(readFileSync(portalBinding, 'utf8')) : undefined;
 if (central) validateCentralBinding(central);
 if (process.env.K_SERVICE || process.env.K_REVISION || process.env.NODE_ENV === 'production') throw Error('Local host is restricted to development.');
 if (process.env.PROJED_LOCAL_RUNTIME_ENV_FILE) {
@@ -187,5 +185,6 @@ if (process.env.PROJED_LOCAL_RUNTIME_ENV_FILE) {
   }
   process.on('SIGINT',close);
   process.on('SIGTERM',close);
+  process.on('message',message => { if (message === 'shutdown') void close(); });
   process.stdin.on('data',data => { if (data.toString().trim() === 'stop') void close(); });
 }
