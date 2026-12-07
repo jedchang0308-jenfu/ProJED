@@ -8,8 +8,8 @@ import { PROJED_ADMINISTRATION_VERSION, PROJED_ADMINISTRATION_PROFILE, PROJED_AD
   type ApplicationAdministratorGrant } from '../../../server/applicationAdministration.js';
 
 const identity = { principalId: 'existing-personal-principal', googleSubject: 'immutable-google-subject' };
-const row = { contract_version: 'orgmaster.projed-employee-link.v1', principal_id: identity.principalId,
-  google_subject: identity.googleSubject, employee_id: 'existing-employee', status: 'ACTIVE', revision: '2' };
+const row = { contract_version: 'orgmaster.projed-employee-relationship.v1', principal_id: identity.principalId,
+  google_subject: identity.googleSubject, employee_id: 'existing-employee', status: 'ACTIVE', revision: '2',relationship_source:'CENTRAL',valid_until:null };
 function client(rows: unknown[], available = true) {
   let reads = 0;
   return { query: async (_sql: string, values?: unknown[]) => {
@@ -22,14 +22,15 @@ function client(rows: unknown[], available = true) {
 test('a verified employee relation retains the immutable personal Principal and Google subject', async () => {
   assert.deepEqual(await readEmployeeLink(client([row]), identity), { ...identity, employeeId: row.employee_id, revision: '2' });
 });
-test('older owner, missing relation and inactive relation confer no employee access', async () => {
-  assert.equal(await readEmployeeLink(client([], false), identity), null);
-  assert.equal(await readEmployeeLink(client([]), identity), null);
-  assert.equal(await readEmployeeLink(client([{ ...row, status: 'INACTIVE' }]), identity), null);
+test('absent contracts and missing identity pairs fail closed; centrally absent employment confers no employee access', async () => {
+  await assert.rejects(readEmployeeLink(client([], false), identity), {code:'IDENTITY_STATE_UNAVAILABLE'});
+  await assert.rejects(readEmployeeLink(client([]), identity), {code:'IDENTITY_STATE_UNAVAILABLE'});
+  assert.equal(await readEmployeeLink(client([{ ...row, employee_id:null, status: 'NONE',revision:null,relationship_source:null }]), identity), null);
 });
 test('ambiguous, mismatched and malformed owner records fail closed', async () => {
   for (const rows of [[row, row], [{ ...row, principal_id: 'other' }], [{ ...row, google_subject: 'other' }],
-    [{ ...row, contract_version: 'unknown' }], [{ ...row, revision: '0' }], [{ ...row, revision: '9223372036854775808' }]]) {
+    [{ ...row, contract_version: 'unknown' }], [{ ...row, revision: '0' }], [{ ...row, revision: '9223372036854775808' }],
+    [{...row,status:'CONFLICT'}],[{...row,relationship_source:'APP_PROFILE'}],[{...row,valid_until:'invalid'}]]) {
     await assert.rejects(readEmployeeLink(client(rows), identity), { code: 'IDENTITY_STATE_UNAVAILABLE' });
   }
 });
@@ -44,7 +45,21 @@ test('invite acceptance uses a bound Session snapshot, not just a personal actor
   assert.equal(await hasEmployeeSession(port, { ...actor, sessionTokenHash: undefined }), false);
   assert.equal(await hasEmployeeSession(port, actor), true);
   assert.equal(await hasEmployeeSession(port, { ...actor, principalKind: 'employee' }), true);
-  assert.equal(calls, 1);
+  assert.equal(calls, 2);
+});
+
+test('immutable employee kind does not substitute for central employment, and external revocation still denies an employee',async()=>{
+ for(const scenario of ['absent','active','revoked'] as const){
+  const database={query:async(sql:string)=>{
+   if(sql.includes('to_regprocedure'))return {rows:[{available:true}]};
+   if(sql.includes('read_projed_employee_relationship_v1'))return {rows:[scenario==='absent'?{...row,employee_id:null,status:'NONE',revision:null,relationship_source:null}:row]};
+   if(sql.includes('FROM projed_core.tenants'))return {rows:[]};
+   if(sql.includes('FROM projed_core.projects'))return {rows:[{id:'existing-member-board',workspace_id:'workspace',board_role:'member',inherited_role:null,owns_workspace:false,created_board:false,capabilities:['read_board'],external_invite_id:null,external_revoked_at:scenario==='revoked'?new Date():null}]};
+   throw Error('Unexpected central employment query');
+  }} as unknown as PoolClient;
+  const snapshot=await captureSessionPermissions(database,{...identity,principalKind:'employee'});
+  assert.equal(Boolean(snapshot.boards['existing-member-board']),scenario==='active');
+ }
 });
 
 test('a personal App administrator retains both verified employee linkage and full App authority in one snapshot', async () => {
@@ -57,7 +72,7 @@ test('a personal App administrator retains both verified employee linkage and fu
     if(sql.includes('set_config')){assert.deepEqual(JSON.parse(values![0] as string).applicationAdministration,administration);primed=true;return {rows:[]};}
     assert.equal(primed,true,'App authority is available before scope capture');
     if(sql.includes('to_regprocedure'))return {rows:[{available:true}]};
-    if(sql.includes('read_projed_employee_link_v1')){employeeReads++;assert.deepEqual(values,[identity.principalId,identity.googleSubject]);return {rows:[row]};}
+    if(sql.includes('read_projed_employee_relationship_v1')){employeeReads++;assert.deepEqual(values,[identity.principalId,identity.googleSubject]);return {rows:[row]};}
     if(sql.includes('FROM projed_core.tenants')){assert.equal(values![1],true);return {rows:[{id:'workspace',role:'admin',capabilities:['read_workspace','create_board']}]};}
     if(sql.includes('FROM projed_core.projects'))return {rows:[{id:'private-board',workspace_id:'workspace',owns_workspace:false,created_board:false,board_role:null,external_invite_id:null}]};
     throw Error('Unexpected permission capture query');

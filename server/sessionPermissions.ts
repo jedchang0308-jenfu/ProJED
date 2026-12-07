@@ -18,7 +18,7 @@ interface BoardScope extends PermissionScope {
 // Human login captures once; machine Calendar reads rebuild current rights.
 // Both hold the same app mutex as grants and revocations.
 export async function captureSessionPermissions(client: PoolClient, identity: Pick<ProducerVerifiedIdentity, 'principalId' | 'principalKind' | 'googleSubject'>,
-  administration?: ApplicationAdministratorGrant | null) {
+  administration?: ApplicationAdministratorGrant | null, authority: 'central' | 'local' = 'central') {
   if (administration) {
     await client.query("SELECT set_config('projed.session_permissions',$1,true)",[JSON.stringify({
       version:1,workspaces:{},boards:{},visibleWorkspaces:[],applicationAdministration:administration,
@@ -26,8 +26,8 @@ export async function captureSessionPermissions(client: PoolClient, identity: Pi
   }
   const workspaces: Record<string, PermissionScope> = {};
   const boards: Record<string, BoardScope> = {};
-  const employeeLink = identity.principalKind === 'personal' ? await readEmployeeLink(client, identity) : null;
-  const employeeAccess = identity.principalKind === 'employee' || employeeLink !== null;
+  const employeeLink = authority === 'central' ? await readEmployeeLink(client, identity) : null;
+  const employeeAccess = authority === 'local' ? identity.principalKind === 'employee' : employeeLink !== null;
   const workspaceRows = await client.query<{ id: string; role: string; capabilities: string[] }>(`
     SELECT tenant.id::text, CASE WHEN projed_core.actor_is_application_admin_v1() THEN 'admin' ELSE member.role END AS role, ARRAY(
       SELECT capability FROM unnest($1::text[]) capability
@@ -47,11 +47,12 @@ export async function captureSessionPermissions(client: PoolClient, identity: Pi
     id: string; workspace_id: string; board_role: string | null; inherited_role: string | null;
     capabilities: string[]; owns_workspace: boolean; created_board: boolean; external_invite_id: string | null;
     approved_role: string | null; direct_capabilities: string[] | null; approved_capabilities: string[] | null;
+    external_revoked_at: Date | null;
   }>(`
     SELECT board.id::text, board.tenant_id::text AS workspace_id, direct.role AS board_role,
            workspace_member.role AS inherited_role, tenant.owner_id=projed_core.current_actor_user_id_v1() AS owns_workspace,
            board.created_by=projed_core.current_actor_user_id_v1() AS created_board,
-           invite.id::text AS external_invite_id, invite.default_role AS approved_role,
+           invite.id::text AS external_invite_id, invite.default_role AS approved_role,invite.external_access_revoked_at AS external_revoked_at,
            direct_matrix.capabilities AS direct_capabilities, invite_matrix.capabilities AS approved_capabilities,
            ARRAY(SELECT capability FROM unnest($1::text[]) capability
                   WHERE projed_core.actor_has_board_capability_v1(board.tenant_id, board.id, capability)
@@ -62,9 +63,11 @@ export async function captureSessionPermissions(client: PoolClient, identity: Pi
        AND direct.user_id=projed_core.current_actor_user_id_v1()
       LEFT JOIN projed_core.tenant_members workspace_member ON workspace_member.tenant_id=board.tenant_id
        AND workspace_member.user_id=projed_core.current_actor_user_id_v1() AND workspace_member.status='active'
-      LEFT JOIN projed_core.board_invites invite ON invite.project_id=board.id AND invite.tenant_id=board.tenant_id
-       AND invite.external_recipient_user_id=direct.user_id AND invite.external_recipient_principal_id=$2
-       AND invite.status='accepted' AND invite.external_access_revoked_at IS NULL
+      LEFT JOIN LATERAL (SELECT candidate.* FROM projed_core.board_invites candidate
+       WHERE candidate.project_id=board.id AND candidate.tenant_id=board.tenant_id
+        AND candidate.external_recipient_user_id=direct.user_id AND candidate.external_recipient_principal_id=$2
+        AND candidate.status='accepted'
+       ORDER BY (candidate.external_access_revoked_at IS NULL) DESC,candidate.accepted_at DESC,candidate.id LIMIT 1) invite ON true
       LEFT JOIN projed_core.board_role_permissions direct_matrix ON direct_matrix.project_id=board.id AND direct_matrix.role=direct.role
       LEFT JOIN projed_core.board_role_permissions invite_matrix ON invite_matrix.project_id=board.id AND invite_matrix.role=invite.default_role
   `, [[...PERMISSION_CAPABILITIES], identity.principalId]);
@@ -75,6 +78,7 @@ export async function captureSessionPermissions(client: PoolClient, identity: Pi
       continue;
     }
     const ownsBoard = row.board_role === 'owner' && row.created_board;
+    if (row.external_revoked_at) continue;
     if (!row.owns_workspace && (row.external_invite_id || !employeeAccess && !ownsBoard)) {
       if (!row.external_invite_id || !row.approved_role) continue;
       const qualification = await client.query(`
@@ -95,7 +99,8 @@ export async function captureSessionPermissions(client: PoolClient, identity: Pi
       inheritedRole: row.inherited_role === 'owner' || row.inherited_role === 'admin' ? row.inherited_role : null,
       capabilities: row.capabilities };
   }
-  return { version: 1, ...(administration ? {applicationAdministration:administration} : {}),
+  return { version: 1, ...(authority === 'local' && employeeAccess ? {localEmployeePrincipalId:identity.principalId} : {}),
+    ...(administration ? {applicationAdministration:administration} : {}),
     workspaces, boards, ...(employeeLink ? { employeeLink } : {}), visibleWorkspaces: [...new Set([
     ...Object.keys(workspaces), ...Object.values(boards).map(board => board.workspaceId),
   ])] };

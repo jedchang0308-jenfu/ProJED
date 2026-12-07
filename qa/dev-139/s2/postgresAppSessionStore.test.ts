@@ -76,6 +76,8 @@ function completeInput(overrides: Partial<CompleteLoginInput> = {}): CompleteLog
 
 interface QueryRecord { readonly sql: string; readonly values: readonly unknown[]; }
 interface HarnessOptions {
+  readonly centralEmployment?: boolean;
+  readonly employmentDeadlineMs?: number;
   readonly loginFenceValid?: boolean;
   readonly intent?: StoredLoginIntent;
   readonly sourceState?: Partial<ProducerVerifiedIdentity> | 'unavailable';
@@ -112,7 +114,9 @@ function harness(options: HarnessOptions = {}) {
   let guardCreated = false;
   let createdLocalUserId: string | null = null;
   let commitFailurePending = options.failCommit === true;
+  let insertedExpiry: number | undefined;
   const oldSessionRow = {
+    permission_snapshot: options.employmentDeadlineMs === undefined ? {} : {employeeLink:{validUntilMs:options.employmentDeadlineMs}},
     session_version: options.rememberedDevice ? 2 : 1,
     token_hash: OLD_SESSION_HASH,
     public_origin: storedIntent.publicOrigin,
@@ -135,7 +139,7 @@ function harness(options: HarnessOptions = {}) {
     context_id: CONTEXT_ID,
     account_guard_revision: guardCreated ? '1' : options.guardRevision ?? '3',
     identity: proof,
-    expires_at_ms: String(storedIntent.rememberDevice ? NOW+90*24*60*60*1000 : proof.sourceSessionExpiresAtMs),
+    expires_at_ms: String(insertedExpiry ?? (storedIntent.rememberDevice ? NOW+90*24*60*60*1000 : proof.sourceSessionExpiresAtMs)),
     revoked_at_ms: null,
   });
 
@@ -143,6 +147,13 @@ function harness(options: HarnessOptions = {}) {
     async query<R extends QueryResultRow = QueryResultRow>(sql: string, values: readonly unknown[] = []) {
       const normalized = sql.replace(/\s+/gu, ' ').trim();
       queries.push({ sql: normalized, values });
+      if (normalized.includes("to_regprocedure('orgmaster_contract.read_projed_employee_relationship_v1")) return result([{available:true}] as unknown as R[]);
+      if (normalized.includes('FROM orgmaster_contract.read_projed_employee_relationship_v1')) return result([{
+        contract_version:'orgmaster.projed-employee-relationship.v1',principal_id:proof.principalId,google_subject:proof.googleSubject,
+        employee_id:options.centralEmployment?'current-central-employee':proof.employeeId,status:options.centralEmployment||proof.employeeId!==null?'ACTIVE':'NONE',
+        relationship_source:options.centralEmployment||proof.employeeId!==null?'CENTRAL':null,revision:options.centralEmployment||proof.employeeId!==null?'1':null,
+        valid_until:options.employmentDeadlineMs===undefined?null:new Date(options.employmentDeadlineMs),
+      }] as unknown as R[]);
       if(normalized==='SELECT projed_core.login_principal_fence_valid_v1() AS valid'){
         return result([{valid:options.loginFenceValid!==false}] as unknown as R[]);
       }
@@ -209,7 +220,7 @@ function harness(options: HarnessOptions = {}) {
         guardCreated = true;
         return result([]);
       }
-      if (/INSERT INTO projed_core\.app_sessions/u.test(normalized)) return result([sessionRow()] as unknown as R[]);
+      if (/INSERT INTO projed_core\.app_sessions/u.test(normalized)) { insertedExpiry=Number(values[8]);return result([sessionRow()] as unknown as R[]); }
       if (/UPDATE projed_core\.app_sessions SET expires_at_ms/u.test(normalized)) {
         oldSessionRow.expires_at_ms=String(Math.max(Number(oldSessionRow.expires_at_ms),Number(values[1])));
         return result([oldSessionRow] as unknown as R[]);
@@ -555,6 +566,23 @@ test('renewal reads principal state after original source expiry and preserves i
   assert.ok(runtimeLock<sql.findIndex(q=>q.includes('platform_contract.read_projed_principal_state_v1')));
   assert.match(sql.find(q=>q.startsWith('UPDATE projed_core.app_sessions SET expires_at_ms'))!,/GREATEST.*session_version=2.*revoked_at_ms IS NULL.*expires_at_ms>\$3/u);
 });
+for(const remembered of [false,true])test('central employment deadline caps new '+(remembered?'remembered':'ordinary')+' personal Session',async()=>{
+ const deadline=NOW+30*60*1000,db=harness({centralEmployment:true,employmentDeadlineMs:deadline,intent:intent({rememberDevice:remembered})});
+ const input=completeInput(),created=await db.store.complete(input);
+ assert.equal(created.expiresAtMs,deadline);assert.deepEqual(created.identity,input.identity);
+ const insert=db.queries.find(q=>q.sql.startsWith('INSERT INTO projed_core.app_sessions'))!;
+ assert.equal(JSON.parse(insert.values[9] as string).employeeLink.validUntilMs,deadline);
+});
+test('remembered renewal cannot outlive captured central employment or revive an expired relationship',async()=>{
+ for(const expired of [false,true]){
+  const deadline=expired?NOW:NOW+30*60*1000;
+  const db=harness({rememberedDevice:true,oldSessionExpiresAtMs:NOW+10000,employmentDeadlineMs:deadline});
+  const stored=(await db.store.readSession(OLD_SESSION_HASH))!;
+  if(expired){await assert.rejects(db.store.renewSession(stored,NOW),{code:'IDENTITY_INVALID'});assert.equal(db.queries.some(q=>q.sql.startsWith('UPDATE projed_core.app_sessions SET expires_at_ms')),false);}
+  else assert.equal((await db.store.renewSession(stored,NOW)).expiresAtMs,deadline);
+ }
+});
+
 for(const reason of ['revoked','expired','guard','epoch','mapping','unavailable'] as const)test(`renewal rejects ${reason} without an expiry write`,async()=>{
   const db=harness({rememberedDevice:true,oldSessionExpiresAtMs:reason==='expired'?NOW:NOW+10000,
     oldSessionRevokedAtMs:reason==='revoked'?NOW:null,sourceState:reason==='epoch'?{authEpoch:99}:reason==='mapping'?{mappingRevision:'99'}:reason==='unavailable'?'unavailable':undefined});

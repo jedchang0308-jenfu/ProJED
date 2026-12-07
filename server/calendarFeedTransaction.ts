@@ -105,7 +105,7 @@ export async function runCalendarFeedTransaction<T>(database: RuntimeDatabase, c
           [administration.actorPrincipalId ?? administration.principalId]);
         const permissions = await captureSessionPermissions(client,{
           principalId:administration.actorPrincipalId ?? administration.principalId,principalKind:'employee',googleSubject:'',
-        },administration);
+        },administration,'local');
         await client.query("SELECT set_config('projed.session_permissions',$1,true)",[JSON.stringify(permissions)]);
       }
     }
