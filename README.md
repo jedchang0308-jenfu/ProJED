@@ -64,3 +64,10 @@ VITE_ENABLE_SUPABASE_DIAGNOSTICS=true
 ```
 
 Production Supabase cutover remains blocked until P8 production readiness passes.
+
+### DEV-021 local modes
+
+- `npm run dev:local -- solo` uses the existing standalone local host at `http://localhost:1041`.
+- `npm run dev:local -- joint` uses the integrated host at `http://127.0.0.1:1040`. Supply the existing Portal binding as private `.local-host.integrated.local.json`, or set `PROJED_LOCAL_PORTAL_BINDING`. `PROJED_LOCAL_PORT` still overrides the port.
+- No argument keeps the legacy Vite test entry on 1040. Stop that entry normally before using joint; both cannot share 1040. Existing legacy data is retained. The new modes use the existing local-host data configuration and never migrate legacy data automatically.
+- `npm run verify:dev-local` checks dispatch, port/binding options and supervisor shutdown without starting the app or database.

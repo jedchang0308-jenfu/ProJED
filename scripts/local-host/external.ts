@@ -67,6 +67,7 @@ export async function startExternalHost(envFile: string, origin: string, port: n
     }
     process.on('SIGINT',close);
     process.on('SIGTERM',close);
+    process.on('message',message => { if (message === 'shutdown') void close(); });
     process.stdin.on('data',data => {if (data.toString().trim() === 'stop') void close();});
   } catch(error) {
     await cleanupHttp?.().catch(() => undefined);
