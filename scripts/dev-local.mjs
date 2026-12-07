@@ -7,7 +7,7 @@ export function invocation(args) {
   if (!['solo', 'joint'].includes(mode) || flags.length) {
     throw Error('Use npm run dev:local [-- solo|joint]. Configure overrides in the existing private environment/binding.');
   }
-  return {command:process.execPath, args:[...['--import','tsx','scripts/local-host/main.ts'], ...(mode === 'joint' ? ['--integrated'] : [])]};
+  return {command:process.execPath, args:[...['--env-file-if-exists=.projed-local.env','--import','tsx','scripts/local-host/main.ts'], ...(mode === 'joint' ? ['--integrated'] : [])]};
 }
 
 // Wait for child close, including its cleanup, before acknowledging supervisor exit.

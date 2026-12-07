@@ -6,3 +6,8 @@ export function localHostOptions(args, env) {
   return {mode, port, origin:`http://${mode === 'standalone' ? 'localhost' : '127.0.0.1'}:${port}`,
     portalBinding:env.PROJED_LOCAL_PORTAL_BINDING ?? '.local-host.integrated.local.json'};
 }
+
+// dotenv interprets backslash-n in quoted values, including Windows node_modules paths.
+export function serializeLocalRuntimePaths(paths) {
+  return Object.entries(paths).map(([key,value])=>key+'='+JSON.stringify(value.replaceAll('\\','/'))).join('\n')+'\n';
+}
