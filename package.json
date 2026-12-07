@@ -54,7 +54,7 @@
     "verify:dev-139:s3": "npm run verify:dev-139:s3:frontend && npm run verify:dev-139:s3:db-static && npm run verify:dev-139:s1:typecheck && npm run verify:dev-139:s3:isolated",
     "dev": "vite",
     "dev:local": "node scripts/dev-local.mjs",
-    "verify:dev-local": "node --test scripts/dev-local.test.mjs",
+    "verify:dev-local": "node --test scripts/dev-local.test.mjs scripts/dev-local.npm.test.mjs",
     "dev:local:foreground": "vite --mode test --host 127.0.0.1 --port 1040 --strictPort",
     "dev:test": "vite --mode test --host 127.0.0.1 --port 1040",
     "dev:test:server": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/local-test-server.ps1 start",

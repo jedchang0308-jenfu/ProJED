@@ -16,15 +16,18 @@ export function runInvocation(plan, parent = process) {
     const child = spawn(plan.command, plan.args, {windowsHide:true,
       stdio:['inherit', 'inherit', 'inherit', 'ipc']});
     const message = value => { if (child.connected) child.send(value); };
+    const disconnect = () => message('shutdown');
     const interrupt = () => child.kill('SIGINT');
     const terminate = () => child.kill('SIGTERM');
     parent.on('message', message);
+    parent.once('disconnect', disconnect);
     parent.on('SIGINT', interrupt);
     parent.on('SIGTERM', terminate);
     let failed = false;
     child.once('error', error => { failed = true; console.error(error.message); });
     child.once('close', (code, signal) => {
       parent.off('message', message);
+      parent.off('disconnect', disconnect);
       parent.off('SIGINT', interrupt);
       parent.off('SIGTERM', terminate);
       resolve(failed ? 1 : (code ?? (signal === 'SIGINT' ? 130 : 143)));
