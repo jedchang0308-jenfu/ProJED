@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { runDataServiceCli } from './data-service-cli.mjs';
 import { createHash } from 'node:crypto';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { createServer as createViteServer } from 'vite';
@@ -29,11 +29,9 @@ export async function startExternalHost(envFile: string, origin: string, port: n
   const baseArgs = cli ? [cli,'--binding',dataBinding!,'--consumer',consumer,'--worktree',process.cwd()] : [];
   const config = loadRuntimeConfig({...supplied,PROJED_ENV:'disposable',PROJED_APP_ENTRY:'main',PORT:'0'});
   if (config.host !== '127.0.0.1' || process.env.K_SERVICE || process.env.K_REVISION) throw Error('External local runtime must remain loopback.');
-  const demand = cli ? JSON.parse(execFileSync(process.execPath,[baseArgs[0]!,'acquire',...baseArgs.slice(1)],
-    {windowsHide:true,encoding:'utf8',timeout:30000})) : undefined;
+  const demand = cli ? JSON.parse(runDataServiceCli(baseArgs[0]!,['acquire',...baseArgs.slice(1)])) : undefined;
   const releaseDemand = () => {
-    if (demand) execFileSync(process.execPath,[baseArgs[0]!,'release',...baseArgs.slice(1),'--lease',demand.lease],
-      {windowsHide:true,stdio:'ignore',timeout:30000});
+    if (demand) runDataServiceCli(baseArgs[0]!,['release',...baseArgs.slice(1),'--lease',demand.lease]);
   };
   if (demand && (demand.port !== config.binding.databasePort
     || !['127.0.0.1','localhost'].includes(demand.host))) {
