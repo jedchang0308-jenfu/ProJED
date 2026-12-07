@@ -46,3 +46,12 @@ test('default ports, private joint binding and explicit overrides', () => {
   for (const port of ['bad', '0', '65536', '1040.5']) assert.throws(() => localHostOptions([], {PROJED_LOCAL_PORT:port}));
   assert.throws(() => localHostOptions(['unexpected'], {}));
 });
+
+import { parseEnv } from 'node:util';
+import {serializeLocalRuntimePaths} from './local-host/launch-options.mjs';
+test('private Windows runtime paths round-trip through actual dotenv parsing',()=>{
+  const raw=String.raw`C:\VIBE CODING\ProJED\output\node_modules\cli.mjs`;
+  const decoded=parseEnv(serializeLocalRuntimePaths({PROJED_LOCAL_DATA_SERVICE_CLI:raw}));
+  assert.equal(decoded.PROJED_LOCAL_DATA_SERVICE_CLI,'C:/VIBE CODING/ProJED/output/node_modules/cli.mjs');
+  assert.ok(!decoded.PROJED_LOCAL_DATA_SERVICE_CLI.includes('\n'));
+});

@@ -19,6 +19,15 @@ export function authorityOwnerConnection(source:Record<string,unknown>) {
   return {host:'127.0.0.1',port:53461,database:'jenfu_local_shared_daily',user:'postgres',password:value.password as string,ssl:false as const,connectionTimeoutMillis:5000};
 }
 
+/** Only a native, owned managed-cluster readback can qualify the daily target. */
+export function authorityDailyOwnerConnection(source:Record<string,unknown>,native:{sandboxId:string;host:string;port:number;dataDirectory:string}) {
+  const value=(source.connection??source) as Record<string,unknown>;
+  if(native.sandboxId!=='shared-daily'||native.host!=='127.0.0.1'||!Number.isInteger(native.port)||native.port<1024||native.port>65535
+    ||!native.dataDirectory||value.host!==native.host||value.port!==native.port||value.database!=='jenfu_local_shared_daily'
+    ||value.user!=='postgres'||typeof value.password!=='string'||!value.password||value.connectionString)throw Error('Exact native managed daily connection required.');
+  return {host:'127.0.0.1',port:native.port,database:'jenfu_local_shared_daily',user:'postgres',password:value.password as string,ssl:false as const,connectionTimeoutMillis:5000};
+}
+
 export async function ensureCentralAuthoritySchema(client:Client) {
   const target=(await client.query('SELECT current_database() AS db,host(inet_server_addr()) AS host')).rows[0];
   if(!/^(dev139_s3_[a-f0-9]{32}|jenfu_local_[a-z0-9_]+)$/.test(target.db)||target.host!=='127.0.0.1')throw Error('Local authority target required.');

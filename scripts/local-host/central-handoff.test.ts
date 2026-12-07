@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseCentralProof, validateCentralBinding } from './central-handoff.js';
-import {assertCentralAuthority,authorityOwnerConnection} from './central-authority.js';
+import {assertCentralAuthority,authorityOwnerConnection,authorityDailyOwnerConnection} from './central-authority.js';
 const binding = {brokerOrigin:'http://localhost:22400',callerToken:'a'.repeat(43)};
 test('owner preparation never rewrites daily, remote or wrong-role credentials',()=>{
   const valid={migratorUrl:'postgresql://postgres:synthetic@127.0.0.1:53461/jenfu_local_shared_daily'};
@@ -53,4 +53,13 @@ test('synthetic issuer clock margin preserves strict future-issued rejection',t 
   const issued=now-1000;
   assert.equal(parseCentralProof({...valid,authenticatedAt:new Date(issued-1000).toISOString(),
     issuedAt:new Date(issued).toISOString(),expiresAt:new Date(issued+60000).toISOString()},binding).source,'central-test');
+});
+
+
+test('daily owner target must match native managed marker, loopback and exact nonproduction database',()=>{
+ const connection={host:'127.0.0.1',port:51870,database:'jenfu_local_shared_daily',user:'postgres',password:'synthetic'};
+ const native={sandboxId:'shared-daily',host:'127.0.0.1',port:51870,dataDirectory:'C:/owned-daily/data'};
+ assert.equal(authorityDailyOwnerConnection({connection},native).port,51870);
+ for(const changed of [{database:'jenfu_prod'},{port:53461},{host:'remote.example'},{user:'runtime'},{password:''},{connectionString:'postgresql://remote'}])assert.throws(()=>authorityDailyOwnerConnection({connection:{...connection,...changed}},native));
+ for(const changed of [{sandboxId:'synthetic-copy'},{host:'localhost'},{port:5432},{dataDirectory:''}])assert.throws(()=>authorityDailyOwnerConnection({connection},{...native,...changed}));
 });

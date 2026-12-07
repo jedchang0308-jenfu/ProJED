@@ -4,3 +4,5 @@ export function localHostOptions(args: string[], env: Record<string, string | un
   origin: string;
   portalBinding: string;
 };
+
+export function serializeLocalRuntimePaths(paths: Record<string,string>): string;

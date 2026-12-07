@@ -47,3 +47,5 @@ outputs/
 
 # Private Portal handoff for joint local mode.
 /.local-host.integrated.local.json
+
+/.projed-local.env
