@@ -53,7 +53,9 @@ const broker=createServer(async(request,response)=>{
  let text='';for await(const part of request)text+=part;
  const form=new URLSearchParams(text),entry=codes.get(form.get('code'));codes.delete(form.get('code'));
  if(!entry||entry.callback!==form.get('redirect_uri')||entry.challenge!==createHash('sha256').update(form.get('code_verifier')).digest('base64url')){response.writeHead(401);response.end();return;}
- const now=Date.now();exchanges++;response.writeHead(200,{'content-type':'application/json'});
+ // Windows processes can observe adjacent wall-clock ticks. Keep the synthetic
+ // issuer safely in the past; the product still rejects future-issued proofs.
+ const now=Date.now()-1000;exchanges++;response.writeHead(200,{'content-type':'application/json'});
  response.end(JSON.stringify({contractVersion:'jenfu.local-host-handoff.v1',issuer:brokerOrigin+'/api/sso',audience:'projed',source:'central-test',
   identity:{identityIssuer:'urn:jenfu:local-principal-sandbox',identitySubject:entry.person.identitySubject,principalId:entry.person.principalId,employeeId:'fence-employee'},
   mappingRevision:String(entry.publication),authState:{authEpoch:entry.person.authEpoch,revokedBefore:null},authenticatedAt:new Date(now-1000).toISOString(),issuedAt:new Date(now).toISOString(),
