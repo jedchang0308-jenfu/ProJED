@@ -191,6 +191,8 @@ jobs:
             output/qa/dev-139/**/result.json
             output/local-host/principal-fence.json
             output/local-host/principal-fence-owned.json
+            output/local-host/principal-fence-runtime.log
+            output/local-host/principal-fence-owned-runtime.log
           if-no-files-found: ignore
           retention-days: 7
       - name: Retain browser smoke evidence

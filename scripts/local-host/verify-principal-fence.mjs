@@ -64,7 +64,7 @@ const child=spawn(process.execPath,['--import','tsx','scripts/local-host/main.ts
 let log='';child.stdout.on('data',data=>{log+=data;});child.stderr.on('data',data=>{log+=data;});child.stdin.on('error',()=>{});
 const results=[];
 async function start(person){selected=person;const r=await fetch(origin+'/api/v1/session/login',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify({entry:'main',returnPath:'/'})});assert.equal(r.status,200);const cookie=r.headers.get('set-cookie').split(';')[0];const next=await fetch((await r.json()).data.authorizationUrl,{redirect:'manual'});assert.equal(next.status,303);return {cookie,url:next.headers.get('location')};}
-async function finish(intent,status=303){const r=await fetch(intent.url,{headers:{cookie:intent.cookie},redirect:'manual'});assert.equal(r.status,status,'callback status');return status===303?r.headers.get('set-cookie').split(';')[0]:null;}
+async function finish(intent,status=303){const r=await fetch(intent.url,{headers:{cookie:intent.cookie},redirect:'manual'});assert.equal(r.status,status,'callback status; latest sanitized refusal: '+(log.split(/\r?\n/).filter(line=>line.startsWith('{"event":"local-host-callback-refused"')).at(-1)??'none'));return status===303?r.headers.get('set-cookie').split(';')[0]:null;}
 const login=async person=>finish(await start(person));
 const status=async cookie=>(await fetch(origin+'/api/v1/session',{headers:{cookie}})).status;
 async function snapshot(cookie){const session=(await(await fetch(origin+'/api/v1/session',{headers:{cookie}})).json()).data;return(await admin.query('SELECT permission_snapshot FROM projed_core.app_sessions WHERE context_id=$1',[session.authContextId])).rows[0].permission_snapshot;}
