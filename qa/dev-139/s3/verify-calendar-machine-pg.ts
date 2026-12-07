@@ -28,8 +28,8 @@ export async function verifyCalendarMachinePostgres(database: RuntimeDatabase, c
   const reject = (work: Promise<unknown>, status: number) => assert.rejects(work, error => error instanceof KernelError && error.httpStatus === status);
   try {
     assert.match((await admin.query('SELECT current_database() name')).rows[0].name, /^dev139_s3_[a-f0-9]{32}$/u);
-    assert.equal((await admin.query("SELECT to_regnamespace('orgmaster_contract') name")).rows[0].name, null);
-    await admin.query(`CREATE SCHEMA orgmaster_contract;
+    schemaOwned=(await admin.query("SELECT to_regnamespace('orgmaster_contract') name")).rows[0].name===null;
+    await admin.query(`CREATE SCHEMA IF NOT EXISTS orgmaster_contract;
       CREATE TABLE orgmaster_contract.calendar_machine_fixture(singleton boolean PRIMARY KEY DEFAULT true,status text NOT NULL,qualified boolean NOT NULL DEFAULT true,board_id text);
       INSERT INTO orgmaster_contract.calendar_machine_fixture VALUES(true,'UNREGISTERED',true,NULL);
       CREATE FUNCTION orgmaster_contract.read_projed_calendar_principal_v1(text)
@@ -46,7 +46,16 @@ export async function verifyCalendarMachinePostgres(database: RuntimeDatabase, c
       REVOKE ALL ON FUNCTION orgmaster_contract.read_projed_calendar_principal_v1(text),orgmaster_contract.read_projed_external_qualification_v1(text,text) FROM PUBLIC;
       GRANT USAGE ON SCHEMA orgmaster_contract TO projed_runtime_disposable;
       GRANT EXECUTE ON FUNCTION orgmaster_contract.read_projed_calendar_principal_v1(text),orgmaster_contract.read_projed_external_qualification_v1(text,text) TO projed_runtime_disposable`);
-    schemaOwned = true;
+    // A preceding native login may already have installed the nonce owner's
+    // employment contract. This Calendar fixture owns only its own objects.
+    const hasEmployment=(await admin.query("SELECT to_regprocedure('orgmaster_contract.read_projed_employee_relationship_v1(text,text)') IS NOT NULL present")).rows[0].present;
+    if(!hasEmployment)await admin.query(`
+      CREATE FUNCTION orgmaster_contract.read_projed_employee_relationship_v1(p_principal text,p_google text)
+      RETURNS TABLE(contract_version text,principal_id text,google_subject text,employee_id text,status text,relationship_source text,revision bigint,valid_until timestamptz)
+      LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
+       SELECT 'orgmaster.projed-employee-relationship.v1',p_principal,p_google,NULL::text,'NONE',NULL::text,NULL::bigint,NULL::timestamptz $$;
+      REVOKE ALL ON FUNCTION orgmaster_contract.read_projed_employee_relationship_v1(text,text) FROM PUBLIC;
+      GRANT EXECUTE ON FUNCTION orgmaster_contract.read_projed_employee_relationship_v1(text,text) TO projed_runtime_disposable;`);
     await admin.query('UPDATE orgmaster_contract.calendar_machine_fixture SET board_id=$1', [projectId]);
     await runActorTransaction(database, config, actor, port => writer.createTask(port, 'ws-a', 'board-a', {
       id: ownTaskRef, title: 'Calendar machine private own', parentId: null, status: 'todo', assigneeIds: [actor.localUserId],
@@ -92,6 +101,8 @@ export async function verifyCalendarMachinePostgres(database: RuntimeDatabase, c
     if (ownId) await admin.query('DELETE FROM projed_core.calendar_subscriptions WHERE id=$1', [ownId]);
     await admin.query('DELETE FROM projed_core.board_invites WHERE id=$1', [inviteId]);
     if (taskCreated) await runActorTransaction(database, config, actor, port => writer.deleteTask(port, 'ws-a', 'board-a', ownTaskRef));
-    if (schemaOwned) await admin.query('DROP SCHEMA orgmaster_contract CASCADE'); await admin.end();
+    if (schemaOwned) await admin.query('DROP SCHEMA orgmaster_contract CASCADE');
+    else await admin.query('DROP FUNCTION orgmaster_contract.read_projed_calendar_principal_v1(text),orgmaster_contract.read_projed_external_qualification_v1(text,text); DROP TABLE orgmaster_contract.calendar_machine_fixture');
+    await admin.end();
   }
 }

@@ -2,15 +2,15 @@
 
 <a id="verified-employee-link"></a>
 
-## 既有個人帳號的員工關係（2026-12-04）
+## 既有帳號的中央有效員工關係（2026-12-07）
 
-共享看板已接受的舊邀請不等於外部協作資格。若 canonical personal Principal 與 OrgMaster managed Directory 的 Employee 是同一個 Google immutable subject，管理員可沿 OrgMaster DEV-057 的 verified 命令明確確認 `orgmaster.projed-employee-link.v1` 關係；ProJED 不自行以 Email、帳號顯示名稱或瀏覽器欄位判斷員工，不重寫原 Principal、Google proof、UUID 或既有業務資料。
+ProJED 的 immutable `personal|employee|external` Principal 類型不代表現行員工關係。所有 managed Main／Quick 登入及 Calendar 現行權利擷取一律讀取 OrgMaster 088 的 `orgmaster.projed-employee-relationship.v1`；owner 以已發布有效中央 mapping／在職／期限／lifecycle 判定，並保留 082 已確認關係的相容路徑。兩者指向不同 Employee 時拒絕，不任選身分。中央有效員工無需逐人重複確認。不得以 Email、顯示名稱、AVAILABLE 候選或瀏覽器欄位推定員工，不重寫原 Principal、provider pair、Google proof、UUID 或資料。
 
-`captureSessionPermissions` 在 Main／Quick 登入及 managed Calendar 擷取現行權利時讀取此 additive contract。只有匹配 Principal＋Google subject、版本、有效 Employee 與 revision 的 ACTIVE 關係才採用原員工判斷路徑，仍受既有工作區／看板 membership 與 capability 限制；沒有關係或舊 owner 尚未發布 contract 時，不增加權限。已發布 contract 發生錯誤或資料不一致時拒絕該次擷取。既有 explicit external invitation 仍保留外部資格檢查。
+`captureSessionPermissions` 只接受匹配原 Principal＋Google immutable subject、正確版本／來源／revision 的 ACTIVE 結果；NONE 不授予員工資格，缺少 contract、CONFLICT 或無法取得均拒絕該次登入。有效員工仍須既有 membership 與角色能力，不自動新增任何看板資格；明確外部邀請的資格與撤銷限制保留。只有原本明確隔離的 local administration 路徑可使用 trusted local snapshot，managed 登入不可退回舊 Principal 類型。
 
-新增關係記錄在原 server Session permission snapshot；邀請預覽／接受讀取同 token、context、UUID、Principal 的有效 Session，不在每次業務寫入重新查上游。OrgMaster 在同交易撤銷舊 Session／guard；停用關係後，舊 Session 不可繼續使用，重新登入只保留個人既有權限。無 ProJED schema migration，也沒有搬移帳號、補建成員、提升角色或改寫歷史邀請。
+關係只在登入編譯至 server Session permission snapshot，邀請接受讀取同 token／context／UUID／Principal 的有效快照。OrgMaster 中央有效關係變動在同交易、同 ProJED mutex 內撤銷受影響 Google subject 的舊 Session；撤銷失敗時整筆回復，無關員工不被撤銷。已知有效期限同時限制普通及 remembered Session，續期不能越過期限。日常業務沿 Session 快照，不每次重查上游。ProJED 無 schema migration、帳號搬移、成員補建、角色提升或歷史邀請改寫。
 
-RD 驗證：`npm run verify:dev-139:s2:unit` 包含 contract 版本／錯配／失敗與 Session 綁定拒絕；跨 owner 的 `ORGMASTER/DEV-057` PostgreSQL 腳本實跑原 personal shared-member 失效、管理確認、Main／Quick 真 Session、Calendar 現行權利、內部邀請接受及逐列資料一致性。Google／Directory 為合成 fixture，正式個案、兩邊發布及實際管理員確認尚未執行。正式啟用須先完成 OrgMaster 082 受控 migration packaging／發布及此 consumer 發布，再沿正常管理介面確認關係；既有 SSO v4 不變。
+驗證沿 S2／S3 unit、既有 native PostgreSQL／HTTP 及 OrgMaster DEV-057 跨 owner fixture。三人案例使用正式唯讀取得的 UUID／Principal 與五個可見看板角色，在 task-owned 資料庫實跑 Main／Quick 首登、重登、舊 Session 拒絕、RLS、原角色、未授權看板拒絕與資料逐列一致性；Google／SSO 證明及看板 UUID 為隔離合成資料，不能宣稱正式三人 Google 登入。正式啟用順序為 OrgMaster 088 受控 85→86 遷移／owner 發布，再發布 consumer；中央既有有效關係自動套用，不需 Dani／Jed／Peter 管理確認。
 
 ## Google 帳號選擇維護（2026-11-26，來源待發布）
 

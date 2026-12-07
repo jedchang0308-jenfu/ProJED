@@ -303,7 +303,9 @@ export class PostgresAppSessionStore implements AppSessionStore {
       const administration = await this.#readApplicationAdministrator?.(client,proof);
       const permissions = await captureSessionPermissions(client,proof,administration);
       const expiresAtMs = Math.min(intent.rememberDevice ? this.#now() + REMEMBERED_DEVICE_TTL_MS : proof.sourceSessionExpiresAtMs,
-        administration?.expiresAtMs ?? Number.MAX_SAFE_INTEGER);
+        administration?.expiresAtMs ?? Number.MAX_SAFE_INTEGER,
+        permissions.employeeLink?.validUntilMs ?? Number.MAX_SAFE_INTEGER);
+      if (expiresAtMs <= this.#now()) throw new KernelError('IDENTITY_INVALID','Employee relationship expired before login completed',401);
       const result = await client.query(`INSERT INTO projed_core.app_sessions
         (token_hash,public_origin,entry,local_user_id,google_subject,context_id,account_guard_revision,identity,expires_at_ms,permission_snapshot,session_version)
         VALUES($1,$2,$3,$4::uuid,$5,$6::uuid,$7::bigint,$8::jsonb,$9::bigint,$10::jsonb,$11::smallint) RETURNING ${SESSION_COLUMNS}`,
@@ -389,6 +391,10 @@ export class PostgresAppSessionStore implements AppSessionStore {
         set_config('projed.actor_local_user_id',$5,true),set_config('projed.renew_session', $6, true)`,
       [proof.principalId,stored.entry,stored.contextId,stored.accountGuardRevision,stored.localUserId,stored.tokenHash]);
       const renewedAtMs = this.#now();
+      const employmentDeadline = result.rows[0]!.permission_snapshot?.employeeLink?.validUntilMs;
+      if (employmentDeadline !== undefined && (!Number.isSafeInteger(employmentDeadline) || employmentDeadline <= renewedAtMs)) {
+        throw new KernelError('IDENTITY_INVALID','Employee relationship expired before renewal',401);
+      }
       const storedAdministration = result.rows[0]!.permission_snapshot?.applicationAdministration;
       let authorityExpiresAt = Number.MAX_SAFE_INTEGER;
       if (storedAdministration) {
@@ -403,7 +409,8 @@ export class PostgresAppSessionStore implements AppSessionStore {
       }
       const renewed = await client.query(`UPDATE projed_core.app_sessions SET expires_at_ms=GREATEST(expires_at_ms,$2::bigint)
         WHERE token_hash=$1 AND session_version=2 AND revoked_at_ms IS NULL AND expires_at_ms>$3::bigint
-        RETURNING ${SESSION_COLUMNS}`,[stored.tokenHash,Math.min(renewedAtMs+REMEMBERED_DEVICE_TTL_MS,authorityExpiresAt),renewedAtMs]);
+        RETURNING ${SESSION_COLUMNS}`,[stored.tokenHash,Math.min(renewedAtMs+REMEMBERED_DEVICE_TTL_MS,authorityExpiresAt,
+          employmentDeadline ?? Number.MAX_SAFE_INTEGER),renewedAtMs]);
       if (renewed.rows.length !== 1) throw new KernelError('IDENTITY_INVALID','Device Session expired before renewal',401);
       return session(renewed.rows[0]!);
     });

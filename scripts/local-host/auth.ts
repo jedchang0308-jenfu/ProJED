@@ -102,7 +102,7 @@ export function createLocalAuth(_config: RuntimeConfig, database: RuntimeDatabas
       }
       expiresAtMs = Math.min(expiresAtMs,administration?.expiresAtMs ?? Number.MAX_SAFE_INTEGER);
       cookie = setSessionCookie({...cookieContext,sessionToken:token,expiresAtMs,sourceSessionExpiresAtMs:sourceExpiresAtMs});
-      const permissions = await captureSessionPermissions(client, { principalId:subject, principalKind:'employee', googleSubject:'' },administration);
+      const permissions = await captureSessionPermissions(client, { principalId:subject, principalKind:'employee', googleSubject:'' },administration,'local');
       await client.query(`INSERT INTO projed_core.app_sessions
         (token_hash,public_origin,entry,local_user_id,test_subject,context_id,account_guard_revision,identity,expires_at_ms,permission_snapshot)
         VALUES($1,$2,'main',$3,$4,$5,$6,$7,$8,$9)`,

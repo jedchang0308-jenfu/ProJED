@@ -1,5 +1,7 @@
 # ProJED Dev Task Control Board
 
+- **2026-12-07 / DEV-139 中央有效員工登入修復**：managed Main／Quick／Calendar 統一讀取 OrgMaster 088 typed 中央員工關係，移除 immutable Principal kind 捷徑；中央有效員工無須逐人確認，原 082 已確認關係相容。登入快照、同交易撤權、期限上限及原 membership／角色能力仍有效；不搬移帳號、不改原 UUID／權限／業務資料。來源與驗證見 [SPEC-139](specs/SPEC-139-projed-jenfu-platform-onboarding.md#verified-employee-link)。RD 自查 S2＋S3 854 項與 native PostgreSQL／HTTP 通過；三人原 UUID／五個可見看板角色的隔離重登入驗證另由 OrgMaster fixture 記錄。這是系統端隔離驗證，非正式三人 Google 登入；新來源尚未正式發布。原 calendar 首次 fixture schema 共用失敗已修正；其後一次 57014 timeout 保留，未調高限時，乾淨 nonce 重跑通過。證據存於主專案 `output/central-employee-login-20261207/`。
+
 - **2026-12-07 DEV-021 日常 normal 初始化入口**：local:prepare -- <private-owner.json> --daily 以native managed marker/loopback/實際目標驗證後沿原59 migration，保留53461 fixture相容。產生.projed-local.env讓solo/joint同用daily backend，Windows路徑dotenv正斜線讀回；原UI dirty/舊1040資料保留。daily native solo登入/受保護read/logout PASS，權威Org projection缺口明列而不造view；詳README。
 
 - **2026-12-07 DEV-021 啟動模式對齊**：`dev:local -- solo|joint` 轉接既有 local:host；無參數保留舊入口。CLI 聚焦驗證用 `npm run verify:dev-local`，未啟動 runtime／DB 或發布；操作與私人設定見 README 的 DEV-021 段落。

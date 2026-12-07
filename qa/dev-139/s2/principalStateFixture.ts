@@ -37,10 +37,29 @@ export async function publishSyntheticPrincipalState(config: RuntimeConfig, proo
         $$;
         REVOKE ALL ON FUNCTION platform_contract.read_projed_principal_state_v1(text,text,text) FROM PUBLIC;
         GRANT USAGE ON SCHEMA platform_contract TO projed_runtime_disposable;
-        GRANT EXECUTE ON FUNCTION platform_contract.read_projed_principal_state_v1(text,text,text) TO projed_runtime_disposable;`);
+        GRANT EXECUTE ON FUNCTION platform_contract.read_projed_principal_state_v1(text,text,text) TO projed_runtime_disposable;
+        CREATE SCHEMA IF NOT EXISTS orgmaster_contract;
+        CREATE TABLE orgmaster_contract.synthetic_employment(principal_id text PRIMARY KEY,google_subject text NOT NULL,employee_id text);
+        CREATE FUNCTION orgmaster_contract.read_projed_employee_relationship_v1(p_principal text,p_google text)
+        RETURNS TABLE(contract_version text,principal_id text,google_subject text,employee_id text,status text,
+          relationship_source text,revision bigint,valid_until timestamptz)
+        LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
+          SELECT 'orgmaster.projed-employee-relationship.v1',e.principal_id,e.google_subject,e.employee_id,
+           CASE WHEN e.employee_id IS NULL THEN 'NONE' ELSE 'ACTIVE' END,
+           CASE WHEN e.employee_id IS NOT NULL THEN 'CENTRAL' END,
+           CASE WHEN e.employee_id IS NOT NULL THEN 1::bigint END,NULL::timestamptz
+          FROM orgmaster_contract.synthetic_employment e WHERE e.principal_id=p_principal AND e.google_subject=p_google;
+        $$;
+        REVOKE ALL ON FUNCTION orgmaster_contract.read_projed_employee_relationship_v1(text,text) FROM PUBLIC;
+        GRANT USAGE ON SCHEMA orgmaster_contract TO projed_runtime_disposable;
+        GRANT EXECUTE ON FUNCTION orgmaster_contract.read_projed_employee_relationship_v1(text,text) TO projed_runtime_disposable;`);
       installed.add(config.binding.databaseName);
     }
     await admin.query(`INSERT INTO platform_contract.synthetic_projed_states VALUES($1,$2::jsonb)
       ON CONFLICT(principal_id) DO UPDATE SET proof=EXCLUDED.proof`,[proof.principalId,JSON.stringify(proof)]);
+    // Explicit synthetic owner fact, not a production fallback to the kind label.
+    await admin.query(`INSERT INTO orgmaster_contract.synthetic_employment VALUES($1,$2,$3)
+      ON CONFLICT(principal_id) DO UPDATE SET google_subject=EXCLUDED.google_subject,employee_id=EXCLUDED.employee_id`,
+      [proof.principalId,proof.googleSubject,proof.employeeId]);
   } finally { await admin.end(); }
 }

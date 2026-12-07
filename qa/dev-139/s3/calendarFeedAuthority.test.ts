@@ -16,6 +16,11 @@ function fixture(options: { state?: string; proofCount?: number; active?: boolea
   const database = { async checkout() { return { release(destroy?: boolean) { releases.push(destroy); }, client: {
     async query(sql: string, values: readonly unknown[] = []) {
       calls.push({ sql, values });
+      if(sql.includes('to_regprocedure'))return {rows:[{available:true}]};
+      if(sql.includes('read_projed_employee_relationship_v1'))return {rows:[{
+        contract_version:'orgmaster.projed-employee-relationship.v1',principal_id:'principal-external',google_subject:'verified-google-subject',
+        employee_id:null,status:'NONE',relationship_source:null,revision:null,valid_until:null,
+      }]};
       if (sql.includes('FROM projed_core.calendar_subscriptions')) return { rows: options.missing ? [] : [{ id: subscriptionId, owner_user_id: owner, is_active: options.subscriptionActive !== false, expires_at: null }] };
       if (sql.includes('FROM projed_core.account_authorization_guards')) return { rows: [{ active: options.active !== false, revision: '3' }] };
       if (sql.includes('FROM projed_core.google_identity_proofs')) return { rows: Array.from({ length: options.proofCount ?? 1 }, () => ({ google_subject: 'verified-google-subject' })) };
