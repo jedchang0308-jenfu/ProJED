@@ -27,12 +27,13 @@ export async function verifyPlacementPerformancePostgres(
   const board = await runActorTransaction(database, config, owner, port => collaboration.createBoard(port, workspaceId, { title: 'Placement scale fixture' }));
   const identity = await runActorTransaction(database, config, owner, port => resolveBoard(port, workspaceId, board.id), { readOnly: true });
   const prefix = 'placement-scale-' + randomUUID();
-  const ids = [0, 1, 2].map(index => prefix + '-' + index);
+  const ids = [0, 1, 2, 3].map(index => prefix + '-' + index);
   const calls: Array<{ sql: string; changed: number }> = [];
   const durations: number[] = [];
   const command = (index: number): MoveTaskSubtreeCommand => ({ commandVersion: 2, operationId: ids[index]!,
     rootTaskId: ids[index]!, expectedSubtreeIds: [ids[index]!], source: { kind: 'account_unplaced' },
-    destination: { ownership: { kind: 'board', workspaceId, boardId: board.id }, parentId: null, anchorTaskId: null, position: 'append' }, clientPlatform: 'mobile' });
+    destination: { ownership: { kind: 'board', workspaceId, boardId: board.id }, parentId: null,
+      anchorTaskId: index === 3 ? prefix + '-noise-0' : null, position: index === 3 ? 'before' : 'append' }, clientPlatform: 'mobile' });
   const place = (index: number, actor = owner, failAfterSourceDelete = false) => runActorTransaction(database, config, actor, async port => {
     const started = performance.now();
     const measured: ActorQueryPort = { ...port, query: async <R extends QueryResultRow>(sql: string, values?: readonly unknown[]) => {
@@ -88,7 +89,7 @@ export async function verifyPlacementPerformancePostgres(
     }
     const concurrent = await stored();
     assert.deepEqual(concurrent.map(row => row.sort_order), Array.from({ length: 515 }, (_, index) => index));
-    assert.ok(ids.every(id => concurrent.filter(row => row.legacy_task_id === id).length === 1));
+    assert.ok(ids.slice(0, 3).every(id => concurrent.filter(row => row.legacy_task_id === id).length === 1));
     const activity = await admin.query(`SELECT count(*)::int AS count FROM projed_core.activity_events
       WHERE tenant_id=$1::uuid AND project_id=$2::uuid AND event_type='task_moved'`, [identity.tenantId, identity.id]);
     assert.equal(activity.rows[0].count, 3, 'one activity per committed move, none for denial, replay, or rollback');
@@ -97,12 +98,18 @@ export async function verifyPlacementPerformancePostgres(
     await runActorTransaction(database, config, owner, port => repo.place(port, outbound));
     assert.equal((await stored()).length, 514);
     assert.ok((await runActorTransaction(database, config, owner, port => repo.list(port), { readOnly: true })).some(task => task.id === ids[2]));
+    const beforeFront = calls.length;
+    await place(3);
+    const front = await stored();
+    assert.equal(front[0].legacy_task_id, ids[3]);
+    assert.deepEqual(front.map(row => row.sort_order), Array.from({ length: 515 }, (_, index) => index));
+    assert.equal(calls.slice(beforeFront).filter(call => /^\s*UPDATE projed_core.wbs_items/u.test(call.sql)).length, 1, 'front insertion uses one bounded rank batch');
     mkdirSync('output/qa/dev-139/placement-performance', { recursive: true });
     writeFileSync('output/qa/dev-139/placement-performance/result.json', JSON.stringify({ status: 'PASS', scope: 'ISOLATED_NONCE_POSTGRES', existingTasks: 512,
       appendChangedExistingRows: 0, appendRankUpdateStatements: 1, appendRankUpdatedRows: 1,
       denial: true, rollbackAfterSourceDelete: true, concurrentPlacement: true, idempotentReplay: true, bidirectionalPlacement: true,
       transactionTimeoutMillis: config.profile.runtime.timeouts.transactionMillis, statementTimeoutMillis: config.profile.runtime.timeouts.statementMillis,
-      placementBodyDurationsMs: durations, lockTimeoutRetries }, null, 2));
+      placementBodyDurationsMs: durations, lockTimeoutRetries, frontInsertion: true }, null, 2));
     console.log('Placement scale: 512 untouched tasks; bounded rank writes, concurrency, replay, denial and rollback passed');
   } finally {
     await admin.query('DELETE FROM projed_core.unplaced_tasks WHERE owner_id=$1::uuid AND legacy_task_id=ANY($2::text[])', [owner.localUserId, ids]);

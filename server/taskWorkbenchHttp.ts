@@ -15,11 +15,12 @@ export interface TaskWorkbenchHttpResult {
   readonly body?: unknown;
 }
 
-function errorResult(error: unknown, requestId: string, isPlacement: boolean): TaskWorkbenchHttpResult {
+function errorResult(error: unknown, requestId: string, isPlacement: boolean, started?: number): TaskWorkbenchHttpResult {
   const kernelError = isPlacement ? asDatabaseTimeoutError(error) : asKernelError(error);
   if (isPlacement) {
     console.warn(JSON.stringify({
       event: 'task_placement_failed', requestId, code: kernelError.code, status: kernelError.httpStatus,
+      ...(started === undefined ? {} : { durationMs: Math.round(performance.now() - started) }),
     }));
   }
   return {
@@ -56,6 +57,7 @@ export function createTaskWorkbenchHttpDispatcher(
     const url = new URL(request.url ?? '/', 'http://127.0.0.1');
     const isList = url.pathname === '/api/v1/task-workbench/unplaced' && request.method === 'GET';
     const isPlace = url.pathname === '/api/v1/task-workbench/placements' && request.method === 'POST';
+    const started = isPlace ? performance.now() : undefined;
     const itemId = taskPath(url);
     const isUpsert = itemId !== null && request.method === 'PUT';
     const isDelete = itemId !== null && request.method === 'DELETE';
@@ -73,7 +75,7 @@ export function createTaskWorkbenchHttpDispatcher(
     }
     if (!isList && !isSameOriginWrite(request)) {
       request.resume();
-      return errorResult(new KernelError('ACCESS_DENIED', 'Task workbench write must be same-origin', 403), requestId, isPlace);
+      return errorResult(new KernelError('ACCESS_DENIED', 'Task workbench write must be same-origin', 403), requestId, isPlace, started);
     }
     try {
       const actor = await resolveActor(request);
@@ -99,9 +101,11 @@ export function createTaskWorkbenchHttpDispatcher(
         return { matched: true, status: 200, body: { data } };
       }
       const data = await runActorTransaction(database, config, actor, port => repository.place(port, body));
+      console.info(JSON.stringify({ event: 'task_placement_committed', requestId,
+        durationMs: Math.round(performance.now() - started!), movedTaskCount: data.movedTaskIds.length }));
       return { matched: true, status: 200, body: { data } };
     } catch (error) {
-      return errorResult(error, requestId, isPlace);
+      return errorResult(error, requestId, isPlace, started);
     }
   };
 }

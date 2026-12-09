@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 
 import type { ActorQueryPort } from './actorTransaction.js';
-import { resolveBoard, resolveWorkspace, type BoardIdentity, validTaskDetailNotes } from './domainRead.js';
+import { DomainReadRepository, resolveBoard, resolveWorkspace, type BoardIdentity, validTaskDetailNotes } from './domainRead.js';
 import { KernelError } from './errors.js';
 
 const UNPLACED_BOARD_ID = '__task_workbench_unplaced__';
@@ -421,59 +421,12 @@ async function boardPlacementTasks(port: ActorQueryPort, board: BoardIdentity): 
   }));
 }
 
-async function boardSubtreeTasks(
-  port: ActorQueryPort, board: BoardIdentity, ids: string[], placements: readonly BoardPlacementTask[],
-): Promise<StoredWorkbenchTask[]> {
-  const placementById = new Map(placements.map(task => [task.id, task]));
-  const result = await port.query<{
-    legacy_task_id: string; title: string; detail_notes: unknown;
-    description: string | null; status: TaskStatus; assignee_ids: string[]; collaborator_ids: string[];
-    tag_ids: string[]; start_date: string | null; end_date: string | null; duration_locked: boolean | null;
-    node_type: NodeType | null; kanban_stage_id: string | null; sort_order: number; archived: boolean;
-    created_at_ms: string; updated_at_ms: string;
-  }>(`
-    SELECT item.legacy_task_id, item.title, item.detail_notes,
-           item.description, item.status, item.assignee_ids::text[], item.collaborator_ids::text[],
-           COALESCE(tags.legacy_tag_ids, ARRAY[]::text[]) AS tag_ids,
-           to_char(item.start_date, 'YYYY-MM-DD') AS start_date,
-           to_char(item.end_date, 'YYYY-MM-DD') AS end_date,
-           item.duration_locked, item.node_type, item.kanban_stage_id, item.sort_order, item.archived,
-           floor(extract(epoch FROM item.created_at) * 1000)::bigint::text AS created_at_ms,
-           floor(extract(epoch FROM item.updated_at) * 1000)::bigint::text AS updated_at_ms
-      FROM projed_core.wbs_items item
-      LEFT JOIN LATERAL (
-        SELECT array_agg(tag.legacy_tag_id ORDER BY tag.sort_order, tag.id) AS legacy_tag_ids
-          FROM projed_core.wbs_item_tags assignment
-          JOIN projed_core.task_tags tag
-            ON tag.tenant_id = assignment.tenant_id AND tag.id = assignment.tag_id
-         WHERE assignment.tenant_id = item.tenant_id
-           AND assignment.project_id = item.project_id AND assignment.item_id = item.id
-      ) tags ON true
-     WHERE item.tenant_id = $1::uuid AND item.project_id = $2::uuid AND item.legacy_task_id = ANY($3::text[])
-     ORDER BY item.sort_order, item.updated_at, item.id
-  `, [board.tenantId, board.id, ids]);
-  return result.rows.map(row => normalizeTask({
-    id: row.legacy_task_id,
-    workspaceId: board.legacyWorkspaceId,
-    boardId: UNPLACED_BOARD_ID,
-    parentId: placementById.get(row.legacy_task_id)!.parentId,
-    title: row.title,
-    detailNotes: row.detail_notes,
-    ...(row.description === null ? {} : { description: row.description }),
-    status: row.status,
-    assigneeIds: row.assignee_ids,
-    collaboratorIds: row.collaborator_ids,
-    tagIds: row.tag_ids,
-    ...(row.start_date === null ? {} : { startDate: row.start_date }),
-    ...(row.end_date === null ? {} : { endDate: row.end_date }),
-    ...(row.duration_locked === null ? {} : { isDurationLocked: row.duration_locked }),
-    nodeType: row.node_type ?? 'task',
-    ...(row.kanban_stage_id === null ? {} : { kanbanStageId: row.kanban_stage_id }),
-    order: row.sort_order,
-    createdAt: Number(row.created_at_ms),
-    updatedAt: Number(row.updated_at_ms),
-    isArchived: row.archived,
-  })).map(task => ({ ...task, boardId: board.legacyBoardId }));
+async function boardSubtreeTasks(port: ActorQueryPort, board: BoardIdentity, ids: string[]): Promise<StoredWorkbenchTask[]> {
+  // Use the existing bulk reader: each RLS-protected relation is read once,
+  // including parent IDs and tags. Do not restore a per-task tag subquery here.
+  const rows = await new DomainReadRepository().listTasks(port, board.legacyWorkspaceId, board.legacyBoardId, ids);
+  return rows.map(task => ({ ...normalizeTask({ ...task, boardId: UNPLACED_BOARD_ID, nodeType: task.nodeType ?? 'task' }),
+    boardId: board.legacyBoardId }));
 }
 
 async function resolveBoardParent(
@@ -804,7 +757,7 @@ export class TaskWorkbenchRepository {
     await port.query("SELECT pg_advisory_xact_lock(hashtextextended('projed:placement:board:' || $1, 0))", [source.id]);
     const sourceTasks = await boardPlacementTasks(port, source);
     assertExactSubtree(command, sourceTasks);
-    const movedRows = await boardSubtreeTasks(port, source, command.expectedSubtreeIds, sourceTasks);
+    const movedRows = await boardSubtreeTasks(port, source, command.expectedSubtreeIds);
     if (movedRows.length !== command.expectedSubtreeIds.length) {
       throw new KernelError('DB_BOUNDARY_INVALID', 'Task placement source content is incomplete', 409);
     }
