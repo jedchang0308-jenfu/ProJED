@@ -1,7 +1,7 @@
 import type { Dependency, TaskNode, TaskTag, TaskNoteCompareAndSetResult, TaskNotePersistenceSnapshot } from '../../types';
 import type { BoardTaskOrderCommand, BoardTaskOrderResult } from '../../features/taskCreation/boardTaskOrder';
 import { parseHttpDependency, parseHttpTag, parseHttpTask } from './domainReadAdapter';
-import { HttpApiClient } from './httpApiClient';
+import { HttpApiClient, HttpApiError } from './httpApiClient';
 import type { ScheduleCommand } from '../../../shared/dependencySchedule';
 import type { ScheduleGroupResult } from '../../features/dependencySchedule/recovery';
 
@@ -118,14 +118,22 @@ export function createHttpDomainWriteAdapter(client: HttpApiClient): ProjedDomai
       return result;
     },
     async compareAndSetNotes(workspaceRef,boardRef,taskRef,expected,next,signal) {
-      const value = data(await client.request<unknown>(boardPath(workspaceRef,boardRef,`tasks/${ref(taskRef,'TASK_REF')}/notes:compare-and-set`), {
+      return client.request(boardPath(workspaceRef,boardRef,`tasks/${ref(taskRef,'TASK_REF')}/notes:compare-and-set`), {
         method:'POST',body:{expected,next},signal,
-      }), 'TASK_NOTES') as TaskNoteCompareAndSetResult;
-      if (!value || !['persisted','conflict'].includes(value.status) || !value.snapshot || !Array.isArray(value.snapshot.detailNotes)
-          || !(value.snapshot.description === null || typeof value.snapshot.description === 'string') || !Number.isSafeInteger(value.snapshot.updatedAt)) throw new Error('HTTP_API_INVALID_TASK_NOTES');
-      // Reuse the task DTO's rich-note validation before exposing remote content.
-      parseHttpTask({id:taskRef,workspaceId:workspaceRef,boardId:boardRef,parentId:null,title:'notes',status:'todo',order:0,detailNotes:value.snapshot.detailNotes});
-      return value;
+      }, (payload, requestId): TaskNoteCompareAndSetResult => {
+        try {
+          const value = data(payload, 'TASK_NOTES') as TaskNoteCompareAndSetResult;
+          if (!value || !['persisted','conflict'].includes(value.status) || !value.snapshot || !Array.isArray(value.snapshot.detailNotes)
+              || !(value.snapshot.description === null || typeof value.snapshot.description === 'string') || !Number.isSafeInteger(value.snapshot.updatedAt)) {
+            throw new Error('HTTP_API_INVALID_TASK_NOTES');
+          }
+          // Reuse the task DTO's rich-note validation before exposing remote content.
+          parseHttpTask({id:taskRef,workspaceId:workspaceRef,boardId:boardRef,parentId:null,title:'notes',status:'todo',order:0,detailNotes:value.snapshot.detailNotes});
+          return value.status === 'conflict' && requestId ? { ...value, requestId } : value;
+        } catch {
+          throw new HttpApiError('INVALID_RESPONSE', 200, requestId, false);
+        }
+      });
     },
     async createTask(workspaceRef, boardRef, task, signal) {
       const response = await client.request<unknown>(boardPath(workspaceRef, boardRef, 'tasks'), {
@@ -134,10 +142,15 @@ export function createHttpDomainWriteAdapter(client: HttpApiClient): ProjedDomai
       return parseHttpTask(data(response, 'TASK_CREATE'));
     },
     async updateTask(workspaceRef, boardRef, taskRef, updates, signal) {
-      const response = await client.request<unknown>(boardPath(
+      return client.request(boardPath(
         workspaceRef, boardRef, `tasks/${ref(taskRef, 'TASK_REF')}`,
-      ), { method: 'PATCH', body: taskUpdateBody(updates), signal });
-      return parseHttpTask(data(response, 'TASK_UPDATE'));
+      ), { method: 'PATCH', body: taskUpdateBody(updates), signal }, (payload, requestId) => {
+        try {
+          return parseHttpTask(data(payload, 'TASK_UPDATE'));
+        } catch {
+          throw new HttpApiError('INVALID_RESPONSE', 200, requestId, false);
+        }
+      });
     },
     async batchUpdateTasks(workspaceRef, boardRef, updates, signal) {
       const response = await client.request<unknown>(boardPath(workspaceRef, boardRef, 'tasks:batch-update'), {

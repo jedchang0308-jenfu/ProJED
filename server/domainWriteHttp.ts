@@ -101,8 +101,19 @@ function isWriteShape(rawUrl: string | undefined): boolean {
     && (/\/(?:tasks(?::batch-update|:commit-order|:commit-schedule|:schedule-status)?|dependencies|tags)(?:\/|$)/.test(rawUrl));
 }
 
-function errorResult(error: unknown, requestId: string): DomainWriteHttpResult {
-  const kernelError = asKernelError(error);
+function errorResult(error: unknown, requestId: string, taskDetailsWrite = false): DomainWriteHttpResult {
+  let kernelError = asKernelError(error);
+  if (taskDetailsWrite && kernelError.code === 'DB_UNAVAILABLE') {
+    const cause = kernelError.cause as { code?: string; message?: string } | undefined;
+    if (cause?.code === '55P03') {
+      kernelError = new KernelError('DB_LOCK_TIMEOUT', 'Database lock wait timed out', 503, { cause });
+    } else if (cause?.code === '57014' && cause.message === 'canceling statement due to statement timeout') {
+      kernelError = new KernelError('DB_STATEMENT_TIMEOUT', 'Database statement timed out', 503, { cause });
+    }
+  }
+  if (taskDetailsWrite) {
+    console.warn(JSON.stringify({ event: 'task_details_sync_failed', requestId, code: kernelError.code, status: kernelError.httpStatus }));
+  }
   return {
     matched: true,
     status: kernelError.httpStatus,
@@ -231,7 +242,7 @@ export function createDomainWriteHttpDispatcher(
       });
       return { matched: true, status: operation.kind.endsWith('create') ? 201 : 200, body: { data: data ?? null } };
     } catch (error) {
-      return errorResult(error, requestId);
+      return errorResult(error, requestId, operation.kind === 'task-update' || operation.kind === 'task-notes');
     }
   };
 }

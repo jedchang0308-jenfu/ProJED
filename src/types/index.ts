@@ -545,7 +545,7 @@ export interface TaskNotePersistenceSnapshot {
 
 export type TaskNoteCompareAndSetResult =
   | { status: 'persisted'; snapshot: TaskNotePersistenceSnapshot }
-  | { status: 'conflict'; snapshot: TaskNotePersistenceSnapshot };
+  | { status: 'conflict'; snapshot: TaskNotePersistenceSnapshot; requestId?: string };
 
 /** Volatile meeting capture contract. These values must never be persisted in a draft snapshot. */
 export type MeetingLiveFieldKey =

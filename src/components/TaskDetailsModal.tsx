@@ -1,6 +1,6 @@
 import React from 'react';
 import dayjs from 'dayjs';
-import { AlertCircle, CheckCircle2, LoaderCircle, Lock, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, LoaderCircle, Lock, RotateCcw, X } from 'lucide-react';
 import { useWbsStore, type UpdateNodeDispatchResult } from '../store/useWbsStore';
 import { useMemberStore } from '../store/useMemberStore';
 import useRecordStore from '../store/useRecordStore';
@@ -48,6 +48,8 @@ import useAuthStore from '../store/useAuthStore';
 import { areTaskNoteSnapshotsEqual, taskNoteSnapshotFromNode } from '../utils/taskNotePersistence';
 import { clearConfirmedTaskDetailsLocalDrafts, discardTaskDetailsLocalDraft,
   loadTaskDetailsLocalDraft, saveTaskDetailsLocalDraft, type TaskDetailsLocalDraft } from '../services/taskDetailsLocalDraft';
+import { describeTaskDetailsSaveFailure, taskDetailsSaveFailure, taskDetailsWriteOutcomeUnknown,
+  type TaskDetailsSaveFailure } from './taskDetailsSaveFailure';
 import {
   TASK_DETAILS_DRAFT_KEYS,
   classifyTaskDetailsReadback,
@@ -343,6 +345,7 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
   const appendTaskDiscussionToMeetingDraft = useRecordStore((state) => state.appendTaskDiscussionToMeetingDraft);
   const meetingQuickNotes = useTaskMeetingQuickNotes(node, activeMeetingBoardId);
   const [saveState, setSaveState] = React.useState<TaskDetailsSaveState>('idle');
+  const [saveFailure, setSaveFailure] = React.useState<TaskDetailsSaveFailure | null>(null);
   const [isClosePending, setIsClosePending] = React.useState(false);
   const saveFeedbackTimerRef = React.useRef<number | null>(null);
   const composingRef = React.useRef(false);
@@ -351,7 +354,7 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
   const deferredIntentRef = React.useRef<TaskDetailsTransition | 'save' | 'retry' | null>(null);
   const intentTimerRef = React.useRef<number | null>(null);
   const resumeIntentRef = React.useRef<() => void>(() => {});
-  const batchDispatchingRef = React.useRef(false);
+  const deferredNoteSaveRef = React.useRef(false);
   const [fieldConflict, setFieldConflict] = React.useState(false);
   const [isDiscarding, setIsDiscarding] = React.useState(false);
   const pendingPersistCountRef = React.useRef(0);
@@ -420,6 +423,7 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
           latestPersistVersionByKeyRef.current[key] = 0;
         }
         setSaveState('unknown');
+        setSaveFailure(saved.failure ?? null);
         setLocalDraftStatus('local');
       }
       setLocalDraftReady(true);
@@ -438,13 +442,14 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
     const snapshot: TaskDetailsLocalDraft = { ...localDraftScope, key: localWriterRef.current,
       schemaVersion: 1, savedAt: Date.now(), fields: fieldEdit,
       notes: { baseline: noteEdit.baselineSnapshot, draft: noteEdit.draft },
-      unknown: saveState === 'saving' || saveState === 'unknown', submitted };
+      unknown: saveState === 'saving' || saveState === 'unknown', submitted,
+      failure: saveFailure ?? undefined };
     setLocalDraftStatus('saving');
     localDraftQueueRef.current = localDraftQueueRef.current.catch(() => undefined)
       .then(() => saveTaskDetailsLocalDraft(snapshot)).then(() => {
         if (request === localDraftWriteRef.current && ownsLiveTask()) setLocalDraftStatus('local');
       }, () => { if (request === localDraftWriteRef.current && ownsLiveTask()) setLocalDraftStatus('failed'); });
-  }, [canonicalNoteSnapshot, fieldEdit, localDraftReady, localDraftScope, node, noteEdit, ownsLiveTask, saveState]);
+  }, [canonicalNoteSnapshot, fieldEdit, localDraftReady, localDraftScope, node, noteEdit, ownsLiveTask, saveFailure, saveState]);
   React.useEffect(() => {
     if (localDraftStatus !== 'saving' && localDraftStatus !== 'failed') return;
     const guard = (event: BeforeUnloadEvent) => {
@@ -564,6 +569,7 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
     requestUpdates: Partial<TaskNode>,
     requestVersion: number,
     persistedKeys: string[],
+    options: { failure?: TaskDetailsSaveFailure; continueAfterSave?: () => boolean } = {},
   ) => {
     if (persistenceOwnerNodeIdRef.current !== sourceNodeId) {
       pendingPersistOperationsRef.current.delete(operationId);
@@ -576,6 +582,7 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
       blockedTransitionRef.current = pendingTransitionRef.current;
       pendingTransitionRef.current = null;
       setIsClosePending(false);
+      setSaveFailure(taskDetailsSaveFailure('task', { code: 'ACTOR_CHANGED' }));
       setSaveState('error');
       return;
     }
@@ -621,6 +628,7 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
         }
       });
     } else {
+      setSaveFailure(options.failure ?? taskDetailsSaveFailure('task', null));
       persistedKeys.forEach((key) => {
         if (latestPersistVersionByKeyRef.current[key] !== requestVersion) return;
         (failedUpdatesRef.current as Record<string, unknown>)[key] = (
@@ -639,7 +647,7 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
       });
     }
 
-    if (batchDispatchingRef.current) return;
+    if (outcome === 'persisted' && options.continueAfterSave?.()) return;
 
     const hasFailedUpdates = Object.keys(failedUpdatesRef.current).length > 0;
     const persistenceDecision = resolveTaskDetailsPersistenceDecision({
@@ -659,6 +667,7 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
       }
       return;
     }
+    setSaveFailure(null);
 
     // A successful close may unmount before the saved-state effect runs.
     // Retire only content confirmed by the existing settlement/readback, after
@@ -693,6 +702,7 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
   const recordRejectedPersistence = React.useCallback((
     requestUpdates: Partial<TaskNode>,
     persistedKeys: string[],
+    failure: TaskDetailsSaveFailure,
   ) => {
     const requestVersion = persistVersionRef.current + 1;
     persistVersionRef.current = requestVersion;
@@ -704,12 +714,13 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
       failedUpdateVersionsRef.current[key] = requestVersion;
     });
     clearSaveFeedbackTimer();
+    setSaveFailure(failure);
     setSaveState('error');
   }, [clearSaveFeedbackTimer]);
 
   const persistTaskUpdates = React.useCallback((
     updates: Partial<TaskNode>,
-    options: { forcePersistence?: boolean; skipActivity?: boolean } = {},
+    options: { skipActivity?: boolean; continueAfterSave?: () => boolean } = {},
   ) => {
     if (!currentNodeId || !node || !canPersistTask || Object.keys(updates).length === 0) return false;
 
@@ -719,20 +730,24 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
     };
     const persistedKeys = Object.keys(requestUpdates).filter((key) => key !== 'updatedAt');
     if (persistedKeys.length === 0) return false;
+    const stage = 'detailNotes' in requestUpdates ? 'task' : 'fields';
 
     let dispatchResult: UpdateNodeDispatchResult;
+    let dispatchError: unknown;
     try {
       dispatchResult = updateNode(currentNodeId, requestUpdates, {
         forcePersistence: true,
         skipActivity: options.skipActivity,
+        onPersistError: error => { dispatchError = error; },
       });
-    } catch {
-      recordRejectedPersistence(requestUpdates, persistedKeys);
+    } catch (error) {
+      recordRejectedPersistence(requestUpdates, persistedKeys, taskDetailsSaveFailure(stage, error));
       return false;
     }
     if (!dispatchResult.accepted) {
       // Equality in the optimistic store is not a durable acknowledgement.
-      recordRejectedPersistence(requestUpdates, persistedKeys);
+      const code = dispatchResult.reason === 'missing_node' ? 'NOT_FOUND' : 'TASK_DETAILS_SAVE_FAILED';
+      recordRejectedPersistence(requestUpdates, persistedKeys, taskDetailsSaveFailure(stage, { code }));
       return false;
     }
 
@@ -743,12 +758,13 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
     });
 
     clearSaveFeedbackTimer();
+    setSaveFailure(null);
     setSaveState('saving');
     pendingPersistOperationsRef.current.add(dispatchResult.operationId);
     pendingPersistCountRef.current += 1;
 
     let deadlineTimer: number | null = null;
-    const finish = (outcome: TaskPersistenceTerminalOutcome) => {
+    const finish = (outcome: TaskPersistenceTerminalOutcome, failure?: TaskDetailsSaveFailure) => {
       if (deadlineTimer !== null) {
         window.clearTimeout(deadlineTimer);
         deadlineTimer = null;
@@ -760,16 +776,21 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
         requestUpdates,
         requestVersion,
         persistedKeys,
+        { failure, continueAfterSave: options.continueAfterSave },
       );
     };
-
-    void dispatchResult.completion.then(
-      (status) => finish(status === 'persisted' ? 'persisted' : 'failed'),
-      () => finish('failed'),
+    const finishFailed = (error: unknown) => finish(
+      taskDetailsWriteOutcomeUnknown(error) ? 'unknown' : 'failed', taskDetailsSaveFailure(stage, error),
     );
 
+    void dispatchResult.completion.then(
+      status => { if (status === 'persisted') finish('persisted'); else finishFailed(dispatchError); },
+      finishFailed,
+    );
+
+    const finishUnconfirmed = () => finish('unknown', taskDetailsSaveFailure(stage, null, 'TASK_DETAILS_SAVE_TIMEOUT'));
     deadlineTimer = window.setTimeout(() => {
-      if (!ownsLiveTask()) { finish('unknown'); return; }
+      if (!ownsLiveTask()) { finishUnconfirmed(); return; }
       console.warn('[TaskDetails] Persistence deadline exceeded; running canonical readback', {
         operationId: dispatchResult.operationId,
         taskId: currentNodeId,
@@ -783,8 +804,8 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
       ]).then(
         // A mismatch may be a mixed commit or a newer remote value. Keep it
         // uncertain until retry classifies each key against its baseline.
-        (readback) => finish(readback === 'confirmed' ? 'persisted' : 'unknown'),
-        () => finish('unknown'),
+        readback => { if (readback === 'confirmed') finish('persisted'); else finishUnconfirmed(); },
+        finishUnconfirmed,
       );
     }, TASK_DETAILS_PERSISTENCE_DEADLINE_MS);
 
@@ -851,6 +872,7 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
     pendingPersistOperationsRef.current.add(operationId);
     pendingPersistCountRef.current += 1;
     clearSaveFeedbackTimer();
+    setSaveFailure(null);
     setSaveState('saving');
 
     void withTaskNoteWriteDeadline(
@@ -896,6 +918,7 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
         blockedTransitionRef.current = pendingTransitionRef.current;
         pendingTransitionRef.current = null;
         setIsClosePending(false);
+        setSaveFailure(taskDetailsSaveFailure('notes', { code: 'REVISION_CONFLICT', requestId: result.requestId }));
         setSaveState(pendingPersistCountRef.current > 0 ? 'saving'
           : Object.keys(unknownUpdatesRef.current).length > 0 ? 'unknown'
             : Object.keys(failedUpdatesRef.current).length > 0 ? 'error' : 'idle');
@@ -940,13 +963,15 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
         ...current,
         draft: current.draft ?? submittedNotes,
       }));
+      const timedOut = error instanceof TaskNoteWriteUnknownError;
       settlePersistence(
         currentNodeId,
         operationId,
-        error instanceof TaskNoteWriteUnknownError ? 'unknown' : 'failed',
+        timedOut || taskDetailsWriteOutcomeUnknown(error) ? 'unknown' : 'failed',
         requestUpdates,
         requestVersion,
         persistedKeys,
+        { failure: taskDetailsSaveFailure('notes', error, timedOut ? 'TASK_DETAILS_SAVE_TIMEOUT' : undefined) },
       );
     });
     return true;
@@ -1031,27 +1056,30 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
       setFieldEdit(next);
     }
     const submittedNotes = noteEditRef.current.draft;
-    const saveNotes = submittedNotes && (!onlyFailed || (retryKeys ? retryKeys.has('detailNotes') : 'detailNotes' in failedUpdatesRef.current));
-    batchDispatchingRef.current = true;
+    const saveNotes = submittedNotes && (!onlyFailed || deferredNoteSaveRef.current
+      || (retryKeys ? retryKeys.has('detailNotes') : 'detailNotes' in failedUpdatesRef.current));
+    const hasFieldUpdates = Object.keys(updates).length > 0;
     let didQueue = false;
-    try {
-      if (saveNotes && isTaskWorkbenchUnplacedTask(useWbsStore.getState().nodes[nodeId])) {
-        // Both unplaced persistence paths write the entire task. One combined
-        // write avoids an older notes write overwriting the metadata batch.
-        didQueue = persistTaskUpdates({
-          ...updates,
+    if (saveNotes && isTaskWorkbenchUnplacedTask(useWbsStore.getState().nodes[nodeId])) {
+      // Unplaced tasks use one whole-row compare-and-set write.
+      didQueue = persistTaskUpdates({
+        ...updates,
+        detailNotes: submittedNotes,
+        description: submittedNotes[0]?.content || '',
+      }, { skipActivity: onlyFailed });
+    } else {
+      const saveBoardNotes = saveNotes ? () => {
+        const queued = persistNoteDraft({
           detailNotes: submittedNotes,
           description: submittedNotes[0]?.content || '',
-        }, { skipActivity: onlyFailed });
-      } else {
-        if (Object.keys(updates).length > 0) didQueue = persistTaskUpdates(updates, { skipActivity: onlyFailed }) || didQueue;
-        if (saveNotes) didQueue = persistNoteDraft({
-          detailNotes: submittedNotes,
-          description: submittedNotes[0]?.content || '',
-        }) || didQueue;
-      }
-    } finally {
-      batchDispatchingRef.current = false;
+        });
+        if (queued) deferredNoteSaveRef.current = false;
+        return queued;
+      } : undefined;
+      if (hasFieldUpdates && saveBoardNotes) deferredNoteSaveRef.current = true;
+      didQueue = hasFieldUpdates
+        ? persistTaskUpdates(updates, { skipActivity: onlyFailed, continueAfterSave: saveBoardNotes })
+        : saveBoardNotes?.() ?? false;
     }
     if (Object.keys(failedUpdatesRef.current).length > 0 && pendingPersistCountRef.current === 0) return 'blocked' as const;
     return didQueue ? 'queued' as const : 'clean' as const;
@@ -1065,9 +1093,9 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
     if (pendingPersistCountRef.current > 0 || isDiscarding || !validateDraft()) return;
     if (Object.keys(failedUpdatesRef.current).length === 0) return;
     const retryKeys = new Set(Object.keys(failedUpdatesRef.current));
-    // HTTP unplaced edits keep an optimistic local fallback after a transport
-    // failure. Resolve the server row before deriving the next CAS baseline.
-    const unknown = dataBackend === 'http' && isTaskWorkbenchUnplacedTask(node)
+    // HTTP edits can remain optimistic in the store after a failure. Compare
+    // with the server before retrying a write or confirming an earlier one.
+    const unknown = dataBackend === 'http'
       ? { ...failedUpdatesRef.current, ...unknownUpdatesRef.current }
       : { ...unknownUpdatesRef.current };
     if (Object.keys(unknown).length > 0 && node) {
@@ -1079,7 +1107,8 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
       void Promise.race([
         readCanonicalTask(node, sessionOwnerRef.current.accountId),
         new Promise<never>((_, reject) => {
-          timer = window.setTimeout(() => reject(new Error('readback unavailable')), TASK_DETAILS_PERSISTENCE_READBACK_DEADLINE_MS);
+          timer = window.setTimeout(() => reject({ code: 'TASK_DETAILS_READBACK_TIMEOUT' }),
+            TASK_DETAILS_PERSISTENCE_READBACK_DEADLINE_MS);
         }),
       ]).finally(() => { if (timer !== undefined) window.clearTimeout(timer); }).then(readback => {
         if (!ownsLiveTask()) {
@@ -1159,7 +1188,12 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
           return;
         }
         savePendingTaskDetails(true, retryKeys, readback);
-      }, () => { setIsClosePending(false); });
+      }, error => {
+        if (ownsLiveTask()) {
+          setSaveFailure(current => current ?? taskDetailsSaveFailure('readback', error, 'TASK_DETAILS_READBACK_FAILED'));
+        }
+        setIsClosePending(false);
+      });
       return;
     }
     savePendingTaskDetails(true);
@@ -1585,6 +1619,8 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
       delete unknownUpdatesRef.current[key];
       delete unknownUpdateVersionsRef.current[key];
     }
+    deferredNoteSaveRef.current = false;
+    if (saveFailure?.stage === 'notes') setSaveFailure(null);
     updateNoteEditState(current => ({
       ownerNodeId: current.ownerNodeId,
       source: latest,
@@ -1690,6 +1726,8 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
       failedUpdateVersionsRef.current = {};
       unknownUpdatesRef.current = {};
       unknownUpdateVersionsRef.current = {};
+      deferredNoteSaveRef.current = false;
+      setSaveFailure(null);
       setFieldConflict(false);
       setMeetingDiscussion('');
       setMeetingDiscussionError(null);
@@ -1705,12 +1743,20 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
 
   const { startLocked, endLocked } = getNodeLockStatus(node.id, dependencies);
   const submissionPending = saveState === 'saving' || isClosePending || isDiscarding;
+  const showSaveRecovery = saveState === 'error' || saveState === 'unknown';
+  const showRecoveryPanel = showSaveRecovery || Boolean(saveFailure && notesConflict);
+  const hasSaveConflict = fieldConflict || notesConflict;
+  const recoveryTitle = saveFailure ? describeTaskDetailsSaveFailure(saveFailure, saveState === 'unknown')
+    : saveState === 'unknown' ? '本機草稿待確認' : '變更未能同步';
+  const recoveryInstruction = hasSaveConflict ? '請先處理下方的資料衝突。'
+    : dataBackend === 'http' || saveState === 'unknown' ? '重試時會先確認雲端，再同步待儲存的變更。'
+      : '重試可再次同步待儲存的變更。';
   const isStartDateReadOnly = !canEditTask || startLocked || submissionPending;
   const isEndDateReadOnly = !canEditTask || endLocked || Boolean(draftNode.isDurationLocked) || submissionPending;
   const currentStatus = normalizeManualTaskStatus(draftNode.status);
   const isDueToday = currentStatus !== 'completed' && !!endDate && dayjs(endDate).isSame(dayjs(), 'day');
-  const closeButtonTitle = saveState === 'error' || saveState === 'unknown'
-    ? '重試確認儲存後關閉'
+  const closeButtonTitle = showSaveRecovery
+    ? '請先處理未同步的變更'
     : saveState === 'saving' || isClosePending
       ? '儲存完成後關閉'
       : canPersistTask
@@ -1724,6 +1770,13 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
       || saveState === 'saving'
       || saveState === 'error'
       || saveState === 'unknown'
+  );
+  const discardDraftButton = taskDetailsHasLocalChanges && (
+    <button type="button" onClick={() => { void discardDraft(); }} data-task-details-discard="true"
+      disabled={submissionPending}
+      className="shrink-0 rounded-md px-2 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-slate-500 disabled:opacity-50">
+      捨棄草稿
+    </button>
   );
   const taskMapDependencies = !trackingReference || trackingReference.boardId === node.boardId
     ? dependencies.flatMap(dependency => {
@@ -1812,7 +1865,7 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
               )}
             </div>
           </div>
-          {canPersistTask || taskDetailsHasLocalChanges ? (
+          {!showRecoveryPanel && (canPersistTask || taskDetailsHasLocalChanges) ? (
             <div
               className="col-start-2 row-start-1 flex h-9 min-w-[7.5rem] shrink-0 items-center justify-end text-xs font-medium"
               role="status"
@@ -1830,27 +1883,11 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
                   <CheckCircle2 size={14} aria-hidden="true" />
                   已儲存
                 </span>
-              ) : saveState === 'error' || saveState === 'unknown' ? (
-                <button
-                  type="button"
-                  onClick={retryFailedSave}
-                  className="inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 text-red-600 transition-colors hover:bg-red-50 hover:text-red-700 focus:outline-none focus:ring-2 focus:ring-red-100"
-                  title={saveState === 'unknown' ? '重新讀取並重試未確認的變更' : '重新儲存未同步的變更'}
-                  data-task-details-save-retry="true"
-                >
-                  <AlertCircle size={14} aria-hidden="true" />
-                  {saveState === 'unknown' ? (localRestoredRef.current ? '本機草稿待確認，確認後同步' : '狀態未確認，請重試')
-                    : localDraftStatus === 'local' ? '已存本機，同步失敗，請重試' : '儲存失敗，請重試'}
-                </button>
               ) : taskDetailsHasLocalChanges ? <span className="text-slate-500" data-task-details-local-status={localDraftStatus}>
                 {localDraftStatus === 'local' ? '已存本機，待儲存至雲端'
                   : localDraftStatus === 'failed' ? '本機保存失敗，請保留此頁' : '本機保存中…'}
               </span> : null}
-              {taskDetailsHasLocalChanges && !submissionPending ? (
-                <button type="button" onClick={() => { void discardDraft(); }} data-task-details-discard="true" className="ml-1 rounded-md px-2 py-1 text-slate-500 hover:bg-slate-100">
-                  捨棄草稿
-                </button>
-              ) : null}
+              {!submissionPending && discardDraftButton}
             </div>
           ) : null}
           <div className="group relative col-start-3 row-start-1 shrink-0">
@@ -1877,6 +1914,38 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
             </span>
           </div>
         </div>
+        {showRecoveryPanel && (
+          <div data-task-details-save-status={saveState}
+            className="mx-4 mb-2 mt-1 flex min-w-0 flex-col gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+            <div className="flex min-w-0 items-start gap-2">
+              <AlertCircle size={16} className="mt-0.5 shrink-0 text-red-700" aria-hidden="true" />
+              <div id="task-details-save-recovery" className="min-w-0" role="alert">
+                <p className="text-sm font-semibold text-red-900">{recoveryTitle}</p>
+                <p className="mt-0.5 text-xs leading-relaxed text-slate-700">
+                  {localDraftStatus === 'local' ? '草稿已存於本機。' : '草稿仍在此視窗。'}
+                  {recoveryInstruction}
+                </p>
+                {saveFailure && (
+                  <p data-task-details-save-failure="true" className="mt-1 font-mono text-xs leading-relaxed text-slate-700 [overflow-wrap:anywhere]">
+                    {saveFailure.code} · requestId {saveFailure.requestId ?? '未取得'}
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+              {showSaveRecovery && !hasSaveConflict && (
+                <button type="button" onClick={retryFailedSave} disabled={submissionPending}
+                  data-task-details-save-retry="true" aria-describedby="task-details-save-recovery"
+                  className="inline-flex items-center gap-2 rounded-md bg-primary-700 px-3 py-2 text-sm font-semibold text-white hover:bg-primary-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-700 disabled:opacity-60">
+                  {isClosePending ? <LoaderCircle size={15} className="animate-spin" aria-hidden="true" />
+                    : <RotateCcw size={15} aria-hidden="true" />}
+                  {isClosePending ? '確認雲端中…' : '重試儲存'}
+                </button>
+              )}
+              {discardDraftButton}
+            </div>
+          </div>
+        )}
 
         <div ref={bodyRef} className="flex-1 overflow-auto px-4 pt-0 pb-4" data-task-details-scroll-surface="true">
           <section className="pb-2" data-task-details-meta-section="true">
