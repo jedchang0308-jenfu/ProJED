@@ -1,4 +1,5 @@
 import { verifyDependencySchedulePostgres } from './verify-dependency-schedule-pg.js';
+import { verifyPlacementPerformancePostgres } from './verify-placement-performance-pg.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
@@ -109,6 +110,7 @@ export async function verifyTaskOrderNotesPostgres(
       const timeoutRequests = [
         writer.updateTask(ws, board.id, 'child', { title: 'Uncommitted field edit' }),
         writer.compareAndSetNotes(ws, board.id, 'child', empty, note('Uncommitted note edit')),
+        clientFor(owner).request('/api/v1/task-workbench/placements', { method: 'POST', body: {} }),
       ];
       await Promise.all(timeoutRequests.map(request => assert.rejects(request, (error: unknown) => (
         error instanceof HttpApiError && error.status === 503 && error.code === 'DB_LOCK_TIMEOUT'
@@ -192,6 +194,7 @@ export async function verifyTaskOrderNotesPostgres(
           ...matrix, member: enabled ? ['read_board', 'edit_task'] : ['read_board', 'create_task'],
         });
       }));
+    await verifyPlacementPerformancePostgres(database, config, owner, outsider, ws);
   } finally {
     try {
       if (workspaceId) await runActorTransaction(database, config, owner, port => collaboration.deleteWorkspace(port, workspaceId!));

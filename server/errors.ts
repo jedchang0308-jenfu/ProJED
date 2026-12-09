@@ -91,3 +91,14 @@ export function asKernelError(error: unknown): KernelError {
     ? error
     : new KernelError('DB_UNAVAILABLE', 'Database operation failed', 503, { cause: error });
 }
+
+export function asDatabaseTimeoutError(error: unknown): KernelError {
+  const kernelError = asKernelError(error);
+  if (kernelError.code !== 'DB_UNAVAILABLE') return kernelError;
+  const cause = kernelError.cause as { code?: string; message?: string } | undefined;
+  if (cause?.code === '55P03') return new KernelError('DB_LOCK_TIMEOUT', 'Database lock wait timed out', 503, { cause });
+  if (cause?.code === '57014' && cause.message === 'canceling statement due to statement timeout') {
+    return new KernelError('DB_STATEMENT_TIMEOUT', 'Database statement timed out', 503, { cause });
+  }
+  return kernelError;
+}

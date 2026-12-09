@@ -278,10 +278,12 @@ export function normalizePlacementCommand(value: unknown): MoveTaskSubtreeComman
   };
 }
 
-function subtreeIds(rootId: string, tasks: StoredWorkbenchTask[]): string[] {
+type HierarchyTask = Pick<StoredWorkbenchTask, 'id' | 'parentId' | 'order' | 'isArchived'>;
+
+function subtreeIds(rootId: string, tasks: HierarchyTask[]): string[] {
   const byId = new Map(tasks.map(task => [task.id, task]));
   if (!byId.has(rootId)) notFound();
-  const children = new Map<string, StoredWorkbenchTask[]>();
+  const children = new Map<string, HierarchyTask[]>();
   for (const task of tasks) {
     if (!task.parentId) continue;
     const bucket = children.get(task.parentId) ?? [];
@@ -301,7 +303,7 @@ function subtreeIds(rootId: string, tasks: StoredWorkbenchTask[]): string[] {
   return result;
 }
 
-function assertExactSubtree(command: MoveTaskSubtreeCommand, tasks: StoredWorkbenchTask[]): void {
+function assertExactSubtree(command: MoveTaskSubtreeCommand, tasks: HierarchyTask[]): void {
   const actual = subtreeIds(command.rootTaskId, tasks);
   if (actual.some(id => tasks.find(task => task.id === id)?.isArchived === true)) {
     throw new KernelError('TASK_PLACEMENT_ARCHIVED', 'Archived tasks cannot be moved through the task workbench', 400);
@@ -358,33 +360,59 @@ async function bumpRevision(port: ActorQueryPort, board: BoardIdentity): Promise
   if (result.rowCount !== 1) throw new KernelError('DB_BOUNDARY_INVALID', 'Resource revision is unavailable', 503);
 }
 
-async function lockBoardTaskRows(port: ActorQueryPort, board: BoardIdentity): Promise<void> {
-  await port.query(`
-    SELECT id FROM projed_core.wbs_items
-     WHERE tenant_id = $1::uuid AND project_id = $2::uuid
-     ORDER BY id FOR UPDATE
-  `, [board.tenantId, board.id]);
+// The kernel's exclusive runtime transaction lock and the placement's board
+// advisory lock serialize these snapshots and writes. Locking every board task
+// again invokes UPDATE RLS for untouched rows and can exhaust statement_timeout.
+async function updateBoardSiblingOrder(
+  port: ActorQueryPort, board: BoardIdentity, siblings: readonly Pick<StoredWorkbenchTask, 'id' | 'order'>[],
+): Promise<void> {
+  const changes = siblings.flatMap((task, order) => task.order === order ? [] : [{ id: task.id, order }]);
+  if (changes.length === 0) return;
+  const result = await port.query(`
+    UPDATE projed_core.wbs_items item SET sort_order = ranks."order", updated_at = now()
+      FROM jsonb_to_recordset($3::jsonb) AS ranks(id text, "order" double precision)
+     WHERE item.tenant_id = $1::uuid AND item.project_id = $2::uuid AND item.legacy_task_id = ranks.id
+       AND item.sort_order IS DISTINCT FROM ranks."order"
+  `, [board.tenantId, board.id, JSON.stringify(changes)]);
+  if (result.rowCount !== changes.length) throw new KernelError('REVISION_CONFLICT', 'Task order changed during placement', 409);
+}
+
+async function updateUnplacedSiblingOrder(
+  port: ActorQueryPort, siblings: readonly Pick<StoredWorkbenchTask, 'id' | 'order'>[],
+): Promise<void> {
+  const changes = siblings.flatMap((task, order) => task.order === order ? [] : [{ id: task.id, order }]);
+  if (changes.length === 0) return;
+  const result = await port.query(`
+    UPDATE projed_core.unplaced_tasks item
+       SET sort_order = ranks."order", task = jsonb_set(item.task, '{order}', to_jsonb(ranks."order"), true), updated_at = now()
+      FROM jsonb_to_recordset($1::jsonb) AS ranks(id text, "order" double precision)
+     WHERE item.owner_id = projed_core.current_actor_user_id_v1() AND item.legacy_task_id = ranks.id
+       AND item.sort_order IS DISTINCT FROM ranks."order"
+  `, [JSON.stringify(changes)]);
+  if (result.rowCount !== changes.length) throw new KernelError('REVISION_CONFLICT', 'Unplaced order changed during placement', 409);
 }
 
 async function boardPlacementTasks(port: ActorQueryPort, board: BoardIdentity): Promise<BoardPlacementTask[]> {
   const result = await port.query<{
-    legacy_task_id: string; parent_legacy_id: string | null; node_type: NodeType | null;
+    storage_id: string; legacy_task_id: string; parent_storage_id: string | null; node_type: NodeType | null;
     kanban_stage_id: string | null; sort_order: number; archived: boolean; updated_at_ms: string;
   }>(`
-    SELECT item.legacy_task_id, parent.legacy_task_id AS parent_legacy_id, item.node_type,
+    SELECT item.id::text AS storage_id, item.legacy_task_id, item.parent_id::text AS parent_storage_id, item.node_type,
            item.kanban_stage_id, item.sort_order, item.archived,
            floor(extract(epoch FROM item.updated_at) * 1000)::bigint::text AS updated_at_ms
       FROM projed_core.wbs_items item
-      LEFT JOIN projed_core.wbs_items parent
-        ON parent.tenant_id = item.tenant_id AND parent.project_id = item.project_id AND parent.id = item.parent_id
      WHERE item.tenant_id = $1::uuid AND item.project_id = $2::uuid
      ORDER BY item.sort_order, item.updated_at, item.id
   `, [board.tenantId, board.id]);
+  const legacyByStorage = new Map(result.rows.map(row => [row.storage_id, row.legacy_task_id]));
+  if (result.rows.some(row => row.parent_storage_id !== null && !legacyByStorage.has(row.parent_storage_id))) {
+    throw new KernelError('DB_BOUNDARY_INVALID', 'Task parent is unavailable in its board', 503);
+  }
   return result.rows.map(row => ({
     id: row.legacy_task_id,
     workspaceId: board.legacyWorkspaceId,
     boardId: board.legacyBoardId,
-    parentId: row.parent_legacy_id,
+    parentId: row.parent_storage_id ? legacyByStorage.get(row.parent_storage_id)! : null,
     nodeType: row.node_type ?? 'task',
     ...(row.kanban_stage_id ? { kanbanStageId: row.kanban_stage_id } : {}),
     order: row.sort_order,
@@ -393,16 +421,18 @@ async function boardPlacementTasks(port: ActorQueryPort, board: BoardIdentity): 
   }));
 }
 
-async function boardTasks(port: ActorQueryPort, board: BoardIdentity, lock = false): Promise<StoredWorkbenchTask[]> {
-  if (lock) await lockBoardTaskRows(port, board);
+async function boardSubtreeTasks(
+  port: ActorQueryPort, board: BoardIdentity, ids: string[], placements: readonly BoardPlacementTask[],
+): Promise<StoredWorkbenchTask[]> {
+  const placementById = new Map(placements.map(task => [task.id, task]));
   const result = await port.query<{
-    legacy_task_id: string; parent_legacy_id: string | null; title: string; detail_notes: unknown;
+    legacy_task_id: string; title: string; detail_notes: unknown;
     description: string | null; status: TaskStatus; assignee_ids: string[]; collaborator_ids: string[];
     tag_ids: string[]; start_date: string | null; end_date: string | null; duration_locked: boolean | null;
     node_type: NodeType | null; kanban_stage_id: string | null; sort_order: number; archived: boolean;
     created_at_ms: string; updated_at_ms: string;
   }>(`
-    SELECT item.legacy_task_id, parent.legacy_task_id AS parent_legacy_id, item.title, item.detail_notes,
+    SELECT item.legacy_task_id, item.title, item.detail_notes,
            item.description, item.status, item.assignee_ids::text[], item.collaborator_ids::text[],
            COALESCE(tags.legacy_tag_ids, ARRAY[]::text[]) AS tag_ids,
            to_char(item.start_date, 'YYYY-MM-DD') AS start_date,
@@ -411,8 +441,6 @@ async function boardTasks(port: ActorQueryPort, board: BoardIdentity, lock = fal
            floor(extract(epoch FROM item.created_at) * 1000)::bigint::text AS created_at_ms,
            floor(extract(epoch FROM item.updated_at) * 1000)::bigint::text AS updated_at_ms
       FROM projed_core.wbs_items item
-      LEFT JOIN projed_core.wbs_items parent
-        ON parent.tenant_id = item.tenant_id AND parent.project_id = item.project_id AND parent.id = item.parent_id
       LEFT JOIN LATERAL (
         SELECT array_agg(tag.legacy_tag_id ORDER BY tag.sort_order, tag.id) AS legacy_tag_ids
           FROM projed_core.wbs_item_tags assignment
@@ -421,14 +449,14 @@ async function boardTasks(port: ActorQueryPort, board: BoardIdentity, lock = fal
          WHERE assignment.tenant_id = item.tenant_id
            AND assignment.project_id = item.project_id AND assignment.item_id = item.id
       ) tags ON true
-     WHERE item.tenant_id = $1::uuid AND item.project_id = $2::uuid
+     WHERE item.tenant_id = $1::uuid AND item.project_id = $2::uuid AND item.legacy_task_id = ANY($3::text[])
      ORDER BY item.sort_order, item.updated_at, item.id
-  `, [board.tenantId, board.id]);
+  `, [board.tenantId, board.id, ids]);
   return result.rows.map(row => normalizeTask({
     id: row.legacy_task_id,
     workspaceId: board.legacyWorkspaceId,
     boardId: UNPLACED_BOARD_ID,
-    parentId: row.parent_legacy_id,
+    parentId: placementById.get(row.legacy_task_id)!.parentId,
     title: row.title,
     detailNotes: row.detail_notes,
     ...(row.description === null ? {} : { description: row.description }),
@@ -684,7 +712,6 @@ export class TaskWorkbenchRepository {
     const sourceSiblings = unplaced
       .filter(task => task.parentId === sourceParentId && !command.expectedSubtreeIds.includes(task.id))
       .sort((left, right) => left.order - right.order || left.id.localeCompare(right.id));
-    await lockBoardTaskRows(port, target);
     const targetTasks = await boardPlacementTasks(port, target);
     const targetParentStorageId = await resolveBoardParent(port, target, command.destination.parentId);
     const destinationSiblings = targetTasks
@@ -741,21 +768,10 @@ export class TaskWorkbenchRepository {
     if (removed.rowCount !== command.expectedSubtreeIds.length) {
       throw new KernelError('DB_BOUNDARY_INVALID', 'Task placement source changed during commit', 409);
     }
-    for (let order = 0; order < sourceSiblings.length; order += 1) {
-      await port.query(`
-        UPDATE projed_core.unplaced_tasks
-           SET sort_order = $2, task = jsonb_set(task, '{order}', to_jsonb($2::double precision), true), updated_at = now()
-         WHERE owner_id = projed_core.current_actor_user_id_v1() AND legacy_task_id = $1
-      `, [sourceSiblings[order]!.id, order]);
-    }
+    await updateUnplacedSiblingOrder(port, sourceSiblings);
     const destinationOrder = [...destinationSiblings];
-    destinationOrder.splice(index, 0, { ...root, workspaceId: target.legacyWorkspaceId, boardId: target.legacyBoardId });
-    for (let order = 0; order < destinationOrder.length; order += 1) {
-      await port.query(`
-        UPDATE projed_core.wbs_items SET sort_order = $4, updated_at = now()
-         WHERE tenant_id = $1::uuid AND project_id = $2::uuid AND legacy_task_id = $3
-      `, [target.tenantId, target.id, destinationOrder[order]!.id, order]);
-    }
+    destinationOrder.splice(index, 0, { ...root, order: 0, workspaceId: target.legacyWorkspaceId, boardId: target.legacyBoardId });
+    await updateBoardSiblingOrder(port, target, destinationOrder);
     await bumpRevision(port, target);
     await logPlacement(port, target, command, 'to_board');
     const afterBoard = await boardPlacementTasks(port, target);
@@ -786,9 +802,14 @@ export class TaskWorkbenchRepository {
     const source = await resolveBoard(port, command.source.workspaceId, command.source.boardId);
     await port.authorizeTaskPlacement(source.tenantId, source.id, 'to_unplaced');
     await port.query("SELECT pg_advisory_xact_lock(hashtextextended('projed:placement:board:' || $1, 0))", [source.id]);
-    const sourceTasks = await boardTasks(port, source, true);
+    const sourceTasks = await boardPlacementTasks(port, source);
     assertExactSubtree(command, sourceTasks);
-    const root = sourceTasks.find(task => task.id === command.rootTaskId)!;
+    const movedRows = await boardSubtreeTasks(port, source, command.expectedSubtreeIds, sourceTasks);
+    if (movedRows.length !== command.expectedSubtreeIds.length) {
+      throw new KernelError('DB_BOUNDARY_INVALID', 'Task placement source content is incomplete', 409);
+    }
+    const movedById = new Map(movedRows.map(task => [task.id, task]));
+    const root = movedById.get(command.rootTaskId)!;
     const sourceParentId = root.parentId;
     const sourceSiblings = sourceTasks
       .filter(task => task.parentId === sourceParentId && !command.expectedSubtreeIds.includes(task.id))
@@ -836,7 +857,7 @@ export class TaskWorkbenchRepository {
       .filter(task => task.parentId === null && !task.isArchived)
       .sort((left, right) => left.order - right.order || left.id.localeCompare(right.id));
     const index = insertionIndex(destinationSiblings, command);
-    const moved = command.expectedSubtreeIds.map(id => sourceTasks.find(task => task.id === id)!);
+    const moved = command.expectedSubtreeIds.map(id => movedById.get(id)!);
     const now = Date.now();
     for (const task of moved) {
       const isRoot = task.id === command.rootTaskId;
@@ -864,24 +885,13 @@ export class TaskWorkbenchRepository {
       `, [source.tenantId, source.id, task.id]);
       if (deleted.rowCount !== 1) throw new KernelError('DB_BOUNDARY_INVALID', 'Task placement source changed during commit', 409);
     }
-    for (let order = 0; order < sourceSiblings.length; order += 1) {
-      await port.query(`
-        UPDATE projed_core.wbs_items SET sort_order = $4, updated_at = now()
-         WHERE tenant_id = $1::uuid AND project_id = $2::uuid AND legacy_task_id = $3
-      `, [source.tenantId, source.id, sourceSiblings[order]!.id, order]);
-    }
+    await updateBoardSiblingOrder(port, source, sourceSiblings);
     const destinationOrder = [...destinationSiblings];
-    destinationOrder.splice(index, 0, { ...root, workspaceId: source.legacyWorkspaceId, boardId: UNPLACED_BOARD_ID, parentId: null });
-    for (let order = 0; order < destinationOrder.length; order += 1) {
-      await port.query(`
-        UPDATE projed_core.unplaced_tasks
-           SET sort_order = $2, task = jsonb_set(task, '{order}', to_jsonb($2::double precision), true), updated_at = now()
-         WHERE owner_id = projed_core.current_actor_user_id_v1() AND legacy_task_id = $1
-      `, [destinationOrder[order]!.id, order]);
-    }
+    destinationOrder.splice(index, 0, { ...root, order: 0, workspaceId: source.legacyWorkspaceId, boardId: UNPLACED_BOARD_ID, parentId: null });
+    await updateUnplacedSiblingOrder(port, destinationOrder);
     await bumpRevision(port, source);
     await logPlacement(port, source, command, 'to_unplaced');
-    const afterBoard = await boardTasks(port, source);
+    const afterBoard = await boardPlacementTasks(port, source);
     const afterUnplaced = (await listUnplacedRows(port)).map(taskFromUnplacedRow);
     const canonicalNodes = [
       ...afterUnplaced.filter(task => command.expectedSubtreeIds.includes(task.id) || task.parentId === null).map(canonical),

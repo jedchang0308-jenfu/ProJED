@@ -4,7 +4,7 @@ import { runActorTransaction } from './actorTransaction.js';
 import type { RuntimeConfig } from './config.js';
 import type { RuntimeDatabase } from './db.js';
 import type { TrustedSessionActorResolver } from './domainReadHttp.js';
-import { asKernelError, KernelError } from './errors.js';
+import { asDatabaseTimeoutError, asKernelError, KernelError } from './errors.js';
 import { isSameOriginWrite, readJsonBody } from './domainWriteHttp.js';
 import { TaskWorkbenchRepository } from './taskWorkbench.js';
 import { assertExpectedActor } from './expectedActorHttp.js';
@@ -16,7 +16,7 @@ export interface TaskWorkbenchHttpResult {
 }
 
 function errorResult(error: unknown, requestId: string, isPlacement: boolean): TaskWorkbenchHttpResult {
-  const kernelError = asKernelError(error);
+  const kernelError = isPlacement ? asDatabaseTimeoutError(error) : asKernelError(error);
   if (isPlacement) {
     console.warn(JSON.stringify({
       event: 'task_placement_failed', requestId, code: kernelError.code, status: kernelError.httpStatus,

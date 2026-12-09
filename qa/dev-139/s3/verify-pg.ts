@@ -1958,6 +1958,7 @@ console.log(JSON.stringify({
     'production-record-activity-disabled', 'http-record-activity',
     'http-quick-task-idempotency-owner-isolation-and-origin-deny',
     'http-workbench-owner-crud-entry-isolation-and-atomic-bidirectional-placement',
+    'placement-512-task-bounded-writes-concurrency-replay-and-rollback',
     'http-workbench-permission-partial-subtree-idempotency-linked-rollback-and-origin-deny',
     'http-tracking-reference-subtree-staging-idempotency-derived-read-and-unplaced-guard',
     'http-board-transfer-preview-confirmation-rollback-data-permission-and-revision-continuity',
