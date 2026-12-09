@@ -226,13 +226,15 @@ export const persistTaskWorkbenchPlacementCommand = async ({
   if (isHttpBackend) {
     if (!accountId) throw new TaskPlacementValidationError('ACTOR_REQUIRED', 'Authenticated account is required to move global workbench tasks.');
     const expectedActor = await httpSessionService.verifyBoundActor(accountId, 'main');
+    let requestId: string | null = null;
+    const place = () => httpTaskWorkbenchService.place(command, expectedActor, undefined, (id) => { requestId = id; });
     let result: Awaited<ReturnType<typeof httpTaskWorkbenchService.place>>;
     try {
-      result = await httpTaskWorkbenchService.place(command, expectedActor);
+      result = await place();
     } catch (error) {
       if (!isRetryablePlacementError(error)) throw error;
       try {
-        result = await httpTaskWorkbenchService.place(command, expectedActor);
+        result = await place();
       } catch (retryError) {
         if (command.source.kind === 'board' && !isRetryablePlacementError(retryError)) throw retryError;
         throw new TaskPlacementOutcomeUnknownError(retryError, error);
@@ -242,7 +244,7 @@ export const persistTaskWorkbenchPlacementCommand = async ({
       syncUnplacedLocalCache(result, nodesRecord, accountId);
     } catch (error) {
       if (result.direction !== 'to_board') throw error;
-      throw new HttpApiError('TASK_PLACEMENT_CLIENT_SYNC_FAILED', 200, result.requestId ?? null, false);
+      throw new HttpApiError('TASK_PLACEMENT_CLIENT_SYNC_FAILED', 200, requestId, false);
     }
     return result;
   }

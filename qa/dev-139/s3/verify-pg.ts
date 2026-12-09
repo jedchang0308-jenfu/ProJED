@@ -1310,7 +1310,7 @@ try {
   await assert.rejects(
     taskWorkbenchB.place({ ...toBoardCommand, operationId: 'placement_v2_partial', expectedSubtreeIds: [unplacedRoot.id] }),
     (error: unknown) => error instanceof HttpApiError
-      && error.status === 400 && error.code === 'DOMAIN_DATA_INVALID',
+      && error.status === 400 && error.code === 'TASK_PLACEMENT_SUBTREE_CHANGED' && Boolean(error.requestId),
   );
   assert.equal((await taskWorkbenchB.list()).some(task => task.id === unplacedChild.id), true);
   const toBoard = await taskWorkbenchB.place(toBoardCommand);
@@ -1410,7 +1410,7 @@ try {
       clientPlatform: 'desktop',
     }),
     (error: unknown) => error instanceof HttpApiError
-      && error.status === 400 && error.code === 'DOMAIN_DATA_INVALID',
+      && error.status === 400 && error.code === 'TASK_PLACEMENT_ARCHIVED' && Boolean(error.requestId),
   );
   await writeB.deleteTask('ws-b', 'board-shared', 'archived-placement-task');
   assert.equal((await writeB.createDependency('ws-b', 'board-shared', {
