@@ -1313,6 +1313,9 @@ try {
       && error.status === 400 && error.code === 'TASK_PLACEMENT_SUBTREE_CHANGED' && Boolean(error.requestId),
   );
   assert.equal((await taskWorkbenchB.list()).some(task => task.id === unplacedChild.id), true);
+  // Board rows can precede order zero. They do not use unplaced storage's bounds.
+  await writeB.updateTask('ws-b', 'board-private', 'private-task', { order: -0.5 });
+  assert.equal((await httpB.listTasks('ws-b', 'board-private')).find(task => task.id === 'private-task')?.order, -0.5);
   const toBoard = await taskWorkbenchB.place(toBoardCommand);
   assert.deepEqual(toBoard.movedTaskIds, [unplacedRoot.id, unplacedChild.id]);
   assert.equal(toBoard.activityLoggedRemotely, true);
