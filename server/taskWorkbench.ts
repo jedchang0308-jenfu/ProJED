@@ -302,18 +302,18 @@ function subtreeIds(rootId: string, tasks: StoredWorkbenchTask[]): string[] {
 function assertExactSubtree(command: MoveTaskSubtreeCommand, tasks: StoredWorkbenchTask[]): void {
   const actual = subtreeIds(command.rootTaskId, tasks);
   if (actual.some(id => tasks.find(task => task.id === id)?.isArchived === true)) {
-    invalid('Archived tasks cannot be moved through the task workbench');
+    throw new KernelError('TASK_PLACEMENT_ARCHIVED', 'Archived tasks cannot be moved through the task workbench', 400);
   }
   if (actual.length !== command.expectedSubtreeIds.length
       || actual.some((id, index) => id !== command.expectedSubtreeIds[index])) {
-    invalid('Task placement command does not contain the exact canonical subtree');
+    throw new KernelError('TASK_PLACEMENT_SUBTREE_CHANGED', 'Task placement command does not contain the exact canonical subtree', 400);
   }
 }
 
 function insertionIndex(tasks: StoredWorkbenchTask[], command: MoveTaskSubtreeCommand): number {
   if (command.destination.position === 'append') return tasks.length;
   const index = tasks.findIndex(task => task.id === command.destination.anchorTaskId);
-  if (index < 0) notFound();
+  if (index < 0) throw new KernelError('TASK_PLACEMENT_TARGET_UNAVAILABLE', 'Task placement anchor is unavailable', 404);
   return index + (command.destination.position === 'after' ? 1 : 0);
 }
 
@@ -429,7 +429,7 @@ async function resolveBoardParent(
        AND (id::text = $3 OR legacy_task_id = $3)
      LIMIT 2
   `, [board.tenantId, board.id, parentRef]);
-  if (result.rows.length !== 1) notFound();
+  if (result.rows.length !== 1) throw new KernelError('TASK_PLACEMENT_TARGET_UNAVAILABLE', 'Task placement parent is unavailable', 404);
   return result.rows[0]!.id;
 }
 
@@ -445,7 +445,7 @@ async function assertAssignments(port: ActorQueryPort, board: BoardIdentity, use
        AND member.user_id = ANY($3::uuid[]) AND tenant_member.status = 'active'
   `, [board.tenantId, board.id, unique]);
   if (new Set(result.rows.map(row => row.user_id)).size !== unique.length) {
-    invalid('Task assignments must be active target-board members');
+    throw new KernelError('TASK_PLACEMENT_ASSIGNMENTS_INVALID', 'Task assignments must be active target-board members', 400);
   }
 }
 
@@ -457,7 +457,9 @@ async function resolveTagIds(port: ActorQueryPort, board: BoardIdentity, refs: s
   `, [board.tenantId, refs]);
   const byRef = new Map<string, string>();
   result.rows.forEach(row => { byRef.set(row.id, row.id); byRef.set(row.legacy_tag_id, row.id); });
-  if (refs.some(ref => !byRef.has(ref))) invalid('Task tags are unavailable in the target workspace');
+  if (refs.some(ref => !byRef.has(ref))) {
+    throw new KernelError('TASK_PLACEMENT_TAGS_INVALID', 'Task tags are unavailable in the target workspace', 400);
+  }
   return refs.map(ref => byRef.get(ref)!);
 }
 
@@ -642,8 +644,11 @@ export class TaskWorkbenchRepository {
     await port.authorizeTaskPlacement(target.tenantId, target.id, 'to_board');
     await port.query("SELECT pg_advisory_xact_lock(hashtextextended('projed:placement:board:' || $1, 0))", [target.id]);
     const unplaced = (await listUnplacedRows(port, true)).map(taskFromUnplacedRow);
+    const root = unplaced.find(task => task.id === command.rootTaskId);
+    if (!root) {
+      throw new KernelError('TASK_PLACEMENT_SOURCE_UNAVAILABLE', 'Task is unavailable in the current account workbench', 404);
+    }
     assertExactSubtree(command, unplaced);
-    const root = unplaced.find(task => task.id === command.rootTaskId)!;
     const sourceParentId = root.parentId;
     const sourceSiblings = unplaced
       .filter(task => task.parentId === sourceParentId && !command.expectedSubtreeIds.includes(task.id))

@@ -1,13 +1,16 @@
 import type { TaskNode } from '../../../types';
 import type { WbsBoardActions } from '../../../store/useWbsStore';
 import { useWbsStore } from '../../../store/useWbsStore';
+import useAuthStore from '../../../store/useAuthStore';
 import useDialogStore from '../../../store/useDialogStore';
 import { toast } from '../../../store/useToastStore';
 import { prepareNewTaskNaming } from '../../../utils/taskInteractions';
-import { isTaskPlacementOutcomeUnknownError } from '../../../features/taskWorkbench/placementTransaction';
+import { confirmTaskWorkbenchTasksUnplaced, isTaskPlacementOutcomeUnknownError } from '../../../features/taskWorkbench/placementTransaction';
+import { taskPlacementFailureMessage } from '../../../features/taskWorkbench/placementFailure';
 import {
   buildMoveTaskSubtreeCommand,
   getTaskOwnershipRef,
+  getTaskSubtreeIds,
   type TaskOwnershipRef,
 } from '../../../features/taskWorkbench/taskPlacementCommand';
 import type {
@@ -186,16 +189,31 @@ const commitTaskSubtreeToBoard = async ({
   clientPlatform: 'desktop' | 'mobile';
   label: string;
 }) => {
-  const command = buildMoveTaskSubtreeCommand({
-    rootTaskId: draggedNode.id,
-    nodesRecord,
-    destination: getBoardDestination(destinationOwnership, intent, anchorTaskId),
-    clientPlatform,
-  });
-  await dependencies.commitTaskPlacementCommand(command, {
-    label,
-    mergeKey: `placement:${draggedNode.id}`,
-  });
+  const accountId = useAuthStore.getState().user?.uid;
+  try {
+    const command = buildMoveTaskSubtreeCommand({
+      rootTaskId: draggedNode.id,
+      nodesRecord,
+      destination: getBoardDestination(destinationOwnership, intent, anchorTaskId),
+      clientPlatform,
+    });
+    await dependencies.commitTaskPlacementCommand(command, {
+      label,
+      mergeKey: `placement:${draggedNode.id}`,
+    });
+    return true;
+  } catch (error) {
+    console.error('[taskDrag] Failed to place task subtree on a board.', error);
+    const taskIds = getTaskSubtreeIds(draggedNode.id, nodesRecord);
+    const retained = !isTaskPlacementOutcomeUnknownError(error)
+      && await confirmTaskWorkbenchTasksUnplaced(taskIds, accountId);
+    if (useAuthStore.getState().user?.uid === accountId) {
+      const state = useWbsStore.getState();
+      const movingAgain = taskIds.some(id => state.pendingPlacementNodeIds[id]);
+      toast.error(taskPlacementFailureMessage(error, retained && !movingAgain), { duration: 12000 });
+    }
+    return false;
+  }
 };
 
 export const commitDesktopTaskDrag = async ({
@@ -317,65 +335,55 @@ export const commitDesktopTaskDrag = async ({
   }
 
   if (overData?.type === 'task-workbench-placed-board-lane' && overData.boardId && overData.workspaceId) {
-    try {
-      await commitTaskSubtreeToBoard({
-        draggedNode,
-        nodesRecord: state.nodes,
-        destinationOwnership: {
-          kind: 'board',
-          workspaceId: overData.workspaceId,
-          boardId: overData.boardId,
-        },
-        intent: {
-          parentId: null,
-          order: 0,
-          nodeType: draggedNode.nodeType || 'task',
-          displayPosition: 'append',
-        },
-        anchorTaskId: null,
-        dependencies,
-        clientPlatform: 'desktop',
-        label: '歸位任務',
-      });
-      dependencies.recalculateAncestorStatus(draggedNode.id);
-      return committed('placed-on-board');
-    } catch (error) {
-      console.error('[taskDrag] Failed to place task subtree on the board.', error);
-      placementFailureToast(error, '歸位失敗，任務已保留在未歸位。');
-      return failed('placement-persistence-failed');
-    }
+    const placed = await commitTaskSubtreeToBoard({
+      draggedNode,
+      nodesRecord: state.nodes,
+      destinationOwnership: {
+        kind: 'board',
+        workspaceId: overData.workspaceId,
+        boardId: overData.boardId,
+      },
+      intent: {
+        parentId: null,
+        order: 0,
+        nodeType: draggedNode.nodeType || 'task',
+        displayPosition: 'append',
+      },
+      anchorTaskId: null,
+      dependencies,
+      clientPlatform: 'desktop',
+      label: '歸位任務',
+    });
+    if (!placed) return failed('placement-persistence-failed');
+    dependencies.recalculateAncestorStatus(draggedNode.id);
+    return committed('placed-on-board');
   }
 
   if (overData?.type === 'wbs-root-drop' && !overData?.nodeId) {
     if (activeData?.source !== 'task-workbench') return noOp('empty-board-source-must-be-unplaced');
     if (!overData?.boardId || !overData?.workspaceId) return noOp('placement-target-missing');
-    try {
-      await commitTaskSubtreeToBoard({
-        draggedNode,
-        nodesRecord: state.nodes,
-        destinationOwnership: {
-          kind: 'board',
-          workspaceId: overData.workspaceId,
-          boardId: overData.boardId,
-        },
-        intent: {
-          parentId: null,
-          order: 0,
-          nodeType: draggedNode.nodeType || 'task',
-          displayPosition: 'append',
-        },
-        anchorTaskId: null,
-        dependencies,
-        clientPlatform: 'desktop',
-        label: '歸位任務',
-      });
-      dependencies.recalculateAncestorStatus(draggedNode.id);
-      return committed('placed-on-empty-board');
-    } catch (error) {
-      console.error('[taskDrag] Failed to place task subtree on the empty board.', error);
-      placementFailureToast(error, '歸位失敗，任務已保留在未歸位。');
-      return failed('placement-persistence-failed');
-    }
+    const placed = await commitTaskSubtreeToBoard({
+      draggedNode,
+      nodesRecord: state.nodes,
+      destinationOwnership: {
+        kind: 'board',
+        workspaceId: overData.workspaceId,
+        boardId: overData.boardId,
+      },
+      intent: {
+        parentId: null,
+        order: 0,
+        nodeType: draggedNode.nodeType || 'task',
+        displayPosition: 'append',
+      },
+      anchorTaskId: null,
+      dependencies,
+      clientPlatform: 'desktop',
+      label: '歸位任務',
+    });
+    if (!placed) return failed('placement-persistence-failed');
+    dependencies.recalculateAncestorStatus(draggedNode.id);
+    return committed('placed-on-empty-board');
   }
 
   // Revalidate against the same pointer-derived edge that was rendered.  The
@@ -414,22 +422,17 @@ export const commitDesktopTaskDrag = async ({
   if (activeData?.source === 'task-workbench') {
     const targetNode = state.nodes[overData?.nodeId];
     if (!targetNode) return noOp('target-missing');
-    try {
-      await commitTaskSubtreeToBoard({
-        draggedNode,
-        nodesRecord: state.nodes,
-        destinationOwnership: getTaskOwnershipRef(targetNode),
-        intent,
-        anchorTaskId: intent.displayPosition === 'append' ? null : targetNode.id,
-        dependencies,
-        clientPlatform: 'desktop',
-        label: '移動任務位置',
-      });
-    } catch (error) {
-      console.error('[taskDrag] Failed to place task subtree at the requested position.', error);
-      placementFailureToast(error, '歸位失敗，任務已保留在未歸位。');
-      return failed('placement-persistence-failed');
-    }
+    const placed = await commitTaskSubtreeToBoard({
+      draggedNode,
+      nodesRecord: state.nodes,
+      destinationOwnership: getTaskOwnershipRef(targetNode),
+      intent,
+      anchorTaskId: intent.displayPosition === 'append' ? null : targetNode.id,
+      dependencies,
+      clientPlatform: 'desktop',
+      label: '移動任務位置',
+    });
+    if (!placed) return failed('placement-persistence-failed');
   } else {
     return commitPrimaryDesktopTaskDrag({
       source: {
@@ -643,33 +646,28 @@ export const commitTaskDragObservation = async ({
   if (observation.targetKind === 'workbench-placed-lane' || observation.targetKind === 'board-root') {
     if (observation.source.kind !== 'workbench-unplaced-row') return noOp('invalid-placement-source');
     if (!observation.targetBoardId || !observation.targetWorkspaceId) return noOp('placement-target-missing');
-    try {
-      await commitTaskSubtreeToBoard({
-        draggedNode,
-        nodesRecord: state.nodes,
-        destinationOwnership: {
-          kind: 'board',
-          workspaceId: observation.targetWorkspaceId,
-          boardId: observation.targetBoardId,
-        },
-        intent: {
-          parentId: null,
-          order: 0,
-          nodeType: draggedNode.nodeType || 'task',
-          displayPosition: 'append',
-        },
-        anchorTaskId: null,
-        dependencies,
-        clientPlatform: 'mobile',
-        label: '歸位任務',
-      });
-      dependencies.recalculateAncestorStatus(draggedNode.id);
-      return committed('placed-on-board');
-    } catch (error) {
-      console.error('[taskDrag] Failed to place task subtree on the board.', error);
-      placementFailureToast(error, '歸位失敗，任務已保留在未歸位。');
-      return failed('placement-persistence-failed');
-    }
+    const placed = await commitTaskSubtreeToBoard({
+      draggedNode,
+      nodesRecord: state.nodes,
+      destinationOwnership: {
+        kind: 'board',
+        workspaceId: observation.targetWorkspaceId,
+        boardId: observation.targetBoardId,
+      },
+      intent: {
+        parentId: null,
+        order: 0,
+        nodeType: draggedNode.nodeType || 'task',
+        displayPosition: 'append',
+      },
+      anchorTaskId: null,
+      dependencies,
+      clientPlatform: 'mobile',
+      label: '歸位任務',
+    });
+    if (!placed) return failed('placement-persistence-failed');
+    dependencies.recalculateAncestorStatus(draggedNode.id);
+    return committed('placed-on-board');
   }
 
   if (observation.targetKind !== 'task-position'
@@ -698,22 +696,17 @@ export const commitTaskDragObservation = async ({
 
   const isWorkbenchSource = observation.source.kind === 'workbench-unplaced-row';
   if (isWorkbenchSource) {
-    try {
-      await commitTaskSubtreeToBoard({
-        draggedNode,
-        nodesRecord: state.nodes,
-        destinationOwnership: getTaskOwnershipRef(targetNode),
-        intent,
-        anchorTaskId: intent.displayPosition === 'append' ? null : targetNode.id,
-        dependencies,
-        clientPlatform: 'mobile',
-        label: '移動任務位置',
-      });
-    } catch (error) {
-      console.error('[taskDrag] Failed to place task subtree at the requested position.', error);
-      placementFailureToast(error, '歸位失敗，任務已保留在未歸位。');
-      return failed('placement-persistence-failed');
-    }
+    const placed = await commitTaskSubtreeToBoard({
+      draggedNode,
+      nodesRecord: state.nodes,
+      destinationOwnership: getTaskOwnershipRef(targetNode),
+      intent,
+      anchorTaskId: intent.displayPosition === 'append' ? null : targetNode.id,
+      dependencies,
+      clientPlatform: 'mobile',
+      label: '移動任務位置',
+    });
+    if (!placed) return failed('placement-persistence-failed');
   } else if (observation.source.kind === 'wbs-list-row' && !isTaskWorkbenchUnplacedTask(draggedNode)) {
     const moved = await moveOrderedBoardTask(draggedNode.id, intent.displayPosition === 'append'
       ? { parentId: intent.parentId, position: 'append' }

@@ -1,4 +1,5 @@
 import type { TaskNode } from '../../types';
+import { TaskPlacementValidationError } from './placementFailure';
 import { TASK_WORKBENCH_UNPLACED_BOARD_ID } from './placementModel';
 
 export type TaskOwnershipRef =
@@ -150,14 +151,14 @@ const assertDestinationIntent = (
   if (destination.parentId) {
     const parent = nodesRecord[destination.parentId];
     if (!parent || parent.isArchived || !taskBelongsToOwnership(parent, destination.ownership)) {
-      throw new Error('Task placement target parent is outside the destination ownership.');
+      throw new TaskPlacementValidationError('TASK_PLACEMENT_TARGET_UNAVAILABLE', 'Task placement target parent is outside the destination ownership.');
     }
   }
   if (destination.anchorTaskId) {
     const anchor = nodesRecord[destination.anchorTaskId];
     if (!anchor || anchor.isArchived || subtreeIds.has(anchor.id)
       || !taskBelongsToPlacementScope(anchor, destination)) {
-      throw new Error('Task placement anchor is outside the destination scope.');
+      throw new TaskPlacementValidationError('TASK_PLACEMENT_TARGET_UNAVAILABLE', 'Task placement anchor is outside the destination scope.');
     }
   }
 };
@@ -169,20 +170,20 @@ export const assertMoveTaskSubtreeCommand = (
   if (command.commandVersion !== 2) throw new Error('Unsupported task placement command version.');
   if (!command.operationId.trim()) throw new Error('Task placement operation id is required.');
   const root = nodesRecord[command.rootTaskId];
-  if (!root || root.isArchived) throw new Error('Task placement root is not available.');
+  if (!root || root.isArchived) throw new TaskPlacementValidationError('TASK_PLACEMENT_SOURCE_UNAVAILABLE', 'Task placement root is not available.');
   if (!taskOwnershipEquals(getTaskOwnershipRef(root), command.source)) {
-    throw new Error('Task placement source does not match the canonical root ownership.');
+    throw new TaskPlacementValidationError('TASK_PLACEMENT_SOURCE_UNAVAILABLE', 'Task placement source does not match the canonical root ownership.');
   }
   if (command.source.kind === command.destination.ownership.kind) {
     throw new Error('Task placement command must cross the unplaced ownership boundary.');
   }
   const actualSubtreeIds = getTaskSubtreeIds(command.rootTaskId, nodesRecord);
   if (actualSubtreeIds.length > MAX_TASKS_PER_PLACEMENT) {
-    throw new Error(`Task placement supports at most ${MAX_TASKS_PER_PLACEMENT} tasks at a time.`);
+    throw new TaskPlacementValidationError('TASK_PLACEMENT_LIMIT_EXCEEDED', `Task placement supports at most ${MAX_TASKS_PER_PLACEMENT} tasks at a time.`);
   }
   if (actualSubtreeIds.length !== command.expectedSubtreeIds.length
     || actualSubtreeIds.some((id, index) => command.expectedSubtreeIds[index] !== id)) {
-    throw new Error('Task placement command does not contain the exact canonical subtree.');
+    throw new TaskPlacementValidationError('TASK_PLACEMENT_SUBTREE_CHANGED', 'Task placement command does not contain the exact canonical subtree.');
   }
   assertDestinationIntent(command.destination, nodesRecord, new Set(actualSubtreeIds));
 };
@@ -201,7 +202,7 @@ export const buildMoveTaskSubtreeCommand = ({
   operationId?: string;
 }): MoveTaskSubtreeCommand => {
   const root = nodesRecord[rootTaskId];
-  if (!root || root.isArchived) throw new Error('Task placement root is not available.');
+  if (!root || root.isArchived) throw new TaskPlacementValidationError('TASK_PLACEMENT_SOURCE_UNAVAILABLE', 'Task placement root is not available.');
   const command: MoveTaskSubtreeCommand = {
     commandVersion: 2,
     operationId,
