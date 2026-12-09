@@ -12,6 +12,7 @@ const TASK_STATUSES = new Set(['todo', 'in_progress', 'delayed', 'completed', 'u
 const NODE_TYPES = new Set(['group', 'milestone', 'task']);
 const POSITIONS = new Set(['before', 'after', 'append']);
 const MAX_TASKS_PER_PLACEMENT = 200;
+const ORDER_WRITE_BATCH_SIZE = 128;
 
 type TaskStatus = 'todo' | 'in_progress' | 'delayed' | 'completed' | 'unsure' | 'onhold';
 type NodeType = 'group' | 'milestone' | 'task';
@@ -367,29 +368,37 @@ async function updateBoardSiblingOrder(
   port: ActorQueryPort, board: BoardIdentity, siblings: readonly Pick<StoredWorkbenchTask, 'id' | 'order'>[],
 ): Promise<void> {
   const changes = siblings.flatMap((task, order) => task.order === order ? [] : [{ id: task.id, order }]);
-  if (changes.length === 0) return;
-  const result = await port.query(`
+  for (let offset = 0; offset < changes.length; offset += ORDER_WRITE_BATCH_SIZE) {
+    const batch = changes.slice(offset, offset + ORDER_WRITE_BATCH_SIZE);
+    // Explicit IDs bound RLS work even when jsonb_to_recordset's estimated
+    // cardinality would otherwise choose a scan of all board task rows.
+    const result = await port.query(`
     UPDATE projed_core.wbs_items item SET sort_order = ranks."order", updated_at = now()
       FROM jsonb_to_recordset($3::jsonb) AS ranks(id text, "order" double precision)
      WHERE item.tenant_id = $1::uuid AND item.project_id = $2::uuid AND item.legacy_task_id = ranks.id
+       AND item.legacy_task_id = ANY($4::text[])
        AND item.sort_order IS DISTINCT FROM ranks."order"
-  `, [board.tenantId, board.id, JSON.stringify(changes)]);
-  if (result.rowCount !== changes.length) throw new KernelError('REVISION_CONFLICT', 'Task order changed during placement', 409);
+    `, [board.tenantId, board.id, JSON.stringify(batch), batch.map(task => task.id)]);
+    if (result.rowCount !== batch.length) throw new KernelError('REVISION_CONFLICT', 'Task order changed during placement', 409);
+  }
 }
 
 async function updateUnplacedSiblingOrder(
   port: ActorQueryPort, siblings: readonly Pick<StoredWorkbenchTask, 'id' | 'order'>[],
 ): Promise<void> {
   const changes = siblings.flatMap((task, order) => task.order === order ? [] : [{ id: task.id, order }]);
-  if (changes.length === 0) return;
-  const result = await port.query(`
+  for (let offset = 0; offset < changes.length; offset += ORDER_WRITE_BATCH_SIZE) {
+    const batch = changes.slice(offset, offset + ORDER_WRITE_BATCH_SIZE);
+    const result = await port.query(`
     UPDATE projed_core.unplaced_tasks item
        SET sort_order = ranks."order", task = jsonb_set(item.task, '{order}', to_jsonb(ranks."order"), true), updated_at = now()
       FROM jsonb_to_recordset($1::jsonb) AS ranks(id text, "order" double precision)
      WHERE item.owner_id = projed_core.current_actor_user_id_v1() AND item.legacy_task_id = ranks.id
+       AND item.legacy_task_id = ANY($2::text[])
        AND item.sort_order IS DISTINCT FROM ranks."order"
-  `, [JSON.stringify(changes)]);
-  if (result.rowCount !== changes.length) throw new KernelError('REVISION_CONFLICT', 'Unplaced order changed during placement', 409);
+    `, [JSON.stringify(batch), batch.map(task => task.id)]);
+    if (result.rowCount !== batch.length) throw new KernelError('REVISION_CONFLICT', 'Unplaced order changed during placement', 409);
+  }
 }
 
 async function boardPlacementTasks(port: ActorQueryPort, board: BoardIdentity): Promise<BoardPlacementTask[]> {

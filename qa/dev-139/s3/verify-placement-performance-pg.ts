@@ -34,10 +34,12 @@ export async function verifyPlacementPerformancePostgres(
     rootTaskId: ids[index]!, expectedSubtreeIds: [ids[index]!], source: { kind: 'account_unplaced' },
     destination: { ownership: { kind: 'board', workspaceId, boardId: board.id }, parentId: null,
       anchorTaskId: index === 3 ? prefix + '-noise-0' : null, position: index === 3 ? 'before' : 'append' }, clientPlatform: 'mobile' });
-  const place = (index: number, actor = owner, failAfterSourceDelete = false) => runActorTransaction(database, config, actor, async port => {
+  const place = (index: number, actor = owner, failAfterRankBatches?: number) => runActorTransaction(database, config, actor, async port => {
     const started = performance.now();
+    let rankBatches = 0;
     const measured: ActorQueryPort = { ...port, query: async <R extends QueryResultRow>(sql: string, values?: readonly unknown[]) => {
-      if (failAfterSourceDelete && sql.includes('UPDATE projed_core.wbs_items item')) throw new Error('Injected rank write failure');
+      if (sql.includes('UPDATE projed_core.wbs_items item') && failAfterRankBatches !== undefined
+        && rankBatches++ === failAfterRankBatches) throw new Error('Injected rank write failure');
       const result = await port.query<R>(sql, values);
       calls.push({ sql, changed: result.rowCount ?? 0 });
       return result;
@@ -70,7 +72,7 @@ export async function verifyPlacementPerformancePostgres(
     const replay = await place(0);
     assert.deepEqual(replay, placed);
     assert.deepEqual(await stored(), after, 'replay does not write again');
-    await assert.rejects(place(1, owner, true), error => error instanceof KernelError && error.code === 'DB_UNAVAILABLE');
+    await assert.rejects(place(1, owner, 0), error => error instanceof KernelError && error.code === 'DB_UNAVAILABLE');
     assert.deepEqual(await stored(), after, 'failure after source deletion rolls back insertion and sorting');
     assert.ok((await runActorTransaction(database, config, owner, port => repo.list(port), { readOnly: true })).some(task => task.id === ids[1]));
     const concurrentResults = await Promise.allSettled([place(1), place(2)]);
@@ -98,18 +100,25 @@ export async function verifyPlacementPerformancePostgres(
     await runActorTransaction(database, config, owner, port => repo.place(port, outbound));
     assert.equal((await stored()).length, 514);
     assert.ok((await runActorTransaction(database, config, owner, port => repo.list(port), { readOnly: true })).some(task => task.id === ids[2]));
+    const beforeFrontRows = await stored();
+    await assert.rejects(place(3, owner, 1), error => error instanceof KernelError && error.code === 'DB_UNAVAILABLE');
+    assert.deepEqual(await stored(), beforeFrontRows, 'a failure after an applied rank batch rolls back every earlier batch');
+    assert.ok((await runActorTransaction(database, config, owner, port => repo.list(port), { readOnly: true })).some(task => task.id === ids[3]));
     const beforeFront = calls.length;
     await place(3);
     const front = await stored();
     assert.equal(front[0].legacy_task_id, ids[3]);
     assert.deepEqual(front.map(row => row.sort_order), Array.from({ length: 515 }, (_, index) => index));
-    assert.equal(calls.slice(beforeFront).filter(call => /^\s*UPDATE projed_core.wbs_items/u.test(call.sql)).length, 1, 'front insertion uses one bounded rank batch');
+    const frontBatches = calls.slice(beforeFront).filter(call => /^\s*UPDATE projed_core.wbs_items/u.test(call.sql));
+    assert.ok(frontBatches.length > 0 && frontBatches.length <= 5, 'front insertion has a bounded query budget');
+    assert.ok(frontBatches.every(call => call.changed <= 128), 'each rank statement bounds its row count');
     mkdirSync('output/qa/dev-139/placement-performance', { recursive: true });
     writeFileSync('output/qa/dev-139/placement-performance/result.json', JSON.stringify({ status: 'PASS', scope: 'ISOLATED_NONCE_POSTGRES', existingTasks: 512,
       appendChangedExistingRows: 0, appendRankUpdateStatements: 1, appendRankUpdatedRows: 1,
       denial: true, rollbackAfterSourceDelete: true, concurrentPlacement: true, idempotentReplay: true, bidirectionalPlacement: true,
       transactionTimeoutMillis: config.profile.runtime.timeouts.transactionMillis, statementTimeoutMillis: config.profile.runtime.timeouts.statementMillis,
-      placementBodyDurationsMs: durations, lockTimeoutRetries, frontInsertion: true }, null, 2));
+      placementBodyDurationsMs: durations, lockTimeoutRetries, frontInsertion: true,
+      frontRankBatches: frontBatches.length, rollbackAfterAppliedBatch: true }, null, 2));
     console.log('Placement scale: 512 untouched tasks; bounded rank writes, concurrency, replay, denial and rollback passed');
   } finally {
     await admin.query('DELETE FROM projed_core.unplaced_tasks WHERE owner_id=$1::uuid AND legacy_task_id=ANY($2::text[])', [owner.localUserId, ids]);
