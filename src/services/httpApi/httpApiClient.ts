@@ -398,7 +398,11 @@ export class HttpApiClient {
     return { blob, expiresAt };
   }
 
-  async request<T>(path: string, options: HttpApiRequestOptions = {}): Promise<T> {
+  async request<T>(
+    path: string,
+    options: HttpApiRequestOptions = {},
+    decode?: (payload: unknown, requestId: string | null) => T,
+  ): Promise<T> {
     const url = checkedApiPath(path);
     const method = options.method ?? 'GET';
     if ((method === 'GET' || method === 'DELETE') && options.body !== undefined) {
@@ -451,15 +455,15 @@ export class HttpApiClient {
         await cancelResponseBody(response);
         throw new HttpApiError('REQUEST_THROTTLED', 429, response.headers.get('x-request-id'), true);
       }
-      if (response.status === 204) return undefined as T;
-      const payload = await parseJson(response);
+      if (response.status === 204 && !decode) return undefined as T;
+      const payload = response.status === 204 ? undefined : await parseJson(response);
       assertBinding();
       if (!response.ok) return this.rejectForActor(errorFromResponse(response, payload), expectedActor);
-      return payload as T;
+      return decode ? decode(payload, response.headers.get('x-request-id')) : payload as T;
     };
 
     if (method !== 'GET') this.sharedReads.clear();
-    const shareKey = method === 'GET' && expectedActor && !options.signal && SHARED_READ_PATH.test(url)
+    const shareKey = method === 'GET' && expectedActor && !options.signal && !decode && SHARED_READ_PATH.test(url)
       ? JSON.stringify([initialRevision, expectedActor.accountId, expectedActor.contextId, url]) : null;
     if (shareKey !== null) {
       const existing = this.sharedReads.get(shareKey);

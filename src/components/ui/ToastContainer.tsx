@@ -50,7 +50,7 @@ export const ToastContainer: React.FC = () => {
             data-toast-message={toast.message}
           >
             <Icon size={18} className={`flex-shrink-0 ${iconColor}`} />
-            <p className="flex-1 text-sm font-medium text-gray-800 dark:text-gray-100">
+            <p className="min-w-0 flex-1 break-words select-text text-sm font-medium text-gray-800 dark:text-gray-100">
               {toast.message}
             </p>
             <button

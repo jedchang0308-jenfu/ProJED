@@ -7,10 +7,11 @@ import type {
   TaskPlacementCanonicalNode,
 } from '../../features/taskWorkbench/taskPlacementCommand';
 import { parseHttpTask } from './domainReadAdapter';
-import { HttpApiClient, type HttpExpectedActor } from './httpApiClient';
+import { HttpApiError, type HttpApiClient, type HttpExpectedActor } from './httpApiClient';
 
 export type HttpTaskWorkbenchPlacementResult = MoveTaskSubtreeResult & {
   activityLoggedRemotely: true;
+  requestId?: string | null;
 };
 
 export type { HttpExpectedActor } from './httpApiClient';
@@ -116,9 +117,21 @@ export function createHttpTaskWorkbenchAdapter(client: HttpApiClient) {
     },
 
     async place(command: MoveTaskSubtreeCommand, expectedActor: HttpExpectedActor, signal?: AbortSignal): Promise<HttpTaskWorkbenchPlacementResult> {
-      return parsePlacement(await client.request<unknown>('/api/v1/task-workbench/placements', {
+      return client.request('/api/v1/task-workbench/placements', {
         method: 'POST', body: command, expectedActor, signal,
-      }), command.operationId);
+      }, (payload, requestId) => {
+        try {
+          const result = parsePlacement(payload, command.operationId);
+          const canonicalIds = new Set(result.canonicalNodes.map(node => node.id));
+          if (result.movedTaskIds.length !== command.expectedSubtreeIds.length
+            || command.expectedSubtreeIds.some((id, index) => id !== result.movedTaskIds[index] || !canonicalIds.has(id))) {
+            throw new Error('HTTP_API_INVALID_PLACEMENT_SUBTREE');
+          }
+          return { ...result, requestId };
+        } catch {
+          throw new HttpApiError('TASK_PLACEMENT_RESULT_INVALID', 200, requestId, false);
+        }
+      });
     },
   };
 }

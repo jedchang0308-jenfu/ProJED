@@ -15,8 +15,13 @@ export interface TaskWorkbenchHttpResult {
   readonly body?: unknown;
 }
 
-function errorResult(error: unknown, requestId: string): TaskWorkbenchHttpResult {
+function errorResult(error: unknown, requestId: string, isPlacement: boolean): TaskWorkbenchHttpResult {
   const kernelError = asKernelError(error);
+  if (isPlacement) {
+    console.warn(JSON.stringify({
+      event: 'task_placement_failed', requestId, code: kernelError.code, status: kernelError.httpStatus,
+    }));
+  }
   return {
     matched: true,
     status: kernelError.httpStatus,
@@ -68,7 +73,7 @@ export function createTaskWorkbenchHttpDispatcher(
     }
     if (!isList && !isSameOriginWrite(request)) {
       request.resume();
-      return { matched: true, status: 403, body: { error: { code: 'ACCESS_DENIED', requestId, retryable: false } } };
+      return errorResult(new KernelError('ACCESS_DENIED', 'Task workbench write must be same-origin', 403), requestId, isPlace);
     }
     try {
       const actor = await resolveActor(request);
@@ -96,7 +101,7 @@ export function createTaskWorkbenchHttpDispatcher(
       const data = await runActorTransaction(database, config, actor, port => repository.place(port, body));
       return { matched: true, status: 200, body: { data } };
     } catch (error) {
-      return errorResult(error, requestId);
+      return errorResult(error, requestId, isPlace);
     }
   };
 }
