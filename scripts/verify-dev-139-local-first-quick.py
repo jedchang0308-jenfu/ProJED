@@ -466,6 +466,122 @@ async def modal_behavior(browser, origin, checks):
     context.set_default_timeout(12000)
     context.on('page', lambda page: page.on('pageerror', lambda error: errors.append(str(error))))
     await context.route('**/*', lambda route: route.continue_() if route.request.url.startswith(origin + '/') else route.abort())
+    async def sequential_board_save(modal):
+        async def fixture(expression):
+            return await modal.evaluate('window.__DEV139_TASK_DRAFT.' + expression)
+
+        details = modal.locator('[data-task-details-modal]')
+        title = details.locator('[data-task-details-title-input]')
+        note = details.locator('[contenteditable="true"]').first
+        close = details.get_by_role('button', name='關閉任務詳情', exact=True)
+        retry = details.get_by_role('button', name='重試儲存', exact=True)
+        diagnostic = details.locator('[data-task-details-save-failure]')
+
+        async def edit(task_title, task_note):
+            await title.fill(task_title)
+            await note.fill(task_note)
+            await details.locator('[data-task-details-local-status="local"]').wait_for()
+
+        async def capture(filename, height=350):
+            await modal.mouse.move(0, 0)
+            await close.evaluate('(button) => button.blur()')
+            clip = await details.locator('[data-task-details-dialog]').bounding_box()
+            assert clip is not None
+            clip['height'] = min(clip['height'], height)
+            await modal.screenshot(path=str(OPTIONS.report.parent / filename), clip=clip)
+
+        await fixture('startHttpBoard()')
+        await fixture("mount('sequential-board-owner')")
+        await edit('六-午餐（第一次儲存）', '確認項目與出席人數')
+        await fixture('holdFields()')
+        await close.click()
+        await modal.wait_for_function("window.__DEV139_TASK_DRAFT.writeTrace().includes('fields:sent')")
+        check('board-details-never-starts-notes-before-fields-confirm',
+              await fixture('writeTrace()') == ['fields:sent'] and await details.is_visible())
+        await fixture('releaseFields()')
+        await details.wait_for(state='hidden')
+        check('board-details-commits-fields-then-notes-before-close',
+              await fixture('writeTrace()') == ['fields:sent', 'fields:confirmed', 'notes:sent']
+              and (await fixture('remoteTask()'))['description'] == '確認項目與出席人數')
+
+        await fixture("mount('sequential-board-owner')")
+        await edit('六-午餐（驗證用任務）', '已確認餐廳與集合時間')
+        await fixture("fieldOutcome('timeout')")
+        await close.click()
+        await diagnostic.wait_for()
+        error = await diagnostic.inner_text()
+        recovery = details.locator('#task-details-save-recovery')
+        check('board-details-field-failure-shows-cause-code-id-and-keeps-notes-local',
+              '等待儲存鎖逾時' in await recovery.inner_text() and 'DB_LOCK_TIMEOUT' in error
+              and 'requestId 91d26741-1073-46f6-af08-9a6c870b4382' in error
+              and '已確認餐廳與集合時間' in await note.inner_text()
+              and (await fixture('writeTrace()'))[-1] == 'fields:sent'
+              and (await fixture('remoteTask()'))['description'] == '確認項目與出席人數')
+        check('board-details-has-an-explicit-retry-button-with-recovery-instructions',
+              await retry.is_visible() and await retry.is_enabled()
+              and await retry.get_attribute('aria-describedby') == 'task-details-save-recovery'
+              and '先確認雲端，再同步待儲存的變更' in await recovery.inner_text())
+        await retry.focus()
+        check('board-details-retry-button-is-keyboard-focusable',
+              await retry.evaluate('(button) => document.activeElement === button'))
+        await retry.evaluate('(button) => button.blur()')
+        await capture('task-details-sync-failure.png')
+        await modal.set_viewport_size({'width': 430, 'height': 860})
+        await capture('task-details-sync-mobile.png', 425)
+        size = await diagnostic.evaluate('(element) => ({ scroll: element.scrollWidth, width: element.clientWidth })')
+        button = await retry.bounding_box()
+        check('board-details-failure-diagnostics-wrap-and-retry-is-touch-sized-on-mobile',
+              size['scroll'] <= size['width'] and await retry.is_visible()
+              and button is not None and button['height'] >= 44)
+        await modal.set_viewport_size({'width': 1366, 'height': 900})
+
+        await fixture("fieldOutcome('success')")
+        await fixture('rejectNotes(true)')
+        await retry.press('Enter')
+        await diagnostic.filter(has_text='DB_STATEMENT_TIMEOUT').wait_for()
+        check('board-details-note-failure-keeps-confirmed-fields-and-shows-its-own-request-id',
+              '9cede902-4745-4af7-afa7-d38931809c58' in await diagnostic.inner_text()
+              and (await fixture('writeTrace()'))[-4:] == ['read', 'fields:sent', 'fields:confirmed', 'notes:sent']
+              and (await fixture('remoteTask()'))['title'] == '六-午餐（驗證用任務）')
+        await fixture('rejectNotes(false)')
+        await retry.click()
+        await details.locator('[data-task-details-save-status="saved"]').wait_for()
+        check('board-details-note-retry-reads-first-and-does-not-rewrite-confirmed-fields',
+              (await fixture('writeTrace()'))[-2:] == ['read', 'notes:sent']
+              and (await fixture('remoteTask()'))['description'] == '已確認餐廳與集合時間')
+        await capture('task-details-sync-success.png')
+
+        await edit('六-午餐（讀回確認）', '欄位已寫入，備註等待同步')
+        await fixture("fieldOutcome('unknown')")
+        await close.click()
+        await diagnostic.filter(has_text='DB_COMMIT_UNKNOWN').wait_for()
+        await details.locator('[data-task-details-save-status="unknown"]').wait_for()
+        # Wait for the new failed-state checkpoint before reopening.
+        await modal.wait_for_function("""() => new Promise(resolve => {
+          const open = indexedDB.open('projed-task-detail-drafts-v1', 1);
+          open.onsuccess = () => {
+            const db = open.result;
+            const rows = db.transaction('drafts').objectStore('drafts').getAll();
+            rows.onsuccess = () => {
+              resolve(rows.result.some(row => row.failure?.code === 'DB_COMMIT_UNKNOWN'));
+              db.close();
+            };
+          };
+        })""")
+        await fixture('unmount()')
+        await details.wait_for(state='hidden')
+        await fixture("mount('sequential-board-owner')")
+        await diagnostic.filter(has_text='DB_COMMIT_UNKNOWN').wait_for()
+        before = len(await fixture('writeTrace()'))
+        await fixture("fieldOutcome('success')")
+        await retry.click()
+        await details.locator('[data-task-details-save-status="saved"]').wait_for()
+        check('board-details-restored-unknown-field-is-read-back-and-only-unsent-note-is-written',
+              (await fixture('writeTrace()'))[before:] == ['read', 'notes:sent']
+              and (await fixture('remoteTask()'))['description'] == '欄位已寫入，備註等待同步')
+        await fixture('unmount()')
+        await details.wait_for(state='hidden')
+        await fixture('endHttpBoard()')
     try:
         modal = await context.new_page()
         await modal.goto(origin + '/__local-fixtures/task-modal.html', wait_until='domcontentloaded')
@@ -513,6 +629,7 @@ async def modal_behavior(browser, origin, checks):
             and await modal.locator('[data-task-details-save-retry]').count()==0)
         await modal.evaluate('window.__DEV139_TASK_DRAFT.unmount()')
         await modal.locator('[data-task-details-modal]').wait_for(state='hidden')
+        await sequential_board_save(modal)
         await modal.evaluate('window.__DEV139_TASK_DRAFT.useUnplaced()')
         await modal.evaluate("window.__DEV139_TASK_DRAFT.mount('unplaced-recovery-owner')")
         await modal.locator('[contenteditable="true"]').first.fill('未歸位任務的HTTP草稿復原')

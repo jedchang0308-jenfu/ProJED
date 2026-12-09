@@ -11,6 +11,8 @@ import type { TaskNode } from '../../../src/types';
 import { saveTaskDetailsLocalDraft } from '../../../src/services/taskDetailsLocalDraft';
 import { taskDetailsFieldsFromNode } from '../../../src/components/taskDetailsDraft';
 import { httpSessionService, httpTaskWorkbenchService } from '../../../src/services/httpApi/backend';
+import { createHttpDomainWriteAdapter } from '../../../src/services/httpApi/domainWriteAdapter';
+import { HttpApiClient } from '../../../src/services/httpApi/httpApiClient';
 import { loadTaskWorkbenchUnplacedTasks, upsertTaskWorkbenchUnplacedTask, clearTaskWorkbenchUnplacedLocalCaches, claimUnboundTaskWorkbenchUnplacedTasks, readUnboundTaskWorkbenchUnplacedTasks } from '../../../src/features/taskWorkbench/placement';
 import { TASK_WORKBENCH_UNPLACED_BOARD_ID } from '../../../src/features/taskWorkbench/placementModel';
 
@@ -23,8 +25,43 @@ let canonical: TaskNode = {
 let writes = 0;
 let reads = 0;
 let failUnplaced = false;
+let httpBoard = false;
+let fieldOutcome: 'success' | 'timeout' | 'unknown' = 'success';
+let rejectNotes = false;
+let releaseFields: (() => void) | undefined;
+let fieldsGate: Promise<void> | undefined;
+const trace: string[] = [];
+const fieldRequestId = '91d26741-1073-46f6-af08-9a6c870b4382';
+const noteRequestId = '9cede902-4745-4af7-afa7-d38931809c58';
+const response = (payload: unknown, status = 200) => new Response(JSON.stringify(payload), {
+  status, headers: { 'content-type': 'application/json' },
+});
+const domainWrites = createHttpDomainWriteAdapter(new HttpApiClient(async (_url, init) => {
+  const body = JSON.parse(String(init?.body));
+  if (init?.method === 'PATCH') {
+    trace.push('fields:sent');
+    await fieldsGate;
+    if (fieldOutcome === 'timeout') {
+      return response({ error: { code: 'DB_LOCK_TIMEOUT', requestId: fieldRequestId, retryable: true } }, 503);
+    }
+    canonical = { ...canonical, ...body, updatedAt: Date.now() };
+    if (fieldOutcome === 'unknown') {
+      return response({ error: { code: 'DB_COMMIT_UNKNOWN', requestId: fieldRequestId, retryable: true } }, 503);
+    }
+    trace.push('fields:confirmed');
+    return response({ data: canonical });
+  }
+  trace.push('notes:sent');
+  if (rejectNotes) return response({ error: { code: 'DB_STATEMENT_TIMEOUT', requestId: noteRequestId, retryable: true } }, 503);
+  const snapshot = taskNoteSnapshotFromNode(canonical);
+  if (!areTaskNoteSnapshotsEqual(snapshot, body.expected)) return response({ data: { status: 'conflict', snapshot } });
+  canonical = { ...canonical, detailNotes: body.next.detailNotes, description: body.next.description ?? '', updatedAt: Date.now() };
+  return response({ data: { status: 'persisted', snapshot: taskNoteSnapshotFromNode(canonical) } });
+}));
 const root = createRoot(document.querySelector('#task-draft-fixture')!);
-nodeService.listByProject = async () => { reads += 1; return [structuredClone(canonical)]; };
+nodeService.listByProject = async () => { reads += 1; if (httpBoard) trace.push('read'); return [structuredClone(canonical)]; };
+nodeService.update = async (...args) => { await domainWrites.updateTask(...args); };
+nodeService.compareAndSetNotes = domainWrites.compareAndSetNotes;
 httpSessionService.verifyBoundActor = async accountId => {
   if (useAuthStore.getState().user?.uid !== accountId) throw new Error('ACTOR_CHANGED');
   return { accountId, contextId: 'synthetic-modal-context' };
@@ -42,8 +79,10 @@ httpTaskWorkbenchService.upsert = async (task, actor) => {
   return structuredClone(canonical);
 };
 recordService.listByNode = async () => [];
+const commitTaskNotes = useWbsStore.getState().commitTaskNotes;
 useWbsStore.setState({ nodes: { [canonical.id]: structuredClone(canonical) }, dependencies: [],
   commitTaskNotes: async (_id, expected, submitted) => {
+    if (httpBoard) return commitTaskNotes(_id, expected, submitted);
     writes += 1;
     const latest = taskNoteSnapshotFromNode(canonical);
     if (!areTaskNoteSnapshotsEqual(expected, latest) && !areTaskNoteSnapshotsEqual(submitted, latest)) {
@@ -66,6 +105,19 @@ const mount = (accountId: string) => {
 };
 const fixture = {
   counters: () => ({ writes, reads }),
+  startHttpBoard() {
+    httpBoard = true;
+    canonical = { ...canonical, title: '六-午餐（驗證用任務）', startDate: '2026-12-12',
+      description: '原有備註', detailNotes: [{ id: TASK_PURPOSE_NOTE_ID, title: '目的/目標', content: '原有備註' }] };
+    useWbsStore.setState({ nodes: { [canonical.id]: structuredClone(canonical) } });
+  },
+  endHttpBoard() { httpBoard = false; },
+  fieldOutcome(outcome: typeof fieldOutcome) { fieldOutcome = outcome; },
+  rejectNotes(value: boolean) { rejectNotes = value; },
+  holdFields() { fieldsGate = new Promise(resolve => { releaseFields = resolve; }); },
+  releaseFields() { releaseFields?.(); fieldsGate = undefined; },
+  writeTrace: () => [...trace],
+  remoteTask: () => canonical,
   remoteMetadataEdit() { canonical = { ...canonical, tagIds: ['other-device-tag'] }; },
   remoteTags: () => canonical.tagIds,
   async claimConflictingUnbound() {
@@ -81,9 +133,9 @@ const fixture = {
     const original = structuredClone(canonical);
     upsertTaskWorkbenchUnplacedTask({ ...canonical, title: 'different-device-local-edit', updatedAt: Date.now() + 10000 }, accountId);
     const before = writes;
-    const loaded = await loadTaskWorkbenchUnplacedTasks(accountId);
+    const { tasks } = await loadTaskWorkbenchUnplacedTasks(accountId);
     const result = { noWrite: writes === before, remoteUnchanged: canonical.title === original.title,
-      localRetained: loaded.some(task => task.title === 'different-device-local-edit') };
+      localRetained: tasks.some(task => task.title === 'different-device-local-edit') };
     clearTaskWorkbenchUnplacedLocalCaches(accountId);
     return result;
   },

@@ -6,9 +6,9 @@ import { createHttpDomainWriteAdapter } from '../../../src/services/httpApi/doma
 import { HttpApiClient, HttpApiError } from '../../../src/services/httpApi/httpApiClient';
 import type { TaskNode } from '../../../src/types';
 
-const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), {
+const json = (value: unknown, status = 200, requestId = 'synthetic-request') => new Response(JSON.stringify(value), {
   status,
-  headers: { 'content-type': 'application/json; charset=utf-8' },
+  headers: { 'content-type': 'application/json; charset=utf-8', 'x-request-id': requestId },
 });
 
 const task: TaskNode = {
@@ -30,7 +30,7 @@ test('atomic ordering and notes use scoped HTTP bodies, canonical metadata and a
   assert.deepEqual(result.nodes,[patch]);
   await adapter.commitBoardOrder({ kind:'move',workspaceId:'ws-a',boardId:'board-a',taskId:task.id,sourceParentId:null,destination:{parentId:null,position:'before',anchorId:'other'},protectedTaskIds:['pending'] },signal);
   const cas = await adapter.compareAndSetNotes('ws-a','board-a','task-a',snapshot,snapshot,signal);
-  assert.deepEqual(cas,{status:'conflict',snapshot});
+  assert.deepEqual(cas,{status:'conflict',snapshot,requestId:'synthetic-request'});
   assert.deepEqual(captures.map(value => value.path),[
     '/api/v1/workspaces/ws-a/boards/board-a/tasks:commit-order',
     '/api/v1/workspaces/ws-a/boards/board-a/tasks:commit-order',
@@ -57,8 +57,14 @@ test('atomic write adapters reject malformed results and preserve permission fai
   const empty = {detailNotes:[],description:null};
   for (const result of [{status:'unknown',snapshot:{...empty,updatedAt:2}},{status:'persisted',snapshot:{detailNotes:[{id:'invalid'}],description:null,updatedAt:2}}]) {
     const adapter = createHttpDomainWriteAdapter(new HttpApiClient(async () => json({data:result})));
-    await assert.rejects(adapter.compareAndSetNotes('ws-a','board-a','task-a',empty,empty),/HTTP_API_INVALID_/);
+    await assert.rejects(adapter.compareAndSetNotes('ws-a','board-a','task-a',empty,empty), {
+      code: 'INVALID_RESPONSE', requestId: 'synthetic-request',
+    });
   }
+  const malformedUpdate = createHttpDomainWriteAdapter(new HttpApiClient(async () => json({ data: { id: 'task-a' } })));
+  await assert.rejects(malformedUpdate.updateTask('ws-a','board-a','task-a',{ title: 'Updated' }), {
+    code: 'INVALID_RESPONSE', requestId: 'synthetic-request',
+  });
   const denied = createHttpDomainWriteAdapter(new HttpApiClient(async () => json({error:{code:'ACCESS_DENIED',requestId:'qa',retryable:false}},403)));
   await assert.rejects(denied.commitBoardOrder(command),(error:unknown) => error instanceof HttpApiError && error.status === 403);
 });
