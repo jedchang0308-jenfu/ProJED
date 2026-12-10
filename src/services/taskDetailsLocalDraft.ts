@@ -1,5 +1,6 @@
 import type { TaskDetailNote, TaskNotePersistenceSnapshot, TaskNode } from '../types';
 import { TASK_DETAILS_DRAFT_KEYS, taskDetailsFieldEqual, type TaskDetailsFields } from '../components/taskDetailsDraft';
+import type { TaskDetailsSaveFailure } from '../components/taskDetailsSaveFailure';
 import { areTaskNoteSnapshotsEqual } from '../utils/taskNotePersistence';
 
 export type TaskDetailsDraftScope = { accountId: string; workspaceId: string; boardId: string; taskId: string };
@@ -12,6 +13,7 @@ export type TaskDetailsLocalDraft = TaskDetailsDraftScope & {
   /** An interrupted request must be read back, never treated as unsent edits. */
   unknown: boolean;
   submitted: Partial<TaskNode>;
+  failure?: TaskDetailsSaveFailure;
 };
 
 const DB_NAME = 'projed-task-detail-drafts-v1';

@@ -1675,6 +1675,10 @@ body[data-kanban-mouse-pan-active="true"] * {
   }
 }
 
+[data-task-details-save-retry="true"] {
+  min-height: 44px;
+}
+
 [data-task-details-duration-inline="true"] > input[type="number"] {
   appearance: textfield;
   -moz-appearance: textfield;

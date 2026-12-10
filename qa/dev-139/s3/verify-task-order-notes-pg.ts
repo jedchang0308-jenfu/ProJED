@@ -100,6 +100,26 @@ export async function verifyTaskOrderNotesPostgres(
 
     const empty: TaskNotePersistenceSnapshot = { detailNotes: [], description: null };
     const note = (content: string): TaskNotePersistenceSnapshot => ({ detailNotes: [{ id: 'note', title: 'Title', content }], description: content });
+
+    const taskBeforeTimeout = (await list()).find(value => value.id === 'child');
+    const blockingConnection = await database.checkout();
+    try {
+      await blockingConnection.client.query('BEGIN');
+      await blockingConnection.client.query("SELECT pg_advisory_xact_lock(hashtextextended('projed:runtime-transaction:v1', 0))");
+      const timeoutRequests = [
+        writer.updateTask(ws, board.id, 'child', { title: 'Uncommitted field edit' }),
+        writer.compareAndSetNotes(ws, board.id, 'child', empty, note('Uncommitted note edit')),
+      ];
+      await Promise.all(timeoutRequests.map(request => assert.rejects(request, (error: unknown) => (
+        error instanceof HttpApiError && error.status === 503 && error.code === 'DB_LOCK_TIMEOUT'
+        && error.retryable && Boolean(error.requestId)
+      ))));
+    } finally {
+      try { await blockingConnection.client.query('ROLLBACK'); }
+      finally { blockingConnection.release(); }
+    }
+    assert.deepEqual((await list()).find(value => value.id === 'child'), taskBeforeTimeout);
+
     const outcomes = await Promise.all(['one','two'].map(content => writer.compareAndSetNotes(ws, board.id, 'child', empty, note(content))));
     assert.deepEqual(outcomes.map(value => value.status).sort(), ['conflict','persisted']);
     const winner = outcomes.find(value => value.status === 'persisted')!.snapshot;
