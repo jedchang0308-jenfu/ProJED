@@ -264,6 +264,10 @@
     {
       "version": "0059_session_admission_principal_fence_v1",
       "path": "db/migrations/0059_session_admission_principal_fence_v1.sql"
+    },
+    {
+      "version": "0060_local_persistent_session_policy_v1",
+      "path": "db/migrations/0060_local_persistent_session_policy_v1.sql"
     }
   ],
   "objectAllowlist": [

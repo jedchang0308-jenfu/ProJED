@@ -14,6 +14,8 @@ export interface ServerActorV1 {
   readonly contextId: string;
   readonly expiresAtMs: number;
   readonly accountGuardRevision: string;
+  readonly localSessionPolicy?: 'local-unbounded';
+  readonly localSessionMode?: 'solo' | 'joint';
 }
 
 export type BoardMutationAuthorization = 'bootstrap' | 'edit-settings' | 'manage-members' | 'configure-permissions';

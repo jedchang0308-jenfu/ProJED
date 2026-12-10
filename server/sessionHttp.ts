@@ -15,7 +15,7 @@ export type TrustedSessionLogoutIdentityResolver = (
 export type TrustedSessionInfoResolver = (
   request: IncomingMessage,
   actor: ServerActorV1,
-) => Promise<{ expiresAtMs: number; rememberedDevice?: true }>;
+) => Promise<{ expiresAtMs: number; rememberedDevice?: true; setCookie?: string }>;
 
 export interface SessionHttpResult {
   readonly matched: boolean;
@@ -65,6 +65,11 @@ function profileData(row: SessionProfileRow, actor: ServerActorV1, expiresAtMs =
     displayName: row.display_name,
     createdAt,
     expiresAt: expiresAtMs,
+    ...(actor.localSessionPolicy === 'local-unbounded' ? { session: {
+      expiresAt: null,
+      persistence: 'local-unbounded',
+      policyVersion: 'jenfu.local-session-policy.v1',
+    } } : {}),
     ...(rememberedDevice ? { rememberedDevice: true } : {}),
     authContextId: actor.contextId,
     entry: actor.entry,
@@ -156,6 +161,7 @@ export function createSessionHttpDispatcher(
           matched: true,
           status: 200,
           body: { data: await readSessionProfile(database, config, actor, undefined, expiresAtMs, sessionInfo?.rememberedDevice) },
+          ...(sessionInfo?.setCookie ? { headers: { 'set-cookie': sessionInfo.setCookie } } : {}),
         };
       }
       assertExpectedActor(request, actor);
@@ -175,6 +181,7 @@ export function createSessionHttpDispatcher(
         matched: true,
         status: 200,
         body: { data: await readSessionProfile(database, config, actor, body.displayName.trim(), expiresAtMs, sessionInfo?.rememberedDevice) },
+        ...(sessionInfo?.setCookie ? { headers: { 'set-cookie': sessionInfo.setCookie } } : {}),
       };
     } catch (error) {
       return errorResult(error, requestId, isRead);

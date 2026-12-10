@@ -4,6 +4,8 @@
 
 - **2026-12-07 DEV-021 日常 normal 初始化入口**：local:prepare -- <private-owner.json> --daily 以native managed marker/loopback/實際目標驗證後沿原59 migration，保留53461 fixture相容。產生.projed-local.env讓solo/joint同用daily backend，Windows路徑dotenv正斜線讀回；原UI dirty/舊1040資料保留。daily native solo登入/受保護read/logout PASS，權威Org projection缺口明列而不造view；詳README。
 
+- **2026-12-10 / JENFU DEV-021 本機持續登入（沿 ProJED DEV-139）**：新增 solo/joint 原生 session policy 與 0060 forward-only migration；central-test v1 有限、v2 明確 persistent；Google local exact parser 已加，但 producer 尚缺 ProJED 既有 mapping 所需 immutable `googleSubject`，因此 joint Google 暫不支援、不以 email 推斷。程式驗證及 Platform 整合待完成；交接與阻塞見 `output/dev021-local-persistent-login/handoff.json`。
+
 - **2026-12-09 DEV-021 統一本機入口**：`npm run dev:local` 預設 solo，明確 joint 才整合，無舊入口 fallback。統一 `npm run dev:local [solo|joint] -- --status|--stop`，保留動詞別名；Windows BAT 使用啟動本系統／停止本系統／查看本系統狀態，無英文重複入口，控制通道驗工作樹／模式／instance；等待原生 cleanup，不依 PID／埠號 kill。資料／私人設定與仍有呼叫端的工具保留。隔離 stub 回歸 `npm run verify:dev-local` 19/19 PASS（含 canonical flags／中文 BAT；ProJED 另含真 Vite EOF 存活、stdin／IPC cleanup；首輪失敗保留，非 live 驗收）；主控 live 首敗 PID25176 ready 後 exit0／1041 refused 已保留；修正 Vite stdin EOF 提早退出，主控已完成三輪新程序 strict solo 正常登入／保護資料讀取及重整／登出／舊會話拒絕／正常停止，其他五站均關閉，後兩輪診斷關閉；native endpoints／既有 acceptance scripts 見 README DEV-021。
 
 - **2026-12-04 / DEV-139 員工關係修復**：新增 OrgMaster verified employee-link reader，接入 Main／Quick 權限擷取、Calendar 與邀請接受，沿用原 UUID、Principal、membership／角色及資料；無 ProJED migration。相關契約與隔離驗證見 [SPEC-139 員工關係](specs/SPEC-139-projed-jenfu-platform-onboarding.md#verified-employee-link)。本輪為 source 交付，正式發布與實際帳號關係確認尚未執行。

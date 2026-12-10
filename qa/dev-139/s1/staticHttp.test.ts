@@ -102,7 +102,8 @@ test('static runtime keeps main, quick, API and callback navigation boundaries d
     authStatus = 401;
     const jsonCallback = await fetch(callbackUrl, { headers: { accept: 'application/json' } });
     assert.equal(jsonCallback.status, 401);
-    assert.equal((await jsonCallback.json()).error.code, 'IDENTITY_INVALID');
+    const callbackError = await jsonCallback.json() as {error: {code: string}};
+    assert.equal(callbackError.error.code, 'IDENTITY_INVALID');
     authStatus = 303;
     const success = await fetch(callbackUrl, { headers: { accept: 'text/html' }, redirect: 'manual' });
     assert.equal(success.status, 303);

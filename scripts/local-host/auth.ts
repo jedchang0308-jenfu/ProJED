@@ -11,20 +11,37 @@ import { captureSessionPermissions } from '../../server/sessionPermissions.js';
 import { parseSessionCookie, setSessionCookie, clearSessionCookie } from '../../server/sessionCookies.js';
 import { PostgresAppSessionStore } from '../../server/postgresAppSessionStore.js';
 import { people } from './accounts.js';
-import { parseCentralProof, validateCentralBinding, type CentralBinding, type CentralProof } from './central-handoff.js';
+import { parseCentralProof, parseLocalGoogleProof, validateCentralBinding, type CentralBinding, type CentralProof } from './central-handoff.js';
 import { googleCallback } from './google-session.js';
 import { readLocalCalendarAdministration } from './administration.js';
 import { readApplicationAdministrator, type ApplicationAdministratorGrant } from '../../server/applicationAdministration.js';
 import {assertLoginPrincipalFence} from '../../server/loginPrincipalFence.js';
 import {assertCentralAuthority} from './central-authority.js';
+import { isIP } from 'node:net';
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const nonce = () => randomBytes(32).toString('base64url');
 const invalid = () => new KernelError('IDENTITY_INVALID', 'Local session is unavailable', 401);
+const LOCAL_POLICY_VERSION='jenfu.local-session-policy.v1';
 
-export function createLocalAuth(_config: RuntimeConfig, database: RuntimeDatabase, origin: string, central?: CentralBinding) {
+function localSessionMode(config:RuntimeConfig,origin:string,central?:CentralBinding):'solo'|'joint'|null {
+  let parsed:URL;
+  try{parsed=new URL(origin);}catch{return null;}
+  const loopback=parsed.hostname==='localhost'||(isIP(parsed.hostname)===4&&Number(parsed.hostname.split('.')[0])===127)
+    ||parsed.hostname==='::1';
+  const profile=config.profile;
+  const localDatabase=/^(dev139_s3_[a-f0-9]{32}|jenfu_local_shared_daily)$/.test(config.binding.databaseName);
+  if(config.env!=='disposable'||config.host!=='127.0.0.1'||(config.binding.connectionMode??'loopback')!=='loopback'
+    ||!localDatabase||!loopback||parsed.protocol!=='http:'||parsed.origin!==origin||parsed.pathname!=='/'
+    ||parsed.search||parsed.hash||parsed.username||parsed.password||profile.database.host!=='127.0.0.1')return null;
+  return central?'joint':'solo';
+}
+
+export function createLocalAuth(config: RuntimeConfig, database: RuntimeDatabase, origin: string, central?: CentralBinding) {
   if (central) validateCentralBinding(central);
-  const cookieContext = { environment: 'development' as const, publicOrigin: origin };
+  const launcherMode=central?'joint':'solo';
+  const eligibleMode=localSessionMode(config,origin,central);
+  const cookieContext = { environment: 'development' as const, publicOrigin: origin, localSessionMode:launcherMode };
   const store = new PostgresAppSessionStore(database);
   async function transaction<T>(tokenHash: string, operation: (client: import('pg').PoolClient) => Promise<T>) {
     const lease = await database.checkout();
@@ -44,32 +61,60 @@ export function createLocalAuth(_config: RuntimeConfig, database: RuntimeDatabas
     } finally { trace.finish(outcome); lease.release(); }
   }
   async function resolveActor(request: IncomingMessage): Promise<ServerActorV1> {
-    const token = parseSessionCookie(request).sessionToken;
+    const token = parseSessionCookie(request,launcherMode).sessionToken;
     if (!token) throw invalid();
     return transaction(hash(token), async client => {
       const result = await client.query(`
         SELECT session.*,session.account_guard_revision::text AS revision FROM projed_core.app_sessions session
-        WHERE token_hash=$1 AND public_origin=$2 AND revoked_at_ms IS NULL AND expires_at_ms>$3
+        WHERE token_hash=$1 AND public_origin=$2 AND revoked_at_ms IS NULL
+          AND (local_session_policy='local-unbounded' OR expires_at_ms>$3)
       `, [hash(token), origin, Date.now()]);
       const row = result.rows[0];
       if (!row) throw invalid();
+      const persistent=row.local_session_policy==='local-unbounded';
+      if(persistent&&(eligibleMode===null||row.local_session_mode!==eligibleMode
+        ||row.session_version!==3||!central&&row.local_session_mode!=='solo'))throw invalid();
+      if(!persistent&&(row.local_session_policy!=='source-bound'||row.local_session_mode!==null))throw invalid();
+      if(row.permission_snapshot?.employeeLink?.validUntilMs!==undefined
+        &&(!Number.isSafeInteger(row.permission_snapshot.employeeLink.validUntilMs)
+          ||row.permission_snapshot.employeeLink.validUntilMs<=Date.now()))throw invalid();
+      if(central&&row.test_subject){
+        const person=(await client.query(`SELECT * FROM projed_local.people WHERE subject=$1 AND local_user_id=$2`,[row.test_subject,row.local_user_id])).rows[0];
+        if(!person)throw invalid();
+        assertCentralAuthority(person,row.identity as CentralProof);
+      }
+      if(row.permission_snapshot?.applicationAdministration){
+        const snapshot=row.permission_snapshot.applicationAdministration;
+        if(!Number.isSafeInteger(snapshot.expiresAtMs)||snapshot.expiresAtMs<=Date.now())throw invalid();
+      }
       await client.query("SELECT set_config('projed.actor_local_user_id',$1,true)",[row.local_user_id]);
       const guard = await client.query('SELECT 1 FROM projed_core.account_authorization_guards WHERE local_user_id=$1 AND active AND revision=$2',[row.local_user_id,row.revision]);
       if (guard.rowCount !== 1) throw invalid();
       return { principalId: row.identity.principalId, localUserId: row.local_user_id,
         contextId: row.context_id, entry: row.entry, accountGuardRevision: row.revision,
-        expiresAtMs: Number(row.expires_at_ms), sessionTokenHash: hash(token) };
+        expiresAtMs: persistent?Date.now()+60_000:Number(row.expires_at_ms), sessionTokenHash: hash(token),
+        ...(persistent?{localSessionPolicy:'local-unbounded' as const,localSessionMode:row.local_session_mode as 'solo'|'joint'}:{}) };
     });
   }
   async function login(subject: string, request: IncomingMessage, proof?: CentralProof,
     intent?: {tokenHash:string;claimHash:string}) {
     const token = nonce();
     const tokenHash = hash(token);
-    const previous = parseSessionCookie(request).sessionToken;
-    const sourceExpiresAtMs = proof ? Date.parse(proof.sourceSessionExpiresAt) : Date.now() + 4 * 60 * 60 * 1000;
-    let expiresAtMs = sourceExpiresAtMs;
+    const previous = parseSessionCookie(request,launcherMode).sessionToken;
+    const mode=eligibleMode;
+    // Platform issues v2 only when its Portal profile allowlist enables this app.
+    // The allowlist belongs to Platform, never to a ProJED app environment file.
+    const persistent=Boolean(mode&&(!proof||proof.contractVersion==='jenfu.local-host-handoff.v2'));
+    if(proof?.contractVersion==='jenfu.local-host-handoff.v2'&&!persistent)throw invalid();
+    const exchangeExpiresAtMs=proof?Date.parse(proof.expiresAt):Date.now()+4*60*60*1000;
+    const sourceExpiresAtMs=proof?.sourceSessionExpiresAt===null?null:proof?Date.parse(proof.sourceSessionExpiresAt):exchangeExpiresAtMs;
+    let expiresAtMs = persistent?exchangeExpiresAtMs:(sourceExpiresAtMs??exchangeExpiresAtMs);
     let cookie = '';
     await transaction(tokenHash, async client => {
+      if(persistent){
+        await client.query("SELECT set_config('projed.local_session_policy',$1,true),set_config('projed.local_session_mode',$2,true)",
+          [LOCAL_POLICY_VERSION,mode]);
+      }
       if (previous) {
         await client.query("SELECT set_config('projed.session_token_hash',$1,true)", [hash(previous)]);
         await client.query('UPDATE projed_core.app_sessions SET revoked_at_ms=$1 WHERE token_hash=$2 AND public_origin=$3 AND revoked_at_ms IS NULL',
@@ -105,15 +150,17 @@ export function createLocalAuth(_config: RuntimeConfig, database: RuntimeDatabas
         administration = await readLocalCalendarAdministration(client,row.local_user_id);
       }
       expiresAtMs = Math.min(expiresAtMs,administration?.expiresAtMs ?? Number.MAX_SAFE_INTEGER);
-      cookie = setSessionCookie({...cookieContext,sessionToken:token,expiresAtMs,sourceSessionExpiresAtMs:sourceExpiresAtMs});
+      cookie = setSessionCookie({...cookieContext,sessionToken:token,expiresAtMs,
+        ...(sourceExpiresAtMs!==null?{sourceSessionExpiresAtMs:sourceExpiresAtMs}:{}),...(persistent?{localPersistent:true as const}:{})});
       const permissions = await captureSessionPermissions(client, { principalId:subject, principalKind:'employee', googleSubject:'' },administration,'local');
       await client.query(`INSERT INTO projed_core.app_sessions
-        (token_hash,public_origin,entry,local_user_id,test_subject,context_id,account_guard_revision,identity,expires_at_ms,permission_snapshot)
-        VALUES($1,$2,'main',$3,$4,$5,$6,$7,$8,$9)`,
+        (token_hash,public_origin,entry,local_user_id,test_subject,context_id,account_guard_revision,identity,expires_at_ms,permission_snapshot,session_version,local_session_policy,local_session_mode)
+        VALUES($1,$2,'main',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)` ,
         [tokenHash,origin,row.local_user_id,subject,context,row.revision,
           { ...proof,contractVersion:proof?.contractVersion ?? 'projed.standalone.v1',audience:'projed',principalId:subject,
-            source:proof ? 'central-test' : 'standalone',sourceSessionExpiresAtMs:expiresAtMs },
-          expiresAtMs,permissions]);
+            source:proof ? 'central-test' : 'standalone',sourceSessionExpiresAtMs:sourceExpiresAtMs,
+            ...(persistent?{sessionPolicy:{policyVersion:LOCAL_POLICY_VERSION,persistence:'local-unbounded'}}:{}) },
+          expiresAtMs,permissions,persistent?3:1,persistent?'local-unbounded':'source-bound',persistent?mode:null]);
       if (intent) {
         await client.query("SELECT set_config('projed.login_token_hash',$1,true)",[intent.tokenHash]);
         const consumed = await client.query(`UPDATE projed_core.app_login_intents
@@ -129,8 +176,11 @@ export function createLocalAuth(_config: RuntimeConfig, database: RuntimeDatabas
     readLocalCalendarAdministration,
     resolveActor,
     resolveLogoutIdentity: resolveActor,
+    resolveSessionInfo: async (_request,actor) => ({expiresAtMs:actor.expiresAtMs,
+      ...(actor.localSessionPolicy==='local-unbounded'?{setCookie:setSessionCookie({...cookieContext,
+        sessionToken:parseSessionCookie(_request,launcherMode).sessionToken!,expiresAtMs:actor.expiresAtMs,localPersistent:true})}:{})}),
     destroySession: async request => {
-      const token = parseSessionCookie(request).sessionToken;
+      const token = parseSessionCookie(request,launcherMode).sessionToken;
       if (token) await store.revokeSession(hash(token),origin,Date.now());
       return { clearCookie:clearSessionCookie(cookieContext) };
     },
@@ -151,7 +201,7 @@ export function createLocalAuth(_config: RuntimeConfig, database: RuntimeDatabas
           || decodeURIComponent(returnPath).includes('\\') || decodeURIComponent(returnPath).startsWith('//')
           || /[\u0000-\u001f\u007f]/.test(decodeURIComponent(returnPath))
           || decodeURIComponent(new URL(returnPath,origin).pathname).startsWith('/api/')) throw invalid();
-        const previous = parseSessionCookie(request).sessionToken;
+        const previous = parseSessionCookie(request,launcherMode).sessionToken;
         if (previous) await store.revokeSession(hash(previous),origin,Date.now());
         const token = nonce(), state = nonce(), verifier = nonce();
         await store.begin({tokenHash:hash(token),stateHash:hash(state),entry:'main',publicOrigin:origin,
@@ -167,7 +217,7 @@ export function createLocalAuth(_config: RuntimeConfig, database: RuntimeDatabas
       if (central && request.url?.startsWith('/api/auth/jenfu-sso/callback?')) {
         try {
           const target = new URL(request.url,origin);
-          const token = parseSessionCookie(request).loginToken;
+          const token = parseSessionCookie(request,launcherMode).loginToken;
           const code = target.searchParams.get('code'), state = target.searchParams.get('state');
           if (request.method !== 'GET' || !token || !code || !/^[A-Za-z0-9_-]{43}$/.test(code) || !state
             || request.headers.host !== new URL(origin).host
@@ -185,9 +235,15 @@ export function createLocalAuth(_config: RuntimeConfig, database: RuntimeDatabas
           const text = await response.text();
           if (text.length > 32768) throw invalid();
           const wire = JSON.parse(text);
+          if (wire.contractVersion === 'jenfu.local-google-handoff.v1') {
+            const localGoogle=parseLocalGoogleProof(wire,central);
+            // This wire currently omits ProJED's immutable googleSubject mapping key.
+            // Never substitute email or infer it from identitySubject.
+            if (!('googleSubject' in localGoogle.identity)) throw invalid();
+          }
           if (wire.contractVersion === 'jenfu.sso-handoff.v4') {
             const google = googleCallback(database,origin,central,wire,
-              {entry:'main',code,codeVerifier:pending.codeVerifier!,callbackOrigin:origin});
+              {entry:'main',code,codeVerifier:pending.codeVerifier!,callbackOrigin:origin},launcherMode==='joint'?'joint':undefined);
             return google.dispatchAuth(request,requestId);
           }
           const proof = parseCentralProof(wire,central);

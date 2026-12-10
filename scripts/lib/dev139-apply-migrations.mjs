@@ -6,22 +6,27 @@ const PRINCIPAL_TAIL = Object.freeze([
   ['0058_principal_session_fence_acl_v1', '13836bbb8d8930d07b45ef42c3096c3d9934e18ced89102ebc14cba68efe73e7'],
   ['0059_session_admission_principal_fence_v1', '5962d4b71145002fc8f0a06a40b4b68fe710a143bf93bf150c690ddef4f62c0f'],
 ]);
+const LOCAL_SESSION_POLICY = Object.freeze(['0060_local_persistent_session_policy_v1','39ffa347f0133f7bd9a38525e9c91b68d8b5a6a885b09ed6be71d4f7b0a2a510']);
 
 export async function applySourceMigrations(client, migrations, ownerRole) {
   if (ownerRole !== 'projed_owner_disposable') throw new Error('Unexpected migration owner');
-  const atomicTail = migrations.length === 59 && PRINCIPAL_TAIL.every(([version, checksum], i) =>
+  const hasPrincipalTail = (migrations.length === 59 || migrations.length === 60) && PRINCIPAL_TAIL.every(([version, checksum], i) =>
     migrations[55 + i]?.version === version && migrations[55 + i]?.checksum === checksum);
-  if (migrations.length === 59 && !atomicTail) {
+  if ((migrations.length === 59 || migrations.length === 60) && !hasPrincipalTail) {
     throw new Error('Principal expansion requires the exact source-owned migration checksums');
+  }
+  if (migrations.length === 60 && (migrations[59]?.version !== LOCAL_SESSION_POLICY[0]
+      || migrations[59]?.checksum !== LOCAL_SESSION_POLICY[1])) {
+    throw new Error('Local session policy requires the exact source-owned migration checksum');
   }
   for (let index = 0; index < migrations.length;) {
     // A failed expansion remains the original 55 schema. Never leave a
     // partially enabled administrator policy/fence or alter old ledger rows.
-    const end = atomicTail && index === 55 ? 59 : index + 1;
+    const end = hasPrincipalTail && index === 55 ? 59 : index + 1;
     await client.query('BEGIN');
     try {
       await client.query('SET LOCAL ROLE projed_owner_disposable');
-      if (end === 59 && index === 55) {
+      if (hasPrincipalTail && index === 55) {
         await client.query("SET LOCAL lock_timeout='5s'");
         await client.query("SET LOCAL statement_timeout='30s'");
         await client.query("SELECT pg_advisory_xact_lock(hashtextextended('projed:runtime-transaction:v1',0))");

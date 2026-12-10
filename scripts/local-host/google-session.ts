@@ -11,7 +11,7 @@ import { readApplicationAdministrator } from '../../server/applicationAdministra
 
 /** Preserve the native Google proof, registration, mapping and permission capture. */
 export function googleCallback(database: RuntimeDatabase, origin: string, central: CentralBinding,
-  wire: unknown, expected: PlatformHandoffExchangeInput) {
+  wire: unknown, expected: PlatformHandoffExchangeInput, localCookieMode?: 'joint') {
   if (!central.googleManifestSha256 || !/^[a-f0-9]{64}$/.test(central.googleManifestSha256)) {
     throw Error('The local Google publication binding is missing.');
   }
@@ -33,5 +33,5 @@ export function googleCallback(database: RuntimeDatabase, origin: string, centra
   const mappings = new GooglePrincipalMappingResolver(database);
   return createAppSessionService({store:new PostgresAppSessionStore(database,{readApplicationAdministrator}),mappings,binding,pins:[binding],
     consumer:new IdentityConsumer({pins:[binding],mappings,verifier}),origins:{main:origin,quick:origin},
-    environment:'development',rememberedDeviceEnabled:false});
+    environment:'development',rememberedDeviceEnabled:false,...(localCookieMode?{localCookieMode}:{})});
 }
