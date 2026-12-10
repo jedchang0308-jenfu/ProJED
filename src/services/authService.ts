@@ -348,7 +348,7 @@ export const authService = {
     }
 
     if (isEmbeddedAuthBlocked()) {
-      throw new Error('此內嵌瀏覽器無法使用 Google 登入。請改用 Chrome 或 Safari 開啟 ProJED。');
+      throw new Error('此內嵌瀏覽器無法使用 Google 登入。請改用 Chrome 或 Safari 開啟 ProJet。');
     }
 
     if (isSupabaseBackend) {

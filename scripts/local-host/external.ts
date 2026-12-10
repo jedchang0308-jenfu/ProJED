@@ -1,12 +1,10 @@
+import { startLocalKernel } from './kernel-process.js';
 import { readFileSync } from 'node:fs';
 import { runDataServiceCli } from './data-service-cli.mjs';
 import { createHash } from 'node:crypto';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { createServer as createViteServer } from 'vite';
-import { loadRuntimeConfig, sha256 } from '../../server/config.js';
-import { RuntimeDatabase } from '../../server/db.js';
-import { createKernelHttpServer } from '../../server/http.js';
-import { createLocalAuth } from './auth.js';
+import { loadRuntimeConfig } from '../../server/config.js';
 import type { CentralBinding } from './central-handoff.js';
 
 /** Consume an owner-prepared loopback database without bootstrap or lifecycle ownership. */
@@ -38,18 +36,17 @@ export async function startExternalHost(envFile: string, origin: string, port: n
     releaseDemand();
     throw Error('Data-service lease does not match the runtime database binding.');
   }
-  const database = new RuntimeDatabase(config);
+  let cleanupVite: (() => Promise<void>) | undefined;
   let cleanupHttp: (() => Promise<void>) | undefined;
   try {
-    const expected = config.profile.migrations.map(item => ({version:item.version,checksum:sha256(readFileSync(item.path))}));
-    await database.assertRuntimeBoundary(expected);
-    const http = createKernelHttpServer(config,database,expected,createLocalAuth(config,database,origin,central));
+    const http = await startLocalKernel({...supplied,PROJED_ENV:'disposable',PROJED_APP_ENTRY:'main',PORT:'0'},origin,central);
     cleanupHttp = http.shutdown;
-    const address = await http.listen();
+    const address = http.address;
     process.env.VITE_DATA_BACKEND = 'http';
     const vite = await createViteServer({server:{host:'127.0.0.1',port,strictPort:true,open:false,
       proxy:{'/api':{target:`http://127.0.0.1:${address.port}`,changeOrigin:false},
         '/health':{target:`http://127.0.0.1:${address.port}`,changeOrigin:false}}}});
+    cleanupVite = () => vite.close();
     await vite.listen();
     console.log(JSON.stringify({event:'local-host-ready',origin,mode:central ? 'integrated' : 'standalone',
       worktree:process.cwd(),pid:process.pid,dataService:'external'}));
@@ -65,11 +62,12 @@ export async function startExternalHost(envFile: string, origin: string, port: n
     }
     process.on('SIGINT',close);
     process.on('SIGTERM',close);
+    process.once('disconnect',close);
     process.on('message',message => { if (message === 'shutdown') void close(); });
     process.stdin.on('data',data => {if (data.toString().trim() === 'stop') void close();});
   } catch(error) {
+    await cleanupVite?.().catch(() => undefined);
     await cleanupHttp?.().catch(() => undefined);
-    await database.end();
     releaseDemand();
     throw error;
   }

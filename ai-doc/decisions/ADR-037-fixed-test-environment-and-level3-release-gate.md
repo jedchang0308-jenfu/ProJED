@@ -109,7 +109,7 @@ Supabase Branch 是例外路徑，不是預設 staging。
 
 為降低 Windows 開發機的常駐記憶體、CPU 與 C 槽 VHDX 成本，本機完整 Supabase stack 不再屬於預設日常啟動或驗證路徑：
 
-- 日常啟動固定使用 `npm run dev:local`，只啟動 local-test Vite server。
+- 日常啟動固定使用 `npm run dev:local`。2026-12-09 DEV-021 起無參數為 native PostgreSQL solo（localhost:1041），明確 joint 為整合（127.0.0.1:1040），不再預設啟動 local-test Vite。原 local-test canonical、browser storage 與回歸工具保留，不自動搬移資料；操作見 README DEV-021。Docker 例外規則不變。
 - 日常驗證固定使用 `npm run verify:daily`；`verify:daily:contract` 必須先確認命令相依圖未混入 Docker／本機 Supabase runtime，再執行 `verify:source`。
 - 直接需要 Docker 的驗證，集中為 `verify:docker:dev-123-auth-storage`、`verify:docker:dev-123-control-api`、`verify:docker:dev-045-calendar-db`、`verify:docker:dev-047-backup` 四個明確按需入口。
 - `verify:dev-123-local-preflight` 與 `verify:dev-047-backup-package` 會間接執行上述本機 stack 驗證，也視為 Docker 例外，不得加入日常命令相依圖。

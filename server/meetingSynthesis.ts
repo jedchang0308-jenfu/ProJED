@@ -186,7 +186,7 @@ export function parseMeetingSynthesisRequest(body: Record<string, unknown>): Par
 
 export function buildMeetingSynthesisPrompt(input: MeetingSynthesisInput): string {
   const sourcePackage = JSON.stringify(input, null, 2);
-  return `你是 ProJED 的會議紀錄整理助手。你的任務是把人類在會議中留下的內容整理成任務導向的會議紀錄草稿。
+  return `你是 ProJet 的會議紀錄整理助手。你的任務是把人類在會議中留下的內容整理成任務導向的會議紀錄草稿。
 
 硬性規則：
 1. 只能產生會議紀錄草稿，不得要求建立、修改、移動、刪除任務。

@@ -154,7 +154,7 @@ const setAuthStatus = (text: string, showLogin: boolean, showLogout = false) => 
   if (text === '此快速 App 尚未登入') {
     const explanation = document.createElement('span');
     explanation.className = 'quick-task-auth-explanation';
-    explanation.textContent = '此時建立的任務會先記錄在本機，登入 ProJED 帳號後才會同步至雲端。';
+    explanation.textContent = '此時建立的任務會先記錄在本機，登入 ProJet 帳號後才會同步至雲端。';
     label.append(explanation);
   }
   authStatus.append(label);
@@ -300,7 +300,7 @@ const verifyAndFlush = async (expected: NonNullable<typeof authSnapshot>) => {
     const verified = verification.snapshot;
     await draftEditor.refresh(verified.accountId).catch(() => undefined);
     authRetryCount = 0;
-    setAuthStatus(`此快速 App 已登入：${verified.email ?? 'ProJED 帳號'}`, false, true);
+    setAuthStatus(`此快速 App 已登入：${verified.email ?? 'ProJet 帳號'}`, false, true);
     const authFailed = await flushQuickTaskOutbox(verified, auth, (captureId, state) => {
       if (authSnapshot?.accountId === verified.accountId && authSnapshot.authEpoch === verified.authEpoch
         && state === 'synced' && currentRecord?.captureId === captureId) {
@@ -534,7 +534,7 @@ const renderRecovery = async () => {
       recovery.dataset.compact = 'false';
       if (!currentRecord && recoverySummary.hidden) setRecoverySummary('本機待同步任務');
       recoveryContent.hidden = false;
-      recoveryContent.innerHTML = `<strong>同步到 ${escapeHtml(claim.email ?? '目前 ProJED 帳號')}</strong><span>${escapeHtml(record.title)}</span><div class="quick-task-actions"><button type="button" data-confirm-claim="true">確認同步</button><button type="button" data-cancel-claim="true">稍後處理</button></div>`;
+      recoveryContent.innerHTML = `<strong>同步到 ${escapeHtml(claim.email ?? '目前 ProJet 帳號')}</strong><span>${escapeHtml(record.title)}</span><div class="quick-task-actions"><button type="button" data-confirm-claim="true">確認同步</button><button type="button" data-cancel-claim="true">稍後處理</button></div>`;
       recoveryDetails.open = true;
       recoveryContent.querySelector<HTMLButtonElement>('[data-confirm-claim]')?.addEventListener('click', event => {
         const button = event.currentTarget as HTMLButtonElement;
@@ -605,7 +605,7 @@ const renderRecovery = async () => {
   } else {
     recoveryContent.hidden = false;
     recoveryContent.textContent = currentRecord?.state === 'synced'
-      ? '此任務已同步至 ProJED 主程式。'
+      ? '此任務已同步至 ProJet 主程式。'
       : currentRecord
         ? '此任務已保存在本機，等待登入狀態有效且網路可用後同步。'
         : '目前沒有需要人工處理的任務。';
@@ -642,7 +642,7 @@ const confirmPendingClaim = async () => {
     return;
   }
   authSnapshot = snapshot;
-  setAuthStatus(`此快速 App 已登入：${verified.email ?? 'ProJED 帳號'}`, false, true);
+  setAuthStatus(`此快速 App 已登入：${verified.email ?? 'ProJet 帳號'}`, false, true);
   setMessage('已連結原帳號，正在同步。');
   await verifyAndFlush(verified);
   const completed = await getQuickCapture(claim.captureId).catch(() => null);
@@ -689,7 +689,7 @@ const showNextRecovery = async (interactionRevision: number) => {
     } else if (pending) {
       setMessage('任務已保留在本機；已綁定原帳號的任務會在網路可用時自動同步。');
     } else if (allPending === 0) {
-      setMessage(currentRecord?.state === 'synced' ? '最近一筆任務已同步至 ProJED 主程式。' : '');
+      setMessage(currentRecord?.state === 'synced' ? '最近一筆任務已同步至 ProJet 主程式。' : '');
     } else {
       setMessage('任務已保留在本機；已綁定原帳號的任務會在網路可用時自動同步。');
     }
@@ -828,7 +828,7 @@ const finishClaimFromUrl = async () => {
     authSnapshot = snapshot;
     pendingClaim = { captureId, nonceHash: hash, accountId: verified.accountId, email: verified.email,
       authEpoch: verified.authEpoch, contextRevision: verified.contextRevision };
-    setAuthStatus(`已登入：${verified.email ?? 'ProJED 帳號'}，待確認同步`, false, true);
+    setAuthStatus(`已登入：${verified.email ?? 'ProJet 帳號'}，待確認同步`, false, true);
     setMessage('請在下方確認後，才會把這筆本機待辦連結到此帳號。');
     await renderRecovery();
   } catch {

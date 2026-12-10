@@ -11,6 +11,7 @@
  * 確保後續登入不再重複執行（Idempotent 設計）。
  */
 import React, { useState, useEffect, useRef } from 'react';
+import { APP_BRAND_NAME } from '../constants/brand';
 import { LocalHostLogin, type LocalHostPerson } from './LocalHostLogin';
 import useAuthStore from '../store/useAuthStore';
 import { runAutoMigration } from '../utils/autoMigration';
@@ -241,9 +242,9 @@ export default function AuthGate({ children }: AuthGateProps) {
           {/* Logo 與標題 */}
           <div className="text-center mb-8">
             <div className="w-16 h-16 rounded-2xl mx-auto mb-4 overflow-hidden shadow-lg shadow-blue-500/25 border border-slate-700/50">
-              <img src="/icons/projed-main-icon-brand-20260929-512.png" alt="ProJED 標誌" className="w-full h-full object-cover" />
+              <img src="/icons/projed-main-icon-brand-20260929-512.png" alt={`${APP_BRAND_NAME} 標誌`} className="w-full h-full object-cover" />
             </div>
-            <h1 className="text-2xl font-bold text-white mb-2">ProJED</h1>
+            <h1 className="text-2xl font-bold text-white mb-2">{APP_BRAND_NAME}</h1>
             <a href={getQuickCaptureUrl(window.location.origin)} className="text-sm font-medium text-blue-300 underline underline-offset-4">先記事</a>
           </div>
 

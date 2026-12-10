@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import test from 'node:test';
 import { tmpdir } from 'node:os';
@@ -102,7 +103,7 @@ test('RuntimeDatabase uses fresh password callbacks on the Job socket and retain
   const observedConnections: Array<Record<string, unknown>> = [];
   const sessionQueries: string[] = [];
   const releases: boolean[] = [];
-  const fakeClient = {
+  const fakeClient = Object.assign(new EventEmitter(), {
     async query(sql: string) {
       sessionQueries.push(sql.trim());
       if (sql.includes('FROM pg_catalog.pg_roles AS login')) {
@@ -126,7 +127,7 @@ test('RuntimeDatabase uses fresh password callbacks on the Job socket and retain
       return { rows: [] };
     },
     release(destroy = false) { releases.push(destroy); },
-  } as unknown as PoolClient;
+  }) as unknown as PoolClient;
 
   const originalConnect = Object.getOwnPropertyDescriptor(Pool.prototype, 'connect');
   Object.defineProperty(Pool.prototype, 'connect', {

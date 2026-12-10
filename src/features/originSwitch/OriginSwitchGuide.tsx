@@ -34,13 +34,13 @@ export function OriginSwitchGuideView({ guide, accountLabel, platform, targetLab
   const [openedForVerification, setOpenedForVerification] = useState<number | null>(null);
   const opened = openedForVerification === state.verification;
   const step = state.stage === 'drafts' ? 0 : state.stage === 'account' ? 1 : 2;
-  const label = guide.scope.entry === 'main' ? 'ProJED 主程式' : 'ProJED 建待辦';
+  const label = guide.scope.entry === 'main' ? 'ProJet 主程式' : 'ProJet-快記';
   const goBack = () => { guide.defer(); onReturn(); };
   return <section className="origin-guide" aria-label={`${label}更換網址與安裝說明`} data-origin-guide-stage={state.stage}>
     <div className="og-product"><span className="og-mark" aria-hidden="true">P</span><span>{label}</span></div>
     {state.stage === 'intro' ? <>
-      <h1>{guide.scope.entry === 'main' ? 'ProJED' : 'ProJED 建待辦'} 要換新網址了</h1>
-      <p className="og-lead">ProJED 已整合到新的服務平台，方便日後統一維護與更新，接下來也會改用新網址。</p>
+      <h1>{guide.scope.entry === 'main' ? 'ProJet' : 'ProJet-快記'} 要換新網址了</h1>
+      <p className="og-lead">ProJet 已整合到新的服務平台，方便日後統一維護與更新，接下來也會改用新網址。</p>
       <p className="og-lead">您原本帳號裡的任務、筆記與使用權限會保留，仍可使用原來的帳號登入。</p>
       <p className="og-note">我們會先帶您確認還沒存好的內容，再登入新網址，最後把程式加到手機或電腦上。換好前，您仍可繼續使用舊網址。</p>
       <div className="og-actions">
@@ -54,10 +54,10 @@ export function OriginSwitchGuideView({ guide, accountLabel, platform, targetLab
       <h1>已經換好了！</h1>
       <p className="og-lead">之後請從新圖示或新網址開啟 {label}，照常記事、管理任務。</p>
       <p className="og-note">舊圖示先留著，等新程式用得順了再整理；還沒存好的記事不會被清除。</p>
-      {guide.scope.entry === 'main' && onNextQuick && <p className="og-note">如果您也有使用「ProJED 建待辦」，可以接著更換它的圖示。</p>}
+      {guide.scope.entry === 'main' && onNextQuick && <p className="og-note">如果您也有使用「ProJet-快記」，可以接著更換它的圖示。</p>}
       <div className="og-actions">
-        <button className="og-primary" disabled={state.busy} onClick={onComplete ?? onReturn}>開始使用 {guide.scope.entry === 'main' ? 'ProJED' : 'ProJED 建待辦'}</button>
-        {guide.scope.entry === 'main' && onNextQuick && <button className="og-secondary" onClick={onNextQuick}>接著更換建待辦</button>}
+        <button className="og-primary" disabled={state.busy} onClick={onComplete ?? onReturn}>開始使用 {guide.scope.entry === 'main' ? 'ProJet' : 'ProJet-快記'}</button>
+        {guide.scope.entry === 'main' && onNextQuick && <button className="og-secondary" onClick={onNextQuick}>接著更換快記</button>}
       </div>
       {state.issue && <p className="og-issue" role="alert">{issues[state.issue]}</p>}
     </> : <>
@@ -93,7 +93,7 @@ export function OriginSwitchGuideView({ guide, accountLabel, platform, targetLab
         {entryKind === 'pwa' ? <>
           {sourceGuide ? <p className="og-note">請到新網址安裝程式，原網址的圖示先保留。</p>
             : <ol className="og-instructions">{entryInstallInstructions(platform).map(text => <li key={text}>{text}</li>)}</ol>}
-          <button className="og-secondary" disabled={state.busy} onClick={() => void guide.install()}>{sourceGuide ? '前往新網址安裝' : `安裝 ${guide.scope.entry === 'main' ? 'ProJED' : 'ProJED 建待辦'}`}</button>
+          <button className="og-secondary" disabled={state.busy} onClick={() => void guide.install()}>{sourceGuide ? '前往新網址安裝' : `安裝 ${guide.scope.entry === 'main' ? 'ProJet' : 'ProJet-快記'}`}</button>
           {state.install !== 'idle' && <p className="og-note" role="status">
             {state.install === 'accepted' ? '安裝後，請從新圖示開啟程式，看看原本的任務與筆記是否都在。'
               : state.install === 'dismissed' ? '已取消安裝，您可以稍後再做，或先用瀏覽器。'

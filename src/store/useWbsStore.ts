@@ -3160,7 +3160,7 @@ export const useWbsStore = create<WbsStore>((set, get) => ({
       const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(exportObj, null, 2));
       const downloadAnchorNode = document.createElement('a');
       downloadAnchorNode.setAttribute("href", dataStr);
-      downloadAnchorNode.setAttribute("download", `ProJED_WBS_Backup_${dayjs().format('YYYYMMDD_HHmmss')}.json`);
+      downloadAnchorNode.setAttribute("download", `ProJet_WBS_Backup_${dayjs().format('YYYYMMDD_HHmmss')}.json`);
       document.body.appendChild(downloadAnchorNode);
       downloadAnchorNode.click();
       downloadAnchorNode.remove();
@@ -3329,7 +3329,7 @@ export const useWbsStore = create<WbsStore>((set, get) => ({
                   }
               }
 
-              alert(`ProJED 資料已成功匯入並同步至雲端！任務 ${importedNodeIds.size} 筆，依賴 ${importedDependencies.length} 筆。`);
+              alert(`ProJet 資料已成功匯入並同步至雲端！任務 ${importedNodeIds.size} 筆，依賴 ${importedDependencies.length} 筆。`);
               return;
           }
 

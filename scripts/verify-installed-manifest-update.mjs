@@ -32,7 +32,7 @@ const server = http.createServer((req, res) => {
   let body = fs.readFileSync(file);
   if (paths.includes(pathname)) {
     if (invalid) body = Buffer.from('{"id":"/wrong-app/"}');
-    else if (!published) body = Buffer.from(body.toString().replaceAll('ProJED-建待辦', 'ProJED-快速建任務').replace('standalone', 'minimal-ui'));
+    else if (!published) body = Buffer.from(body.toString().replaceAll('ProJet-快記', 'ProJED-建待辦').replace('standalone', 'minimal-ui'));
   }
   res.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
   res.end(body);
@@ -106,7 +106,7 @@ try {
   const nextCdp = await context.newCDPSession(next);
   const readback = await nextCdp.send('Page.getAppManifest');
   assert.equal(JSON.parse(readback.data).display, 'standalone');
-  assert.equal(JSON.parse(readback.data).name, 'ProJED-建待辦');
+  assert.equal(JSON.parse(readback.data).name, 'ProJet-快記');
   assert.deepEqual(readback.errors, []);
   assert.equal(navigations, 0);
   checks.push('Browser native manifest reader sees standalone/new name on next normal launch');

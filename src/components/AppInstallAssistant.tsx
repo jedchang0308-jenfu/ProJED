@@ -47,7 +47,7 @@ const getGuidance = (context: PwaInstallContext) => {
         icon: CheckCircle2,
         badge: '已完成',
         title: '已從桌面開啟',
-        description: '之後直接點 ProJED 圖示，就能更快回到工作入口。',
+        description: '之後直接點 ProJet 圖示，就能更快回到工作入口。',
       };
     case 'embedded':
       return {
@@ -68,7 +68,7 @@ const getGuidance = (context: PwaInstallContext) => {
         icon: Smartphone,
         badge: 'Android',
         title: '加入手機桌面',
-        description: '之後可直接點 ProJED 圖示快速記事。',
+        description: '之後可直接點 ProJet 圖示快速記事。',
       };
     case 'android-browser':
       return {
@@ -82,14 +82,14 @@ const getGuidance = (context: PwaInstallContext) => {
         icon: MonitorDown,
         badge: '電腦',
         title: '安裝到電腦',
-        description: '之後可從桌面或開始選單直接開啟 ProJED。',
+        description: '之後可從桌面或開始選單直接開啟 ProJet。',
       };
     case 'desktop-browser':
       return {
         icon: MonitorDown,
         badge: '電腦',
         title: '可固定到瀏覽器或桌面',
-        description: '若網址列出現安裝圖示，可點擊後安裝 ProJED。',
+        description: '若網址列出現安裝圖示，可點擊後安裝 ProJet。',
       };
     default:
       return {
@@ -131,7 +131,7 @@ const installMainApp = async () => {
     toast.info('請依畫面上的步驟加入主畫面。');
     return;
   }
-  if (choice.outcome === 'accepted') toast.success('已開始安裝 ProJED。');
+  if (choice.outcome === 'accepted') toast.success('已開始安裝 ProJet。');
   else toast.info('已暫時略過，之後可在設定中查看。');
 };
 
@@ -237,8 +237,8 @@ export const AppInstallAssistant: React.FC<AppInstallAssistantProps> = ({ mode =
       <section data-pwa-install-settings data-pwa-install-scope="device-account">
         <div className="grid gap-3 sm:grid-cols-2" role="group" aria-label="選擇要安裝的 App">
           {([
-            { id: 'main' as const, name: 'ProJED 主程式', description: '完整任務工作台', icon: '/icons/projed-main-icon-brand-20260929-192.png' },
-            { id: 'quick' as const, name: 'ProJED-建待辦', description: '立即記下待辦', icon: '/icons/projed-quick-task-icon-brand-20260929-192.png' },
+            { id: 'main' as const, name: 'ProJet 主程式', description: '完整任務工作台', icon: '/icons/projed-main-icon-brand-20260929-192.png' },
+            { id: 'quick' as const, name: 'ProJet-快記', description: '立即記下待辦', icon: '/icons/projed-quick-task-icon-brand-20260929-192.png' },
           ]).map((app) => (
             <button
               key={app.id}
@@ -277,9 +277,9 @@ export const AppInstallAssistant: React.FC<AppInstallAssistantProps> = ({ mode =
               </div>
             ) : context.platform === 'android-browser' || context.platform === 'android-installable' ? (
               <div className="space-y-3">
-                <AndroidChromeSteps target="ProJED 頁面" />
+                <AndroidChromeSteps target="ProJet 頁面" />
                 {context.canPromptInstall && (
-                  <Button type="button" onClick={() => { void installMainApp(); }}>直接安裝 ProJED</Button>
+                  <Button type="button" onClick={() => { void installMainApp(); }}>直接安裝 ProJet</Button>
                 )}
               </div>
             ) : context.platform === 'desktop-installable' || context.platform === 'desktop-browser' ? (
@@ -294,7 +294,7 @@ export const AppInstallAssistant: React.FC<AppInstallAssistantProps> = ({ mode =
                     } else setShowManualMainInstall(true);
                   }}
                 >
-                  安裝 ProJED 主程式
+                  安裝 ProJet 主程式
                 </Button>
                 {showManualMainInstall && !context.canPromptInstall && (
                   <p className="text-sm leading-6 text-slate-600" role="status">
@@ -304,7 +304,7 @@ export const AppInstallAssistant: React.FC<AppInstallAssistantProps> = ({ mode =
               </div>
             ) : (
               <p className="text-sm leading-6 text-slate-600">
-                {context.platform === 'standalone' && '目前已從 ProJED App 開啟。'}
+                {context.platform === 'standalone' && '目前已從 ProJet App 開啟。'}
                 {context.platform === 'unsupported' && '請用 Safari、Chrome 或 Edge 開啟此頁。'}
               </p>
             )}
@@ -318,10 +318,10 @@ export const AppInstallAssistant: React.FC<AppInstallAssistantProps> = ({ mode =
               data-quick-task-install-link="true"
               className="inline-flex min-h-10 items-center rounded-lg bg-teal-700 px-4 py-2 text-sm font-bold text-white hover:bg-teal-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
             >
-              開啟 ProJED-建待辦安裝頁
+              開啟 ProJet-快記安裝頁
             </a>
-            {!isAndroidDevice && <p className="mt-2 text-sm leading-6 text-slate-600">ProJED-建待辦使用獨立安裝頁；開啟後點「安裝 ProJED-建待辦」。</p>}
-            {isAndroidDevice && <div className="mt-3"><AndroidChromeSteps target="ProJED-建待辦安裝頁" /></div>}
+            {!isAndroidDevice && <p className="mt-2 text-sm leading-6 text-slate-600">ProJet-快記使用獨立安裝頁；開啟後點「安裝 ProJet-快記」。</p>}
+            {isAndroidDevice && <div className="mt-3"><AndroidChromeSteps target="ProJet-快記安裝頁" /></div>}
             <p className="mt-2 text-sm leading-6 text-slate-600">首次開啟獨立入口時，請用與主程式相同的 Google 帳號登入。若舊入口仍有待同步待辦，請先完成同步。</p>
           </div>
         )}

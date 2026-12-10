@@ -8,6 +8,6 @@ export function entryInstallInstructions(platform: PwaInstallPlatform): string[]
     case 'android-browser': return ['用 Chrome 開啟新網址。', '點「⋮」→「安裝並建立捷徑」→「安裝」。'];
     case 'standalone': return ['原來的桌面圖示不會自動更新。', '請先用瀏覽器開啟新網址，安裝後再從新圖示開啟。'];
     case 'unsupported': return ['請用 Safari、Chrome 或 Edge 開啟新網址，再依畫面安裝程式。'];
-    default: return ['點「安裝 ProJED」，再依瀏覽器提示完成安裝。'];
+    default: return ['點「安裝 ProJet」，再依瀏覽器提示完成安裝。'];
   }
 }

@@ -1,3 +1,4 @@
+import { startLocalKernel } from './kernel-process.js';
 import { localHostOptions } from './launch-options.mjs';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, rmdirSync } from 'node:fs';
@@ -6,11 +7,8 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { createServer } from 'node:net';
 import pg from 'pg';
 import { createServer as createViteServer } from 'vite';
-import { sha256, loadRuntimeConfig } from '../../server/config.js';
-import { RuntimeDatabase } from '../../server/db.js';
-import { createKernelHttpServer } from '../../server/http.js';
+import { sha256 } from '../../server/config.js';
 import { seedLocalWorkspace, seedCentralPeople, type CentralPerson } from './accounts.js';
-import { createLocalAuth } from './auth.js';
 import { validateCentralBinding, type CentralBinding } from './central-handoff.js';
 import { lockDataService } from './data-lock.js';
 import { startExternalHost } from './external.js';
@@ -154,17 +152,14 @@ if (process.env.PROJED_LOCAL_RUNTIME_ENV_FILE) {
   await setup.end();
   await releaseStartup();
   startupHeld = false;
-  const config = loadRuntimeConfig(env);
-  const database = new RuntimeDatabase(config);
-  const expected = profile.migrations.map((item:{version:string,path:string}) => ({version:item.version,checksum:binding.migrationSha256[item.path]}));
-  await database.assertRuntimeBoundary(expected);
-  const http = createKernelHttpServer(config,database,expected,createLocalAuth(config,database,origin,central));
-  const address = await http.listen();
+  const http = await startLocalKernel(env,origin,central);
+  const address = http.address;
   process.env.VITE_DATA_BACKEND = 'http';
   const vite = await createViteServer({server:{host:'127.0.0.1',port,strictPort:true,open:false,
     proxy:{'/api':{target:`http://127.0.0.1:${address.port}`,changeOrigin:false},
       '/health':{target:`http://127.0.0.1:${address.port}`,changeOrigin:false}}}});
   await vite.listen();
+  console.log(`Local URL: ${origin}`);
   console.log(JSON.stringify({event:'local-host-ready',mode,origin,worktree:root,pid:process.pid,dataRoot:state,databasePort:settings.databasePort}));
   let closing = false;
   async function close() {
@@ -185,6 +180,7 @@ if (process.env.PROJED_LOCAL_RUNTIME_ENV_FILE) {
   }
   process.on('SIGINT',close);
   process.on('SIGTERM',close);
+  process.once('disconnect',close);
   process.on('message',message => { if (message === 'shutdown') void close(); });
   process.stdin.on('data',data => { if (data.toString().trim() === 'stop') void close(); });
 }

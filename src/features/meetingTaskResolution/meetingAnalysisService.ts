@@ -31,7 +31,7 @@ const invokeLegacy = async <T>(operation: string, payload: Record<string, unknow
     if (context instanceof Response && context.status === 503) {
       const failure = await context.clone().json().catch(() => null);
       if (failure?.error?.code === 'PROJED_SOURCE_WRITE_PAUSED') {
-        throw new Error('ProJED 正在移轉資料，請於恢復後重試。');
+        throw new Error('ProJet 正在移轉資料，請於恢復後重試。');
       }
     }
     throw response.error;
