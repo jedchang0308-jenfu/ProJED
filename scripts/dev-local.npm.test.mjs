@@ -34,8 +34,8 @@ if (process.env.STUB_CLEANUP_FILE) {
 }
 `;
 
-function fixture() {
-  const dir = mkdtempSync(join(tmpdir(), "dev021-npm-"));
+function fixture(base = tmpdir()) {
+  const dir = mkdtempSync(join(base, "dev021-npm-"));
   const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   // Use the actual script map, including Grease's predev hook; only host/dependencies are stubs.
   writeFileSync(join(dir, "package.json"), JSON.stringify(pkg));
@@ -400,7 +400,11 @@ test("actual canonical npm flag commands dispatch control without spawning a hos
 });
 
 test("real Vite survives supervisor stdin EOF and exits only after native IPC cleanup", async () => {
-  const dir = fixture();
+  // Hosted Windows TEMP may use RUNNER~1. Vite compares canonical filesystem
+  // paths, so keep this real-server fixture under the qualified checkout path.
+  const fixtureRoot=join(root,'output','dev021-launcher-fixtures');
+  mkdirSync(fixtureRoot,{recursive:true});
+  const dir = fixture(fixtureRoot);
   const marker = join(dir, "vite.cleaned");
   const viteUrl = pathToFileURL(
     join(root, "node_modules/vite/dist/node/index.js"),
