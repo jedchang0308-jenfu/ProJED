@@ -50,11 +50,12 @@ function instant(value: unknown): number {
     ?Date.parse(value):NaN;
 }
 export function parseCentralProof(value: unknown, binding: CentralBinding): CentralProof {
+  const version=(value as Record<string,unknown>|null)?.contractVersion;
   if (!value || typeof value !== 'object' || Array.isArray(value)
-    || (value.contractVersion !== 'jenfu.local-host-handoff.v1' && value.contractVersion !== 'jenfu.local-host-handoff.v2')) {
+    || (version !== 'jenfu.local-host-handoff.v1' && version !== 'jenfu.local-host-handoff.v2')) {
     throw Error('Invalid central test identity.');
   }
-  const v2 = value.contractVersion === 'jenfu.local-host-handoff.v2';
+  const v2 = version === 'jenfu.local-host-handoff.v2';
   if (!exact(value,v2
     ? ['contractVersion','issuer','audience','source','identity','mappingRevision','authState','authenticatedAt','issuedAt','expiresAt','sourceSessionExpiresAt','sessionPolicy','authorization']
     : ['contractVersion','issuer','audience','source','identity','mappingRevision','authState','authenticatedAt','issuedAt','expiresAt','sourceSessionExpiresAt','authorization'])
@@ -90,24 +91,24 @@ export function parseCentralProof(value: unknown, binding: CentralBinding): Cent
 /** Exact parser for the separate local Google variant. It deliberately does not
  * translate identitySubject into ProJED's immutable googleSubject mapping key. */
 export function parseLocalGoogleProof(value: unknown, binding: CentralBinding): LocalGoogleProof {
-  if (!exact(value as Record<string,unknown>, ['contractVersion','issuer','audience','source','identity','mappingRevision',
+  if (!exact(value, ['contractVersion','issuer','audience','source','identity','mappingRevision',
     'authState','authenticatedAt','issuedAt','expiresAt','sourceSessionExpiresAt','sessionPolicy','googleProof','authorization'])
     || value.contractVersion!=='jenfu.local-google-handoff.v1' || value.issuer!==binding.brokerOrigin+'/api/sso'
     || value.audience!=='projed' || value.source!=='google' || value.sourceSessionExpiresAt!==null
-    || !exact(value.identity as Record<string,unknown>,['identityIssuer','identitySubject','principalId','employeeId'])
+    || !exact(value.identity,['identityIssuer','identitySubject','principalId','employeeId'])
     || typeof value.identity.identityIssuer!=='string' || !/^[A-Za-z0-9:._-]{1,255}$/.test(value.identity.identityIssuer)
     || typeof value.identity.identitySubject!=='string' || !/^[A-Za-z0-9:._-]{1,255}$/.test(value.identity.identitySubject)
     || typeof value.identity.principalId!=='string' || !/^[A-Za-z0-9:._-]{1,255}$/.test(value.identity.principalId)
     || !(value.identity.employeeId===null || typeof value.identity.employeeId==='string' && value.identity.employeeId.length>0)
     || typeof value.mappingRevision!=='string' || !/^[1-9][0-9]{0,18}$/.test(value.mappingRevision)
     || BigInt(value.mappingRevision)>9223372036854775807n
-    || !exact(value.authState as Record<string,unknown>,['authEpoch','revokedBefore'])
+    || !exact(value.authState,['authEpoch','revokedBefore'])
     || !Number.isSafeInteger(value.authState.authEpoch) || Number(value.authState.authEpoch)<0
     || !(value.authState.revokedBefore===null || typeof value.authState.revokedBefore==='string')
-    || !exact(value.sessionPolicy as Record<string,unknown>,['policyVersion','persistence'])
+    || !exact(value.sessionPolicy,['policyVersion','persistence'])
     || value.sessionPolicy.policyVersion!=='jenfu.local-session-policy.v1'
     || value.sessionPolicy.persistence!=='local-unbounded'
-    || !exact(value.googleProof as Record<string,unknown>,['email','emailVerified','signInProvider','secondFactor'])
+    || !exact(value.googleProof,['email','emailVerified','signInProvider','secondFactor'])
     || typeof value.googleProof.email!=='string' || value.googleProof.email.trim()!==value.googleProof.email
     || !value.googleProof.email || value.googleProof.email.length>320 || /[\u0000-\u001f\u007f]/.test(value.googleProof.email)
     || value.googleProof.emailVerified!==true || value.googleProof.signInProvider!=='google.com'
