@@ -9,6 +9,17 @@ const appOrigin = 'https://projed.example.test';
 const state = 'S'.repeat(43);
 const challenge = 'C'.repeat(43);
 
+test('local policy accepts an elapsed legacy horizon only with the exact persistent response contract', async () => {
+  const policy={expiresAt:null,persistence:'local-unbounded',policyVersion:'jenfu.local-session-policy.v1'};
+  const read=(session:unknown)=>createHttpSessionAdapter(new HttpApiClient(async()=>Response.json({data:{
+    localUserId:'local-a',email:null,displayName:null,createdAt:1,expiresAt:1,
+    entry:'main',authContextId:'local-context',...(session===undefined?{}:{session}),
+  }}))).getSession();
+  assert.deepEqual((await read(policy)).session,policy);
+  for(const invalid of [undefined,null,{...policy,expiresAt:1},{...policy,policyVersion:'unknown'},
+    {...policy,persistence:'finite'},{...policy,extra:true}])await assert.rejects(read(invalid));
+});
+
 test('remembered sessions renew with the bound actor and cannot adopt a late account or context', async () => {
   const actor = { accountId: 'a', contextId: 'original' };
   let reply!: (response: Response) => void;

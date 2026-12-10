@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCentralProof, validateCentralBinding } from './central-handoff.js';
+import { parseCentralProof, parseLocalGoogleProof, validateCentralBinding } from './central-handoff.js';
 import {assertCentralAuthority,authorityOwnerConnection,authorityDailyOwnerConnection} from './central-authority.js';
+import {localGoogleVerificationProof} from './google-session.js';
+import {parsePlatformHandoffV4} from '../../server/platformHandoff.js';
 const binding = {brokerOrigin:'http://localhost:22400',callerToken:'a'.repeat(43)};
 test('owner preparation never rewrites daily, remote or wrong-role credentials',()=>{
   const valid={migratorUrl:'postgresql://postgres:synthetic@127.0.0.1:53461/jenfu_local_shared_daily'};
@@ -28,10 +30,29 @@ function proof() {
     issuedAt:new Date(now).toISOString(),expiresAt:new Date(now+60000).toISOString(),
     sourceSessionExpiresAt:new Date(now+3600000).toISOString(),authorization:null};
 }
+function proofV2() {
+  const now=Date.now();
+  return {...proof(),contractVersion:'jenfu.local-host-handoff.v2',expiresAt:new Date(now+60000).toISOString(),
+    sourceSessionExpiresAt:null,sessionPolicy:{policyVersion:'jenfu.local-session-policy.v1',persistence:'local-unbounded'}};
+}
 test('exact local central proof and loopback caller binding',() => {
   validateCentralBinding(binding);
   assert.equal(parseCentralProof(proof(),binding).source,'central-test');
   assert.throws(() => validateCentralBinding({...binding,brokerOrigin:'https://example.com'}));
+});
+test('joint v2 accepts exact unbounded source policy while retaining a short single-use exchange horizon',()=>{
+  const parsed=parseCentralProof(proofV2(),binding);
+  assert.equal(parsed.contractVersion,'jenfu.local-host-handoff.v2');
+  assert.equal(parsed.sourceSessionExpiresAt,null);
+  assert.equal(parsed.sessionPolicy?.persistence,'local-unbounded');
+  for(const invalid of [
+    {...proofV2(),sourceSessionExpiresAt:new Date(Date.now()+3600000).toISOString()},
+    {...proofV2(),sessionPolicy:{policyVersion:'jenfu.local-session-policy.v1',persistence:'finite'}},
+    {...proofV2(),sessionPolicy:{policyVersion:'jenfu.local-session-policy.v2',persistence:'local-unbounded'}},
+    {...proofV2(),expiresAt:new Date(Date.now()+120000).toISOString()},
+    {...proofV2(),authorization:{role:'owner'}},
+  ])assert.throws(()=>parseCentralProof(invalid,binding));
+  assert.throws(()=>parseCentralProof({...proof(),sessionPolicy:proofV2().sessionPolicy},binding));
 });
 test('reject source confusion, additional grants and wrong app or issuer',() => {
   for (const invalid of [{...proof(),source:'google'},{...proof(),audience:'fms'},
@@ -53,6 +74,50 @@ test('synthetic issuer clock margin preserves strict future-issued rejection',t 
   const issued=now-1000;
   assert.equal(parseCentralProof({...valid,authenticatedAt:new Date(issued-1000).toISOString(),
     issuedAt:new Date(issued).toISOString(),expiresAt:new Date(issued+60000).toISOString()},binding).source,'central-test');
+});
+
+function localGoogleProof(secondFactor:'totp'|null=null) {
+  const now=Date.now();
+  return {contractVersion:'jenfu.local-google-handoff.v1',issuer:binding.brokerOrigin+'/api/sso',audience:'projed',source:'google',
+    googleSubject:'immutable-google-1',principalKind:'personal',
+    identity:{identityIssuer:'urn:jenfu:google-local',identitySubject:'firebase-user-1',principalId:'principal-1',employeeId:null},
+    mappingRevision:'1',authState:{authEpoch:1,revokedBefore:null},authenticatedAt:new Date(now-1000).toISOString(),
+    issuedAt:new Date(now).toISOString(),expiresAt:new Date(now+60000).toISOString(),sourceSessionExpiresAt:null,
+    sessionPolicy:{policyVersion:'jenfu.local-session-policy.v1',persistence:'local-unbounded'},
+    googleProof:{email:'person@example.test',emailVerified:true,signInProvider:'google.com',secondFactor},authorization:null};
+}
+test('exact local Google variant preserves both existing second-factor values and short code horizon',()=>{
+  assert.equal(parseLocalGoogleProof(localGoogleProof('totp'),binding).googleProof.secondFactor,'totp');
+  assert.equal(parseLocalGoogleProof(localGoogleProof(null),binding).googleProof.secondFactor,null);
+  const employee={...localGoogleProof('totp'),principalKind:'employee',identity:{...localGoogleProof().identity,employeeId:'employee-1'}};
+  assert.equal(parseLocalGoogleProof(employee,binding).identity.employeeId,'employee-1');
+  for(const invalid of [
+    {...localGoogleProof(),googleProof:{...localGoogleProof().googleProof,secondFactor:'sms'}},
+    {...localGoogleProof(),identity:{...localGoogleProof().identity,googleSubject:'uncontracted'}},
+    {...localGoogleProof(),sessionPolicy:{policyVersion:'jenfu.local-session-policy.v2',persistence:'local-unbounded'}},
+    {...localGoogleProof(),expiresAt:new Date(Date.now()+61000).toISOString()},
+    {...localGoogleProof(),sourceSessionExpiresAt:new Date(Date.now()+3600000).toISOString()},
+    {...localGoogleProof(),googleProof:{...localGoogleProof().googleProof,extra:true}},
+    {...localGoogleProof(),authState:{authEpoch:1,revokedBefore:'not-an-iso-instant'}},
+    {...localGoogleProof(),googleSubject:undefined},
+    {...localGoogleProof(),principalKind:'employee'},
+    {...localGoogleProof(),principalKind:'unknown'},
+    {...localGoogleProof(),identity:{...localGoogleProof().identity,employeeId:'employee-on-personal'}},
+  ]) assert.throws(()=>parseLocalGoogleProof(invalid,binding));
+});
+
+test('local Google qualification uses native exact proof format and preserves immutable owner identity and factors',()=>{
+  for(const factor of [null,'totp'] as const){
+    const wire={...localGoogleProof(factor),identity:{...localGoogleProof().identity,identityIssuer:'https://accounts.google.com'}};
+    const native=localGoogleVerificationProof(wire,binding);
+    const pin={contractVersion:'jenfu.sso-handoff.v4' as const,issuer:wire.issuer,audience:'projed' as const,manifestSha256:'a'.repeat(64)};
+    const parsed=parsePlatformHandoffV4(native,pin,Date.now(),'development');
+    assert.equal(parsed.identity.googleSubject,wire.googleSubject);
+    assert.equal(parsed.identity.principalKind,'personal');
+    assert.equal(parsed.authentication.secondFactor,factor);
+    assert.equal(parsed.expiresAt,wire.expiresAt);
+    assert.equal(parsed.sourceSessionExpiresAt,wire.expiresAt);
+  }
 });
 
 

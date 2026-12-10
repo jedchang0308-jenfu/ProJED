@@ -236,7 +236,7 @@ class FakeAppSessionStore implements AppSessionStore {
 
 type Fixture = ReturnType<typeof fixture>;
 
-function fixture(input: { rememberedDeviceEnabled?: boolean; pins?: readonly IdentityContractPin[]; origins?: { main: string; quick: string };
+function fixture(input: { localSessionMode?: 'joint'; rememberedDeviceEnabled?: boolean; pins?: readonly IdentityContractPin[]; origins?: { main: string; quick: string };
   allowedOrigins?: import('../../../server/appSessionService.js').AppSessionOrigins } = {}) {
   let nowMs = Date.now();
   let identity = identityAt(nowMs);
@@ -307,7 +307,8 @@ function fixture(input: { rememberedDeviceEnabled?: boolean; pins?: readonly Ide
     binding: BINDING,
     pins,
     origins: input.allowedOrigins ?? origins,
-    environment: 'test',
+    environment: input.localSessionMode?'development':'test',
+    ...(input.localSessionMode?{localSessionMode:input.localSessionMode}:{}),
     readSessionProfile: async (actor,expiresAtMs,rememberedDevice) => ({ localUserId:actor.localUserId,email:null,displayName:null,createdAt:0,authContextId:actor.contextId,entry:actor.entry,expiresAt:expiresAtMs,rememberedDevice }),
     now: () => nowMs,
     createContextId: () => {
@@ -449,6 +450,34 @@ test('Google account selection routes Main and Quick through the shared login wi
     assert.equal(callback.status, 303);
     assert.equal(callback.headers?.location, `${f.origins[entry]}/`);
   }
+});
+
+test('joint persistent native Session survives elapsed proof horizons, refreshes cookie without upstream reads and rejects guard drift',async()=>{
+  const f=fixture({localSessionMode:'joint'});
+  const token=Buffer.alloc(32,61).toString('base64url');
+  const stored:StoredAppSession={tokenHash:digest(token),publicOrigin:MAIN_ORIGIN,entry:'main',localUserId:USER_ID,
+    contextId:CONTEXT_ID,accountGuardRevision:'3',identity:f.identity(),expiresAtMs:f.identity().sourceSessionExpiresAtMs,
+    revokedAtMs:null,localSessionPolicy:'local-unbounded',localSessionMode:'joint'};
+  f.store.seedSession(stored);
+  f.setNow(f.now()+401*24*60*60*1000);
+  const req=request('GET','/api/v1/session',{host:host(MAIN_ORIGIN),cookie:'__projed_session_joint='+token});
+  const actor=await f.service.resolveActor(req);
+  assert.equal(actor.localSessionPolicy,'local-unbounded');
+  const info=await f.service.resolveSessionInfo(req,actor);
+  assert.match(info.setCookie!,/^__projed_session_joint=.*Max-Age=34560000$/);
+  assert.equal(f.counts().stateReadCount,0);assert.equal(f.counts().producerCallCount,0);
+  f.store.guardRevision='4';
+  await assert.rejects(f.service.resolveActor(request('GET','/api/v1/session',{host:host(MAIN_ORIGIN),cookie:'__projed_session_joint='+token})),{code:'IDENTITY_MAPPING_CONFLICT'});
+  await assert.rejects(f.service.resolveActor(request('GET','/api/v1/session',{host:host(MAIN_ORIGIN),cookie:'__projed_session_solo='+token})),{code:'IDENTITY_INVALID'});
+  f.store.guardRevision='3';
+  const deadline=f.now()+1000;
+  for(const permissionSnapshot of [{employeeLink:{validUntilMs:deadline}},{applicationAdministration:{expiresAtMs:deadline}}]){
+    f.store.seedSession({...stored,permissionSnapshot});
+    const actor=await f.service.resolveActor(request('GET','/api/v1/session',{host:host(MAIN_ORIGIN),cookie:'__projed_session_joint='+token}));
+    assert.equal(actor.expiresAtMs,deadline);
+  }
+  f.setNow(deadline);
+  await assert.rejects(f.service.resolveActor(request('GET','/api/v1/session',{host:host(MAIN_ORIGIN),cookie:'__projed_session_joint='+token})),{code:'IDENTITY_INVALID'});
 });
 
 test('personal login creates exact authorize URL and one callback yields an eight-hour AppSession', async () => {

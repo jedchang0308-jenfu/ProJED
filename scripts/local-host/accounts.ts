@@ -37,7 +37,7 @@ export async function seedCentralPeople(client: Client, entries: CentralPerson[]
         throw Error('Central mapping changed. Apply owner revocation before updating its local binding.');
       }
       if(row.employee_id===null){
-        if((await client.query("SELECT 1 FROM projed_core.app_sessions WHERE local_user_id=$1 AND identity->>'contractVersion'='jenfu.local-host-handoff.v1' LIMIT 1",[person.localUserId])).rowCount)throw Error('Legacy identity requires an explicit established-binding migration.');
+        if((await client.query("SELECT 1 FROM projed_core.app_sessions WHERE local_user_id=$1 AND identity->>'contractVersion' IN ('jenfu.local-host-handoff.v1','jenfu.local-host-handoff.v2') LIMIT 1",[person.localUserId])).rowCount)throw Error('Legacy identity requires an explicit established-binding migration.');
         await client.query('UPDATE projed_local.people SET employee_id=$1 WHERE subject=$2 AND employee_id IS NULL AND authority_bound=false',[person.employeeId,subject]);
       }
       continue;

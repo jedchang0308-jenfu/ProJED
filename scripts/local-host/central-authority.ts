@@ -43,6 +43,18 @@ export async function ensureCentralAuthoritySchema(client:Client) {
   await client.query("INSERT INTO projed_local.schema_versions(version,sha256) VALUES('central-authority-v2',$1)",[checksum]);
 }
 
+/** Forward-only compatibility update for auxiliary local-host Session rows. */
+export async function ensureLocalSessionPolicySchema(client:Client) {
+  const target=(await client.query('SELECT current_database() AS db,host(inet_server_addr()) AS host')).rows[0];
+  if(!/^(dev139_s3_[a-f0-9]{32}|jenfu_local_[a-z0-9_]+)$/.test(target.db)||target.host!=='127.0.0.1')throw Error('Local authority target required.');
+  const prior=(await client.query("SELECT sha256 FROM projed_local.schema_versions WHERE version='local-session-policy-v1'")).rows[0];
+  const bytes=readFileSync(new URL('./session-policy-v1.sql',import.meta.url));
+  const checksum=createHash('sha256').update(bytes).digest('hex');
+  if(prior){if(prior.sha256!==checksum)throw Error('Local session policy migration checksum drift.');return;}
+  await client.query(bytes.toString());
+  await client.query("INSERT INTO projed_local.schema_versions(version,sha256) VALUES('local-session-policy-v1',$1)",[checksum]);
+}
+
 /** Publication is a floor, not an identity generation. Global epoch remains exact. */
 export function assertCentralAuthority(row:Record<string,unknown>,proof:{identity:{identitySubject:string;principalId:string;employeeId:string|null};mappingRevision:string;authState:{authEpoch:number}}) {
   if(row.authority_bound!==true||row.identity_subject!==proof.identity.identitySubject
@@ -81,7 +93,7 @@ export async function reconcileCentralPeople(client:Client,people:CentralPerson[
       continue;
     }else{
       if(row.mapping_revision!==person.mappingRevision||Number(row.auth_epoch)!==person.authEpoch)throw Error('Placeholder CAS conflict.');
-      const history=await client.query("SELECT 1 FROM projed_core.app_sessions WHERE local_user_id=$1 AND identity->>'contractVersion'='jenfu.local-host-handoff.v1' LIMIT 1",[person.localUserId]);
+      const history=await client.query("SELECT 1 FROM projed_core.app_sessions WHERE local_user_id=$1 AND identity->>'contractVersion' IN ('jenfu.local-host-handoff.v1','jenfu.local-host-handoff.v2') LIMIT 1",[person.localUserId]);
       if(history.rowCount)throw Error('An established identity cannot be rebound as a placeholder.');
       await client.query('SELECT projed_contract.invalidate_principal_sessions_v1($1)',[person.principalId]);
     }

@@ -86,3 +86,28 @@ test('a personal App administrator retains both verified employee linkage and fu
   assert.ok(board.capabilities.includes('configure_permissions'));
   assert.equal(employeeReads,1);
 });
+
+
+test('invitation lifetime requires both an explicitly qualified actor and the same persisted local mode; bounded source expiry remains required',async()=>{
+  const base={...identity,principalKind:'personal',sessionTokenHash:'a'.repeat(64),contextId:'context',localUserId:'user'} as ServerActorV1;
+  for(const [policy,mode,qualified] of [[undefined,undefined,false],['local-unbounded',undefined,false],['local-unbounded','solo',true],['local-unbounded','joint',true]] as const){
+    let calls=0;
+    const port={query:async(sql:string,values:unknown[])=>{
+      calls++;assert.equal(values[5],qualified);assert.equal(values[6],mode??null);
+      assert.match(sql,/local_session_policy='source-bound' AND session_version IN \(1,2\)/);
+      assert.match(sql,/expires_at_ms>extract\(epoch FROM clock_timestamp\(\)\)\*1000/);
+      assert.match(sql,/\$6::boolean AND session_version=3 AND local_session_policy='local-unbounded'/);
+      assert.match(sql,/local_session_mode=\$7::text/);
+      assert.match(sql,/revoked_at_ms IS NULL/);
+      assert.match(sql,/context_id=\$4::uuid AND local_user_id=\$5::uuid/);
+      assert.match(sql,/jsonb_typeof\(permission_snapshot #> '\{employeeLink,validUntilMs\}'\)='number'/);
+      assert.doesNotMatch(sql,/FROM (orgmaster_contract|platform_contract)/);
+      return {rows:[{allowed:true}]};
+    }} as unknown as ActorQueryPort;
+    assert.equal(await hasEmployeeSession(port,{...base,localSessionPolicy:policy,localSessionMode:mode}),true);assert.equal(calls,1);
+  }
+  for(const rows of [[],[{allowed:false}],[{allowed:true},{allowed:true}],[{allowed:'true'}]]){
+    const port={query:async()=>({rows})} as unknown as ActorQueryPort;
+    assert.equal(await hasEmployeeSession(port,base),false);
+  }
+});

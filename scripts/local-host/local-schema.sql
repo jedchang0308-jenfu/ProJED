@@ -22,12 +22,23 @@ ALTER TABLE projed_core.app_sessions
   ADD FOREIGN KEY (test_subject,local_user_id) REFERENCES projed_local.people(subject,local_user_id),
   DROP CONSTRAINT app_sessions_check,
   ADD CONSTRAINT local_host_session_source CHECK (COALESCE(
-    (google_subject IS NOT NULL AND test_subject IS NULL AND
-     identity->>'contractVersion'='jenfu.sso-handoff.v4' AND identity->>'audience'='projed' AND
-     identity->>'googleSubject'=google_subject)
-    OR (google_subject IS NULL AND test_subject IS NOT NULL AND
-     identity->>'contractVersion' IN ('projed.standalone.v1','jenfu.local-host-handoff.v1') AND identity->>'audience'='projed' AND
-     identity->>'principalId'=test_subject AND session_version=1), false));
+  (google_subject IS NOT NULL AND test_subject IS NULL AND identity->>'audience'='projed' AND
+   ((identity->>'contractVersion'='jenfu.sso-handoff.v4' AND identity->>'googleSubject'=google_subject
+      AND session_version IN (1,2) AND local_session_policy='source-bound' AND local_session_mode IS NULL)
+    OR (identity->>'contractVersion'='jenfu.sso-handoff.v4' AND identity->>'googleSubject'=google_subject
+      AND session_version=3 AND local_session_policy='local-unbounded' AND local_session_mode='joint')))
+  OR (google_subject IS NULL AND test_subject IS NOT NULL AND
+    identity->>'contractVersion' IN ('projed.standalone.v1','jenfu.local-host-handoff.v1','jenfu.local-host-handoff.v2') AND identity->>'audience'='projed' AND
+    identity->>'principalId'=test_subject AND
+    ((session_version=1 AND local_session_policy='source-bound' AND local_session_mode IS NULL
+      AND identity->>'contractVersion'<>'jenfu.local-host-handoff.v2')
+      OR (session_version=3 AND local_session_policy='local-unbounded' AND local_session_mode IN ('solo','joint')
+        AND identity#>>'{sessionPolicy,policyVersion}'='jenfu.local-session-policy.v1'
+        AND identity#>>'{sessionPolicy,persistence}'='local-unbounded'
+        AND ((identity->>'contractVersion'='jenfu.local-host-handoff.v2' AND local_session_mode='joint'
+          AND identity->'sourceSessionExpiresAtMs'='null'::jsonb)
+          OR (identity->>'contractVersion'='projed.standalone.v1' AND local_session_mode='solo'))))), false));
+
 GRANT INSERT(test_subject) ON projed_core.app_sessions TO projed_runtime_disposable;
 CREATE POLICY local_host_session_insert ON projed_core.app_sessions FOR INSERT
   TO projed_runtime_disposable WITH CHECK (

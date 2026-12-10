@@ -3,6 +3,7 @@ import { execFileSync, fork } from "node:child_process";
 import { once } from "node:events";
 import {
   copyFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -33,8 +34,8 @@ if (process.env.STUB_CLEANUP_FILE) {
 }
 `;
 
-function fixture() {
-  const dir = mkdtempSync(join(tmpdir(), "dev021-npm-"));
+function fixture(base = tmpdir()) {
+  const dir = mkdtempSync(join(base, "dev021-npm-"));
   const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   // Use the actual script map, including Grease's predev hook; only host/dependencies are stubs.
   writeFileSync(join(dir, "package.json"), JSON.stringify(pkg));
@@ -326,13 +327,18 @@ test(
   },
 );
 
-test("outer npm wrapper forwards default, solo, joint and native status without legacy fallback", () => {
+test("versioned outer npm wrapper forwards default, solo, joint and native status without legacy fallback", () => {
   const dir = fixture();
   const outer = mkdtempSync(join(tmpdir(), "dev021-outer-"));
   writeFileSync(
     join(outer, "package.json"),
-    readFileSync(join(root, "../package.json")),
+    readFileSync(join(root, "config/dev-139/local-outer-package.json")),
   );
+  const actualOuter=join(root,'../package.json');
+  if(existsSync(actualOuter)){
+    const actual=JSON.parse(readFileSync(actualOuter,'utf8'));
+    if(actual.name==='projed-local-entry')assert.deepEqual(actual,JSON.parse(readFileSync(join(outer,'package.json'),'utf8')));
+  }
   fsForOuter.cpSync(dir, join(outer, "ProJED"), { recursive: true });
   try {
     for (const input of [[], ["solo"], ["joint"]]) {
@@ -394,7 +400,11 @@ test("actual canonical npm flag commands dispatch control without spawning a hos
 });
 
 test("real Vite survives supervisor stdin EOF and exits only after native IPC cleanup", async () => {
-  const dir = fixture();
+  // Hosted Windows TEMP may use RUNNER~1. Vite compares canonical filesystem
+  // paths, so keep this real-server fixture under the qualified checkout path.
+  const fixtureRoot=join(root,'output','dev021-launcher-fixtures');
+  mkdirSync(fixtureRoot,{recursive:true});
+  const dir = fixture(fixtureRoot);
   const marker = join(dir, "vite.cleaned");
   const viteUrl = pathToFileURL(
     join(root, "node_modules/vite/dist/node/index.js"),
@@ -403,9 +413,10 @@ test("real Vite survives supervisor stdin EOF and exits only after native IPC cl
   writeFileSync(
     join(dir, host),
     `
-    import {writeFileSync} from 'node:fs';
+    import {writeFileSync,realpathSync} from 'node:fs';
     const {createServer}=await import(${JSON.stringify(viteUrl)});
-    const vite=await createServer({configFile:false,envFile:false,server:{host:'127.0.0.1',port:0,strictPort:true,open:false}});
+    const root=realpathSync(process.cwd());
+    const vite=await createServer({root,configFile:false,envFile:false,server:{fs:{allow:[root]},host:'127.0.0.1',port:0,strictPort:true,open:false}});
     await vite.listen();
     let closing=false;
     async function close(){if(closing)return;closing=true;await vite.close();writeFileSync(${JSON.stringify(marker)},'native cleanup');process.exit(0);}
@@ -453,8 +464,9 @@ test("real Vite survives supervisor stdin EOF and exits only after native IPC cl
       "inherited stdin EOF must not exit the Vite process",
     );
     const response = await fetch(origin);
-    assert.equal(response.status, 200);
-    assert.match(await response.text(), /owned EOF regression/);
+    const body=await response.text();
+    assert.equal(response.status, 200,body);
+    assert.match(body, /owned EOF regression/);
     assert.equal(receipt(npmControl(dir, "solo", "--status")).state, "running");
     child.send("shutdown");
     const [code] = await exited;

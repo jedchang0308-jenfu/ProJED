@@ -38,11 +38,21 @@ export async function hasEmployeeSession(port: ActorQueryPort, actor?: ServerAct
   const result = await port.query<{ allowed: boolean }>(`SELECT COALESCE(
     permission_snapshot #>> '{localEmployeePrincipalId}' = $1 OR (
     permission_snapshot #>> '{employeeLink,principalId}' = $1
-    AND permission_snapshot #>> '{employeeLink,googleSubject}' = $2),false) AS allowed
+    AND permission_snapshot #>> '{employeeLink,googleSubject}' = $2
+    AND CASE
+      WHEN permission_snapshot #> '{employeeLink,validUntilMs}' IS NULL THEN true
+      WHEN jsonb_typeof(permission_snapshot #> '{employeeLink,validUntilMs}')='number'
+        THEN (permission_snapshot #>> '{employeeLink,validUntilMs}')::numeric>extract(epoch FROM clock_timestamp())*1000
+      ELSE false END),false) AS allowed
     FROM projed_core.app_sessions
     WHERE token_hash=$3 AND context_id=$4::uuid AND local_user_id=$5::uuid
       AND identity->>'principalId'=$1 AND revoked_at_ms IS NULL
-      AND expires_at_ms>extract(epoch FROM clock_timestamp())*1000`,
-  [actor.principalId, actor.googleSubject ?? '', actor.sessionTokenHash, actor.contextId, actor.localUserId]);
+      AND ((local_session_policy='source-bound' AND session_version IN (1,2)
+        AND expires_at_ms>extract(epoch FROM clock_timestamp())*1000) OR (
+        $6::boolean AND session_version=3 AND local_session_policy='local-unbounded'
+        AND local_session_mode=$7::text))`,
+  [actor.principalId, actor.googleSubject ?? '', actor.sessionTokenHash, actor.contextId, actor.localUserId,
+    actor.localSessionPolicy==='local-unbounded'&&(actor.localSessionMode==='solo'||actor.localSessionMode==='joint'),
+    actor.localSessionMode??null]);
   return result.rows.length === 1 && result.rows[0]?.allowed === true;
 }

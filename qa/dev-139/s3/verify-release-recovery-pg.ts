@@ -106,7 +106,7 @@ try {
  for(let i=0;i<2;i++) {const result=spawnSync(process.execPath,['scripts/migrate-dev-139-s1.mjs'],{env:process.env,encoding:'utf8'});
   assert.equal(result.status,0,`Normal migration/idempotent CLI failed: ${result.error?.name??'exit'}`);}
  await database.assertRuntimeBoundary(migrations);await assert.rejects(predecessor.assertRuntimeBoundary(oldExpected),{code:'DB_BOUNDARY_INVALID'});
- assert.equal((await admin.query('SELECT count(*)::int AS n FROM projed_core.schema_migrations')).rows[0].n,59);
+ assert.equal((await admin.query('SELECT count(*)::int AS n FROM projed_core.schema_migrations')).rows[0].n,migrations.length);
  checks.push('normal-source-bound-cli-forward-59-idempotent-no-ledger-downgrade-old-image-ineligible');
  const currentStore=new PostgresAppSessionStore(database);await assert.rejects(currentStore.complete(stale),{code:'IDENTITY_INVALID'});
  const fresh=await currentStore.complete(await pending(currentStore));await business(database,fresh,'candidate-59-write');

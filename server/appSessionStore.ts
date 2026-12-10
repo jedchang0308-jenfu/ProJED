@@ -23,6 +23,9 @@ export const REMEMBERED_DEVICE_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 export interface StoredAppSession {
   /** Present only for version 2 device Sessions; original proof remains immutable. */
   readonly rememberedDevice?: true;
+  readonly localSessionPolicy?: 'local-unbounded';
+  readonly localSessionMode?: 'solo' | 'joint';
+  readonly permissionSnapshot?: Readonly<Record<string, unknown>>;
   readonly tokenHash: string;
   readonly publicOrigin: string;
   readonly entry: AppEntry;
@@ -44,6 +47,7 @@ export interface CompleteLoginInput {
   readonly contextId: string;
   readonly identity: ProducerVerifiedIdentity;
   readonly nowMs: number;
+  readonly localSessionMode?: 'solo' | 'joint';
 }
 
 export interface AppSessionStore {

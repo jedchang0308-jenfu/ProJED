@@ -70,6 +70,10 @@ export interface AppSessionServiceOptions {
   readonly now?: () => number;
   readonly createContextId?: () => string;
   readonly rememberedDeviceEnabled?: boolean;
+  /** Set only by the normal disposable ProJED joint launcher after its data guard. */
+  readonly localSessionMode?: 'solo' | 'joint';
+  /** Namespaces finite local Google/v4 cookies without granting local persistence. */
+  readonly localCookieMode?: 'solo' | 'joint';
   readonly readSessionProfile?: (actor: ServerActorV1, expiresAtMs: number, rememberedDevice?: true) => Promise<unknown>;
 }
 
@@ -223,7 +227,13 @@ function validStoredSessionShape(value: unknown, binding: PlatformHandoffBinding
     'tokenHash', 'publicOrigin', 'entry', 'localUserId', 'contextId', 'accountGuardRevision',
     'identity', 'expiresAtMs', 'revokedAtMs',
   ];
-  if (!exactKeys(value, value.rememberedDevice === true ? [...sessionKeys, 'rememberedDevice'] : sessionKeys)) return false;
+  const optional=[...(value.rememberedDevice===true?['rememberedDevice']:[]),
+    ...(value.localSessionPolicy==='local-unbounded'?['localSessionPolicy','localSessionMode']:[]),
+    ...(Object.hasOwn(value,'permissionSnapshot')?['permissionSnapshot']:[])];
+  if (!exactKeys(value,[...sessionKeys,...optional])
+      || (value.localSessionPolicy!==undefined&&(value.localSessionPolicy!=='local-unbounded'
+        ||(value.localSessionMode!=='solo'&&value.localSessionMode!=='joint')||value.rememberedDevice===true))
+      || (value.permissionSnapshot!==undefined&&(!isRecord(value.permissionSnapshot)))) return false;
   const revision = value.accountGuardRevision;
   return typeof value.tokenHash === 'string' && SHA256_RE.test(value.tokenHash)
     && (value.entry === 'main' || value.entry === 'quick')
@@ -445,6 +455,19 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
   }
   const binding = Object.freeze({ ...options.binding });
   const environment = options.environment;
+  const localSessionMode = options.localSessionMode;
+  const localCookieMode=options.localCookieMode??localSessionMode;
+  if(localSessionMode!==undefined||localCookieMode!==undefined){
+    const localOrigin=(value:string)=>{try{const url=new URL(value);return environment==='development'&&url.protocol==='http:'
+      &&url.origin===value&&!url.username&&!url.password&&!url.search&&!url.hash
+      &&(url.hostname==='localhost'||url.hostname==='127.0.0.1');}catch{return false;}};
+    if((localSessionMode!==undefined&&localSessionMode!=='joint')
+      ||(localCookieMode!==undefined&&localCookieMode!=='joint')
+      ||!Object.values(originByEntry).flat().every(localOrigin)){
+      throw new KernelError('CONFIG_INVALID','Local Session is outside the joint loopback runtime',503);
+    }
+  }
+  const cookieContext=(publicOrigin:string)=>({environment,publicOrigin,...(localCookieMode?{localSessionMode:localCookieMode}:{})});
   const rememberedDeviceEnabled = options.rememberedDeviceEnabled !== false;
   const requestResolutions = new WeakMap<IncomingMessage, Promise<ResolvedSession>>();
   const logoutResolutions = new WeakMap<IncomingMessage, Promise<ResolvedSessionMetadata>>();
@@ -463,7 +486,10 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
     if (!stored) return null;
     if (!validStoredSessionShape(stored, binding) || !safeEqual(stored.tokenHash, hash(sessionToken))
         || stored.publicOrigin !== publicOrigin || !originByEntry[stored.entry].includes(stored.publicOrigin)
-        || (!stored.rememberedDevice && stored.expiresAtMs > stored.identity.sourceSessionExpiresAtMs)) invalidSession();
+        || (!stored.rememberedDevice && stored.localSessionPolicy!=='local-unbounded'
+          && stored.expiresAtMs > stored.identity.sourceSessionExpiresAtMs)
+        || (stored.localSessionPolicy==='local-unbounded'&&(environment!=='development'||!localSessionMode
+          ||stored.localSessionMode!==localSessionMode))) invalidSession();
     if (!pins.some((pin) => pinMatches(pin, binding))) {
       throw new KernelError('IDENTITY_CONTRACT_UNAVAILABLE', 'No ProJED identity contract is pinned', 503);
     }
@@ -472,10 +498,24 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
 
   const actorForSession = async (stored: StoredAppSession): Promise<ServerActorV1> => {
     const nowMs = nowFrom(now);
+    const localPersistent=stored?.localSessionPolicy==='local-unbounded';
     if (!stored || stored.revokedAtMs !== null
-        || stored.expiresAtMs <= nowMs || (!stored.rememberedDevice && stored.identity.sourceSessionExpiresAtMs <= nowMs)
+        || (!localPersistent&&(stored.expiresAtMs <= nowMs || (!stored.rememberedDevice && stored.identity.sourceSessionExpiresAtMs <= nowMs)))
     ) {
       invalidSession();
+    }
+    const employeeLink=stored.permissionSnapshot?.employeeLink;
+    let qualificationExpiresAtMs=Number.MAX_SAFE_INTEGER;
+    if(employeeLink&&typeof employeeLink==='object'&&'validUntilMs' in employeeLink){
+      const validUntilMs=employeeLink.validUntilMs;
+      if(typeof validUntilMs!=='number'||!Number.isSafeInteger(validUntilMs)||validUntilMs<=nowMs)invalidSession();
+      qualificationExpiresAtMs=Math.min(qualificationExpiresAtMs,validUntilMs);
+    }
+    const administration=stored.permissionSnapshot?.applicationAdministration;
+    if(administration&&typeof administration==='object'){
+      const expiresAtMs=(administration as Record<string,unknown>).expiresAtMs;
+      if(typeof expiresAtMs!=='number'||!Number.isSafeInteger(expiresAtMs)||expiresAtMs<=nowMs)invalidSession();
+      qualificationExpiresAtMs=Math.min(qualificationExpiresAtMs,expiresAtMs);
     }
     const identity = stored.identity;
     let mappingResult: unknown;
@@ -503,12 +543,11 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
       sessionTokenHash: stored.tokenHash,
       entry: stored.entry,
       contextId: stored.contextId,
-      expiresAtMs: Math.min(
-        stored.expiresAtMs,
-        stored.rememberedDevice ? stored.expiresAtMs : identity.sourceSessionExpiresAtMs,
-        actorNowMs + PLATFORM_PRINCIPAL_STATE_MAX_READ_AGE_MS,
-      ),
+      expiresAtMs: localPersistent ? Math.min(actorNowMs+60_000,qualificationExpiresAtMs) : Math.min(
+        stored.expiresAtMs, stored.rememberedDevice ? stored.expiresAtMs : identity.sourceSessionExpiresAtMs,
+        actorNowMs + PLATFORM_PRINCIPAL_STATE_MAX_READ_AGE_MS),
       accountGuardRevision: stored.accountGuardRevision,
+      ...(localPersistent?{localSessionPolicy:'local-unbounded' as const,localSessionMode:stored.localSessionMode}:{}) ,
     });
     validateServerActor(actor, actorNowMs);
     return actor;
@@ -538,7 +577,8 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
     catch (error) { identityInvalidOrUnavailable(error); }
     if (!stored || !validStoredSessionShape(stored,binding) || stored.entry !== 'main'
         || !originByEntry.main.includes(stored.publicOrigin)
-        || (!stored.rememberedDevice && stored.expiresAtMs > stored.identity.sourceSessionExpiresAtMs)) invalidSession();
+        || (!stored.rememberedDevice&&stored.localSessionPolicy!=='local-unbounded'
+          &&stored.expiresAtMs>stored.identity.sourceSessionExpiresAtMs)) invalidSession();
     return actorForSession(stored);
   };
 
@@ -555,7 +595,7 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
         || intent.oldSessionHash !== expectedOldSessionHash) conflict();
     const clearCookie = () => response(409, requestId, {
       error: { code: 'ACTOR_CHANGED', requestId, retryable: false },
-    }, { 'set-cookie': clearSessionCookie({ environment, publicOrigin }) });
+    }, { 'set-cookie': clearSessionCookie(cookieContext(publicOrigin)) });
     if (intent.oldSessionHash === null) return clearCookie();
     if (!tokens.sessionToken) conflict();
 
@@ -569,8 +609,8 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
     if (!validStoredSessionShape(stored, binding) || !safeEqual(stored.tokenHash, intent.oldSessionHash)
         || stored.publicOrigin !== publicOrigin || !originByEntry[stored.entry].includes(stored.publicOrigin)) return null;
     const currentNowMs = nowFrom(now);
-    if (stored.revokedAtMs !== null || stored.expiresAtMs <= currentNowMs
-        || (!stored.rememberedDevice && stored.identity.sourceSessionExpiresAtMs <= currentNowMs)) return clearCookie();
+    if (stored.revokedAtMs !== null || (stored.localSessionPolicy!=='local-unbounded'
+        &&(stored.expiresAtMs<=currentNowMs||(!stored.rememberedDevice&&stored.identity.sourceSessionExpiresAtMs<=currentNowMs)))) return clearCookie();
     return null;
   };
 
@@ -582,7 +622,7 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
       const publicOrigin = sameOriginForHost(request.headers.host, originByEntry);
       let tokens: SessionCookieTokens;
       try {
-        tokens = parseSessionCookie(request);
+        tokens = parseSessionCookie(request,localCookieMode);
       } catch (error) {
         identityInvalidOrUnavailable(error);
       }
@@ -600,7 +640,11 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
   const resolveSessionInfo = async (request: IncomingMessage, actor: ServerActorV1) => {
     const resolved = await resolveRequest(request);
     if (resolved.actor !== actor) changedSession();
-    return { expiresAtMs: resolved.expiresAtMs, ...(resolved.session.rememberedDevice ? { rememberedDevice: true as const } : {}) };
+    return { expiresAtMs: resolved.expiresAtMs,
+      ...(resolved.session.rememberedDevice ? { rememberedDevice: true as const } : {}),
+      ...(resolved.session.localSessionPolicy==='local-unbounded'?{setCookie:setSessionCookie({
+        ...cookieContext(resolved.publicOrigin),sessionToken:resolved.sessionToken,expiresAtMs:resolved.expiresAtMs,
+        localPersistent:true,nowMs:nowFrom(now)})}:{}) };
   };
 
   const resolveLogoutMetadata = (request: IncomingMessage): Promise<ResolvedSessionMetadata> => {
@@ -610,7 +654,7 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
       const publicOrigin = sameOriginForHost(request.headers.host, originByEntry);
       let tokens: SessionCookieTokens;
       try {
-        tokens = parseSessionCookie(request);
+        tokens = parseSessionCookie(request,localCookieMode);
       } catch (error) {
         identityInvalidOrUnavailable(error);
       }
@@ -698,7 +742,7 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
         || (Object.hasOwn(body, 'returnPath') && typeof body.returnPath !== 'string')) {
       throw new KernelError('DOMAIN_DATA_INVALID', 'Session login request is invalid', 400);
     }
-    if (body.rememberDevice === true && !rememberedDeviceEnabled) {
+    if (body.rememberDevice === true && !rememberedDeviceEnabled && !localSessionMode) {
       throw new KernelError('IDENTITY_STATE_UNAVAILABLE','Remembered device enrollment is temporarily unavailable',503);
     }
     const requestedEntry = body.entry as AppEntry;
@@ -714,7 +758,7 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
 
     let tokens: SessionCookieTokens;
     try {
-      tokens = parseSessionCookie(request);
+      tokens = parseSessionCookie(request,localCookieMode);
     } catch (error) {
       identityInvalidOrUnavailable(error);
     }
@@ -754,13 +798,12 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
     let oldSession: StoredAppSession | null = null;
     if (tokens.sessionToken) {
       oldSession = await readSessionMetadata(tokens.sessionToken, publicOrigin);
-      const oldExpiry = oldSession
-        ? oldSession.expiresAtMs
-        : 0;
-      if (!oldSession || oldSession.revokedAtMs !== null || oldExpiry - currentNowMs < 1_000) {
+      const oldSessionCurrent=oldSession?.localSessionPolicy==='local-unbounded'
+        ||Boolean(oldSession&&oldSession.expiresAtMs-currentNowMs>=1_000);
+      if (!oldSession || oldSession.revokedAtMs !== null || !oldSessionCurrent) {
         return response(409, requestId, {
           error: { code: 'ACTOR_CHANGED', requestId, retryable: false },
-        }, { 'set-cookie': clearSessionCookie({ environment, publicOrigin }) });
+        }, { 'set-cookie': clearSessionCookie(cookieContext(publicOrigin)) });
       }
     }
     const entry = oldSession?.entry ?? requestedEntry;
@@ -776,7 +819,7 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
     const intent: StoredLoginIntent = Object.freeze({
       tokenHash: hash(loginToken),
       stateHash: hash(state),
-      ...(body.rememberDevice === true ? { rememberDevice: true } : {}),
+      ...(body.rememberDevice === true && !localSessionMode ? { rememberDevice: true } : {}),
       entry,
       publicOrigin,
       returnPath,
@@ -788,12 +831,13 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
       expiresAtMs: intentExpiresAtMs,
     });
     const cookie = setSessionCookie({
-      environment,
-      publicOrigin,
+      ...cookieContext(publicOrigin),
       ...(oldSession ? { sessionToken: tokens.sessionToken } : {}),
       loginToken,
       expiresAtMs: oldSession?.expiresAtMs ?? intentExpiresAtMs,
-      ...(oldSession ? { sourceSessionExpiresAtMs: oldSession.identity.sourceSessionExpiresAtMs, ...(oldSession.rememberedDevice ? { rememberedDevice: true as const } : {}) } : {}),
+      ...(oldSession ? { sourceSessionExpiresAtMs: oldSession.identity.sourceSessionExpiresAtMs,
+        ...(oldSession.rememberedDevice ? { rememberedDevice: true as const } : {}),
+        ...(oldSession.localSessionPolicy==='local-unbounded'?{localPersistent:true as const}:{}) } : {}),
       nowMs: currentNowMs,
     });
     const authorizationUrl = new URL(`${binding.issuer}/authorize`);
@@ -870,7 +914,7 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
     const publicOrigin = sameOriginForHost(request.headers.host, originByEntry);
     let tokens: SessionCookieTokens;
     try {
-      tokens = parseSessionCookie(request);
+        tokens = parseSessionCookie(request,localCookieMode);
     } catch (error) {
       identityInvalidOrUnavailable(error);
     }
@@ -931,24 +975,23 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
       let cookie: string;
       if (tokens.sessionToken) {
         const session = await readSessionMetadata(tokens.sessionToken, publicOrigin);
-        const effectiveExpiry = session
-          ? session.expiresAtMs
-          : 0;
-        if (!session || session.revokedAtMs !== null || session.entry !== intent.entry || effectiveExpiry - cookieNowMs < 1_000) {
-          cookie = clearSessionCookie({ environment, publicOrigin });
+        const sessionCurrent=session?.localSessionPolicy==='local-unbounded'
+          ||Boolean(session&&session.expiresAtMs-cookieNowMs>=1_000);
+        if (!session || session.revokedAtMs !== null || session.entry !== intent.entry || !sessionCurrent) {
+          cookie = clearSessionCookie(cookieContext(publicOrigin));
         } else {
           cookie = setSessionCookie({
-            environment,
-            publicOrigin,
+            ...cookieContext(publicOrigin),
             sessionToken: tokens.sessionToken,
             expiresAtMs: session.expiresAtMs,
             sourceSessionExpiresAtMs: session.identity.sourceSessionExpiresAtMs,
             ...(session.rememberedDevice ? { rememberedDevice: true as const } : {}),
+            ...(session.localSessionPolicy==='local-unbounded'?{localPersistent:true as const}:{}),
             nowMs: cookieNowMs,
           });
         }
       } else {
-        cookie = clearSessionCookie({ environment, publicOrigin });
+        cookie = clearSessionCookie(cookieContext(publicOrigin));
       }
       return response(303, requestId, { data: null }, {
         location: `${intent.publicOrigin}${intent.returnPath}`,
@@ -961,7 +1004,7 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
         || !originByEntry[intent.entry].includes(publicOrigin)
         || !intent.codeVerifier || !validOpaque(intent.codeVerifier)) invalidSession();
 
-    if (intent.rememberDevice && !rememberedDeviceEnabled) {
+    if (intent.rememberDevice && !rememberedDeviceEnabled && !localSessionMode) {
       throw new KernelError('IDENTITY_STATE_UNAVAILABLE','Remembered device enrollment is temporarily unavailable',503);
     }
     const claimHash = hash(opaque());
@@ -1035,6 +1078,7 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
         identity: verified,
         entry: claimed.entry,
         nowMs: completeNowMs,
+        ...(localSessionMode?{localSessionMode}:{}),
       });
     } catch (error) {
       if (!(error instanceof KernelError) || error.code !== 'DB_COMMIT_UNKNOWN') {
@@ -1076,7 +1120,9 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
         || completed.contextId !== contextId
         || !sameIdentity(completed.identity, verified)
         || completed.expiresAtMs <= completeNowMs
-        || (!completed.rememberedDevice && completed.expiresAtMs > verified.sourceSessionExpiresAtMs)) unavailable();
+        || (!completed.rememberedDevice&&completed.localSessionPolicy!=='local-unbounded'
+          && completed.expiresAtMs > verified.sourceSessionExpiresAtMs)
+        || (localSessionMode!==undefined&&(completed.localSessionPolicy!=='local-unbounded'||completed.localSessionMode!==localSessionMode))) unavailable();
     // Resolve the canonical account after the atomic completion. A first login
     // has no local UUID before that transaction; unknown commits only read back
     // the exact intent/Session and mapping, never replay the exchange or writes.
@@ -1095,12 +1141,12 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
     const cookieNowMs = nowFrom(now);
     if (completed.expiresAtMs <= cookieNowMs) invalidSession();
     const cookie = setSessionCookie({
-      environment,
-      publicOrigin: completed.publicOrigin,
+      ...cookieContext(completed.publicOrigin),
       sessionToken,
       expiresAtMs: completed.expiresAtMs,
       sourceSessionExpiresAtMs: verified.sourceSessionExpiresAtMs,
       ...(completed.rememberedDevice ? { rememberedDevice: true as const } : {}),
+      ...(completed.localSessionPolicy==='local-unbounded'?{localPersistent:true as const}:{}),
       nowMs: cookieNowMs,
     });
     return response(303, requestId, { data: null }, {
@@ -1119,7 +1165,7 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
     request.resume();
     let tokens: SessionCookieTokens;
     try {
-      tokens = parseSessionCookie(request);
+      tokens = parseSessionCookie(request,localCookieMode);
     } catch (error) {
       identityInvalidOrUnavailable(error);
     }
@@ -1146,27 +1192,26 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
     if (tokens.sessionToken) {
       const session = await readSessionMetadata(tokens.sessionToken, publicOrigin);
       const cookieNowMs = nowFrom(now);
-      const effectiveExpiry = session
-        ? session.expiresAtMs
-        : 0;
-      if (!session || session.revokedAtMs !== null || effectiveExpiry - cookieNowMs < 1_000) {
+      const sessionCurrent=session?.localSessionPolicy==='local-unbounded'
+        ||Boolean(session&&session.expiresAtMs-cookieNowMs>=1_000);
+      if (!session || session.revokedAtMs !== null || !sessionCurrent) {
         return response(200, requestId, { data: null }, {
-          'set-cookie': clearSessionCookie({ environment, publicOrigin }),
+          'set-cookie': clearSessionCookie(cookieContext(publicOrigin)),
         });
       }
       const cookie = setSessionCookie({
-        environment,
-        publicOrigin,
+        ...cookieContext(publicOrigin),
         sessionToken: tokens.sessionToken,
         expiresAtMs: session.expiresAtMs,
         sourceSessionExpiresAtMs: session.identity.sourceSessionExpiresAtMs,
             ...(session.rememberedDevice ? { rememberedDevice: true as const } : {}),
+        ...(session.localSessionPolicy==='local-unbounded'?{localPersistent:true as const}:{}),
         nowMs: cookieNowMs,
       });
       return response(200, requestId, { data: null }, { 'set-cookie': cookie });
     }
     if (!cancelled) conflict();
-    return response(200, requestId, { data: null }, { 'set-cookie': clearSessionCookie({ environment, publicOrigin }) });
+    return response(200, requestId, { data: null }, { 'set-cookie': clearSessionCookie(cookieContext(publicOrigin)) });
   };
 
   const renewSession = async (request: IncomingMessage, requestId: string): Promise<AuthDispatchResult> => {
@@ -1199,7 +1244,7 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
     const actor = await actorForSession(renewed);
     const profile = await options.readSessionProfile(actor, renewed.expiresAtMs, true);
     return response(200, requestId, { data: profile }, {
-      'set-cookie': setSessionCookie({ environment, publicOrigin: resolved.publicOrigin,
+      'set-cookie': setSessionCookie({ ...cookieContext(resolved.publicOrigin),
         sessionToken: resolved.sessionToken, expiresAtMs: renewed.expiresAtMs, rememberedDevice: true, nowMs: nowFrom(now) }),
     });
   };
@@ -1252,7 +1297,7 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
     } catch (error) {
       identityInvalidOrUnavailable(error);
     }
-    return { clearCookie: clearSessionCookie({ environment, publicOrigin: resolved.publicOrigin }) };
+    return { clearCookie: clearSessionCookie(cookieContext(resolved.publicOrigin)) };
   };
 
   return Object.freeze({ dispatchAuth, resolveActor, resolveMeetingRunActor, resolveSessionInfo, resolveLogoutIdentity, destroySession });

@@ -6,6 +6,7 @@ export interface HttpSessionProfile extends FirestoreUser {
   authContextId: string;
   entry: 'main' | 'quick';
   rememberedDevice?: boolean;
+  session?: { expiresAt: null; persistence: 'local-unbounded'; policyVersion: 'jenfu.local-session-policy.v1' };
 }
 
 export type ProjedAppEntry = 'main' | 'quick';
@@ -119,11 +120,17 @@ function parseSession(value: unknown): HttpSessionProfile {
       || (data.email !== null && typeof data.email !== 'string')
       || (data.displayName !== null && typeof data.displayName !== 'string')
       || !Number.isSafeInteger(data.createdAt) || Number(data.createdAt) < 0
-      || !Number.isSafeInteger(data.expiresAt) || Number(data.expiresAt) <= Date.now()
+      || !Number.isSafeInteger(data.expiresAt)
       || typeof data.authContextId !== 'string' || data.authContextId === ''
       || (data.entry !== 'main' && data.entry !== 'quick')) {
     throw new Error('HTTP_API_INVALID_SESSION_DATA');
   }
+  const session = data.session === undefined ? null : record(data.session, 'SESSION_POLICY');
+  const persistentLocal = session !== null && Object.keys(session).sort().join() === 'expiresAt,persistence,policyVersion'
+    && session.expiresAt === null && session.persistence === 'local-unbounded'
+    && session.policyVersion === 'jenfu.local-session-policy.v1';
+  if ((!persistentLocal && Number(data.expiresAt) <= Date.now())
+      || (session !== null && !persistentLocal)) throw new Error('HTTP_API_INVALID_SESSION_DATA');
   if (data.rememberedDevice !== undefined && typeof data.rememberedDevice !== 'boolean') throw new Error('HTTP_API_INVALID_SESSION_DATA');
   return {
     uid: data.localUserId,
@@ -134,6 +141,10 @@ function parseSession(value: unknown): HttpSessionProfile {
     authContextId: data.authContextId,
     entry: data.entry,
     ...(data.rememberedDevice !== undefined ? { rememberedDevice: data.rememberedDevice } : {}),
+    ...(persistentLocal ? { session: {
+      expiresAt: null, persistence: 'local-unbounded' as const,
+      policyVersion: 'jenfu.local-session-policy.v1' as const,
+    } } : {}),
   };
 }
 

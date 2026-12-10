@@ -12,7 +12,7 @@ import { seedLocalWorkspace, seedCentralPeople, type CentralPerson } from './acc
 import { validateCentralBinding, type CentralBinding } from './central-handoff.js';
 import { lockDataService } from './data-lock.js';
 import { startExternalHost } from './external.js';
-import {ensureCentralAuthoritySchema} from './central-authority.js';
+import {ensureCentralAuthoritySchema,ensureLocalSessionPolicySchema} from './central-authority.js';
 
 const root = process.cwd();
 const {mode,port,origin,portalBinding} = localHostOptions(process.argv.slice(2),process.env);
@@ -115,7 +115,7 @@ if (process.env.PROJED_LOCAL_RUNTIME_ENV_FILE) {
     } catch(error) { await setup.query('ROLLBACK'); throw error; }
   }
   await setup.query('BEGIN');
-  try {await ensureCentralAuthoritySchema(setup);await setup.query('COMMIT');}
+  try {await ensureCentralAuthoritySchema(setup);await ensureLocalSessionPolicySchema(setup);await setup.query('COMMIT');}
   catch(error){await setup.query('ROLLBACK');throw error;}
   if (process.env.PROJED_LOCAL_ACCOUNT_BINDING) {
     await setup.query('BEGIN');

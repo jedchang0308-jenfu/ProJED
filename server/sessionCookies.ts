@@ -19,6 +19,8 @@ export interface SessionCookieContext {
   readonly environment: SessionCookieEnvironment;
   /** Exact configured public origin for this app; never inferred from Host. */
   readonly publicOrigin: string;
+  /** Separates local solo and joint browser credentials on shared host cookies. */
+  readonly localSessionMode?: 'solo' | 'joint';
 }
 
 export interface SetSessionCookieInput extends SessionCookieContext {
@@ -29,6 +31,8 @@ export interface SetSessionCookieInput extends SessionCookieContext {
   /** Hard cap from the upstream source Session when a local Session is present. */
   readonly sourceSessionExpiresAtMs?: number;
   readonly rememberedDevice?: true;
+  /** Browser persistence for an owner-qualified loopback-only local session. */
+  readonly localPersistent?: true;
   readonly nowMs?: number;
 }
 
@@ -37,7 +41,8 @@ const ENVELOPE_VERSION = 'v1';
 const OPAQUE_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/u;
 const COOKIE_NAME_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/u;
 const SET_INPUT_KEYS = [
-  'sessionToken', 'loginToken', 'expiresAtMs', 'sourceSessionExpiresAtMs', 'nowMs', 'environment', 'publicOrigin', 'rememberedDevice',
+  'sessionToken', 'loginToken', 'expiresAtMs', 'sourceSessionExpiresAtMs', 'nowMs', 'environment', 'publicOrigin', 'rememberedDevice', 'localSessionMode',
+  'localPersistent',
 ] as const;
 
 function invalidIdentity(): never {
@@ -122,10 +127,15 @@ function maxAgeSeconds(input: SetSessionCookieInput): number {
     invalidIdentity();
   }
   if (input.rememberedDevice !== undefined && input.rememberedDevice !== true) invalidIdentity();
+  if (input.localPersistent !== undefined && input.localPersistent !== true) invalidIdentity();
+  if (input.localPersistent === true && (input.environment === 'production' || input.sessionToken === undefined
+      || input.rememberedDevice === true || !input.localSessionMode || !isLoopback(new URL(input.publicOrigin).hostname))) invalidIdentity();
   if (input.rememberedDevice === true && input.sessionToken === undefined) invalidIdentity();
-  if (input.sessionToken !== undefined && input.sourceSessionExpiresAtMs === undefined && input.rememberedDevice !== true) invalidIdentity();
+  if (input.sessionToken !== undefined && input.sourceSessionExpiresAtMs === undefined
+      && input.rememberedDevice !== true && input.localPersistent !== true) invalidIdentity();
   if (input.sourceSessionExpiresAtMs !== undefined
       && (!Number.isSafeInteger(input.sourceSessionExpiresAtMs) || input.sourceSessionExpiresAtMs < 0)) invalidIdentity();
+  if (input.localPersistent === true) return 400 * 24 * 60 * 60;
   const effectiveExpiry = input.rememberedDevice === true ? input.expiresAtMs : Math.min(input.expiresAtMs, input.sourceSessionExpiresAtMs ?? input.expiresAtMs);
   const remainingMs = effectiveExpiry - nowMs;
   if (!Number.isSafeInteger(remainingMs) || remainingMs <= 0) invalidIdentity();
@@ -136,6 +146,10 @@ function maxAgeSeconds(input: SetSessionCookieInput): number {
 
 function attributes(secure: boolean): string {
   return `Path=/; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`;
+}
+
+function cookieName(mode?: 'solo' | 'joint'): string {
+  return mode ? `__projed_session_${mode}` : COOKIE_NAME;
 }
 
 /**
@@ -149,25 +163,28 @@ export function setSessionCookie(input: SetSessionCookieInput): string {
   const secure = secureAttribute(input);
   const value = cookieValue({ sessionToken: input.sessionToken, loginToken: input.loginToken });
   const maxAge = maxAgeSeconds(input);
-  return `${COOKIE_NAME}=${value}; ${attributes(secure)}; Max-Age=${maxAge}`;
+  return `${cookieName(input.localSessionMode)}=${value}; ${attributes(secure)}; Max-Age=${maxAge}`;
 }
 
 /** Returns a clearing cookie with the same host-only path/security scope. */
 export function clearSessionCookie(context: SessionCookieContext): string {
   if (!isRecord(context as unknown as Record<string, unknown>)
-      || !hasOnlyKeys(context as unknown as Record<string, unknown>, ['environment', 'publicOrigin'])) invalidConfig();
+      || !hasOnlyKeys(context as unknown as Record<string, unknown>, ['environment', 'publicOrigin', 'localSessionMode'])) invalidConfig();
   const secure = secureAttribute(context);
-  return `${COOKIE_NAME}=; ${attributes(secure)}; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT`;
+  return `${cookieName(context.localSessionMode)}=; ${attributes(secure)}; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT`;
 }
 
 /** Reads only request.headers.cookie and returns opaque tokens for store lookup. */
-export function parseSessionCookie(request: SessionCookieRequest): SessionCookieTokens {
+export function parseSessionCookie(request: SessionCookieRequest, localSessionMode?: 'solo' | 'joint'): SessionCookieTokens {
+  if(localSessionMode!==undefined&&localSessionMode!=='solo'&&localSessionMode!=='joint')invalidIdentity();
   const header = request.headers.cookie;
   if (header === undefined || header === '') return Object.freeze({});
   if (typeof header !== 'string') invalidIdentity();
   if (/[\u0000-\u001f\u007f,]/u.test(header)) invalidIdentity();
 
   let session: SessionCookieTokens | undefined;
+  let legacy: SessionCookieTokens | undefined;
+  let localNamespaceSeen=false;
   for (const rawPart of header.split(';')) {
     const part = rawPart.trimStart();
     if (part.trim() === '') continue;
@@ -176,9 +193,14 @@ export function parseSessionCookie(request: SessionCookieRequest): SessionCookie
     const name = part.slice(0, equalsAt);
     const value = part.slice(equalsAt + 1);
     if (!COOKIE_NAME_RE.test(name)) invalidIdentity();
-    if (name !== COOKIE_NAME) continue;
-    if (session !== undefined) invalidIdentity();
-    session = parseCookieValue(value);
+    if (name === '__projed_session_solo' || name === '__projed_session_joint') localNamespaceSeen=true;
+    if (name === cookieName(localSessionMode)) {
+      if (session !== undefined) invalidIdentity();
+      session = parseCookieValue(value);
+    } else if (localSessionMode && name === COOKIE_NAME) {
+      if (legacy !== undefined) invalidIdentity();
+      legacy = parseCookieValue(value);
+    }
   }
-  return session ?? Object.freeze({});
+  return session ?? (localSessionMode && !localNamespaceSeen ? legacy : undefined) ?? Object.freeze({});
 }

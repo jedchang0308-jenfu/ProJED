@@ -205,3 +205,17 @@ test('version 2 device cookie keeps 90 days despite an expired original Platform
  assert.deepEqual(parseSessionCookie(request(cookie.split(';')[0])),{sessionToken:SESSION});
  expectCode(()=>setSessionCookie({...PROD,sessionToken:SESSION,expiresAtMs:NOW+ttl,sourceSessionExpiresAtMs:NOW-1000,nowMs:NOW}),'IDENTITY_INVALID');
 });
+
+test('local-unbounded cookie is persistent, bounded in the browser, and mode scoped',()=>{
+ const context={environment:'development' as const,publicOrigin:'http://localhost:1041',localSessionMode:'solo' as const};
+ const cookie=setSessionCookie({...context,sessionToken:SESSION,expiresAtMs:NOW-1000,localPersistent:true,nowMs:NOW});
+ assert.match(cookie,/^__projed_session_solo=/u);
+ assert.match(cookie,/HttpOnly; SameSite=Lax; Max-Age=34560000$/u);
+ assert.doesNotMatch(cookie,/Expires=/u);
+ assert.deepEqual(parseSessionCookie(request(cookie.split(';')[0]),'solo'),{sessionToken:SESSION});
+ assert.deepEqual(parseSessionCookie(request(cookie.split(';')[0]),'joint'),{});
+ expectCode(()=>setSessionCookie({...context,localSessionMode:undefined as never,sessionToken:SESSION,
+   expiresAtMs:NOW,localPersistent:true,nowMs:NOW}),'IDENTITY_INVALID');
+ const legacyAndMode=request(`__session=${LOGIN}; __projed_session_joint=${SESSION}`);
+ assert.deepEqual(parseSessionCookie(legacyAndMode,'solo'),{});
+});
