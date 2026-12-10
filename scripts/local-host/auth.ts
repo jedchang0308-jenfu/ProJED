@@ -233,7 +233,9 @@ export function createLocalAuth(config: RuntimeConfig, database: RuntimeDatabase
           if (!pending || pending.status !== 'pending' || pending.stateHash !== hash(state)
             || pending.publicOrigin !== origin || pending.expiresAtMs <= Date.now()) throw invalid();
           const response = await fetch(central.brokerOrigin+'/api/sso/token',{method:'POST',redirect:'error',
-            signal:AbortSignal.timeout(5000),headers:{'content-type':'application/x-www-form-urlencoded',
+            // Local Google exchange freshly verifies the provider; allow bounded CLI/network work.
+            // One attempt only, still below the 60-second code/intent lifetime.
+            signal:AbortSignal.timeout(30000),headers:{'content-type':'application/x-www-form-urlencoded',
               'X-Jenfu-Service-Identity':'Bearer '+central.callerToken},
             body:new URLSearchParams({grant_type:'authorization_code',client_id:'projed',
               redirect_uri:origin+'/api/auth/jenfu-sso/callback',code,code_verifier:pending.codeVerifier!})});
