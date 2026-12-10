@@ -173,3 +173,33 @@ test('callback query port blocks bare SET statements but allows UPDATE SET claus
   assert.equal(fake.statements.includes(update), true);
   assert.equal(commitCount(fake.statements), 1);
 });
+
+
+test('bound permission snapshot bypasses the legacy horizon only for an owner-qualified local actor and matching native v3 mode',async()=>{
+  const local={...config,env:'disposable',host:'127.0.0.1',binding:{databaseName:'dev139_s3_'+'a'.repeat(32),connectionMode:'loopback'},profile:{...config.profile,database:{host:'127.0.0.1'}}} as unknown as RuntimeConfig;
+  for(const [mode,policy,cfg,expected] of [
+    ['joint','local-unbounded',local,true],['solo','local-unbounded',local,true],
+    ['joint',undefined,local,false],['joint','source-bound',local,false],
+    ['joint','local-unbounded',{...local,env:'managed'},false],
+    ['joint','local-unbounded',{...local,host:'0.0.0.0'},false],
+    ['joint','local-unbounded',{...local,binding:{...local.binding,databaseName:'other'}},false],
+  ] as const){
+    let bound=0;
+    const database={checkout:async()=>({client:{query:async(sql:string,values:unknown[]=[])=>{
+      if(sql.includes('actor_context_valid_v1'))return {rows:[{valid:true}],rowCount:1};
+      if(sql.includes("set_config('projed.session_permissions'")){
+        bound++;assert.equal(values[6],expected);assert.equal(values[7],mode);
+        assert.match(sql,/local_session_policy='source-bound' AND session_version IN \(1,2\)/);
+        assert.match(sql,/expires_at_ms > extract\(epoch FROM clock_timestamp\(\)\)\*1000/);
+        assert.match(sql,/\$7::boolean AND session_version=3 AND local_session_policy='local-unbounded'/);
+        assert.match(sql,/local_session_mode=\$8::text/);assert.match(sql,/revoked_at_ms IS NULL/);
+        assert.match(sql,/jsonb_typeof\(permission_snapshot #> '\{employeeLink,validUntilMs\}'\)='number'/);
+        assert.match(sql,/applicationAdministration,expiresAtMs/);
+        return {rows:[{}],rowCount:1};
+      }
+      return {rows:[],rowCount:0};
+    }},release:()=>{}})} as unknown as RuntimeDatabase;
+    await runActorTransaction(database,cfg as RuntimeConfig,{...actor,sessionTokenHash:'a'.repeat(64),localSessionPolicy:policy as 'local-unbounded'|undefined,localSessionMode:mode},async()=>{});
+    assert.equal(bound,1);
+  }
+});

@@ -391,6 +391,12 @@ export async function runActorTransaction<T>(
     const guard = await client.query<{ valid: boolean }>('SELECT projed_core.actor_context_valid_v1() AS valid');
     if (guard.rows[0]?.valid !== true) throw new KernelError('ACCESS_DENIED', 'Actor is not authorized', 403);
     if (actor.sessionTokenHash) {
+      const localPersistent = actor.localSessionPolicy === 'local-unbounded'
+        && (actor.localSessionMode === 'solo' || actor.localSessionMode === 'joint')
+        && config.env === 'disposable' && config.host === '127.0.0.1'
+        && config.profile.database.host === '127.0.0.1'
+        && (config.binding.connectionMode ?? 'loopback') === 'loopback'
+        && /^(dev139_s3_[a-f0-9]{32}|jenfu_local_shared_daily)$/.test(config.binding.databaseName);
       await client.query("SELECT set_config('projed.session_token_hash',$1,true)", [actor.sessionTokenHash]);
       const bound = await client.query(`
         SELECT set_config('projed.actor_public_origin',public_origin,true),
@@ -399,11 +405,21 @@ export async function runActorTransaction<T>(
           FROM projed_core.app_sessions
          WHERE token_hash=$1 AND context_id=$2::uuid AND local_user_id=$3::uuid
            AND identity->>'principalId'=$4 AND entry=$5 AND account_guard_revision=$6::bigint
-           AND revoked_at_ms IS NULL AND expires_at_ms > extract(epoch FROM clock_timestamp())*1000
+           AND revoked_at_ms IS NULL
+           AND ((local_session_policy='source-bound' AND session_version IN (1,2)
+             AND expires_at_ms > extract(epoch FROM clock_timestamp())*1000) OR (
+             $7::boolean AND session_version=3 AND local_session_policy='local-unbounded'
+             AND local_session_mode=$8::text))
            AND permission_snapshot IS NOT NULL
+           AND CASE
+             WHEN permission_snapshot #> '{employeeLink,validUntilMs}' IS NULL THEN true
+             WHEN jsonb_typeof(permission_snapshot #> '{employeeLink,validUntilMs}')='number'
+               THEN (permission_snapshot #>> '{employeeLink,validUntilMs}')::numeric>extract(epoch FROM clock_timestamp())*1000
+             ELSE false END
            AND (NOT(permission_snapshot ? 'applicationAdministration')
              OR (permission_snapshot#>>'{applicationAdministration,expiresAtMs}')::numeric>extract(epoch FROM clock_timestamp())*1000)
-      `, [actor.sessionTokenHash, actor.contextId, actor.localUserId, actor.principalId, actor.entry, actor.accountGuardRevision]);
+      `, [actor.sessionTokenHash, actor.contextId, actor.localUserId, actor.principalId, actor.entry, actor.accountGuardRevision,
+        localPersistent, actor.localSessionMode ?? null]);
       if (bound.rowCount !== 1) throw new KernelError('ACCESS_DENIED','Session permissions are unavailable',403);
     } else if (config.env === 'managed') {
       throw new KernelError('ACCESS_DENIED','An authenticated Session is required',403);
