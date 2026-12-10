@@ -12,7 +12,7 @@ import {
   type DomainTaskUpdate,
 } from './domainWrite.js';
 import type { TrustedSessionActorResolver } from './domainReadHttp.js';
-import { asKernelError, KernelError } from './errors.js';
+import { asDatabaseTimeoutError, asKernelError, KernelError } from './errors.js';
 import { assertExpectedActor } from './expectedActorHttp.js';
 
 const DEFAULT_MAX_BODY_BYTES = 64 * 1024;
@@ -102,15 +102,7 @@ function isWriteShape(rawUrl: string | undefined): boolean {
 }
 
 function errorResult(error: unknown, requestId: string, taskDetailsWrite = false): DomainWriteHttpResult {
-  let kernelError = asKernelError(error);
-  if (taskDetailsWrite && kernelError.code === 'DB_UNAVAILABLE') {
-    const cause = kernelError.cause as { code?: string; message?: string } | undefined;
-    if (cause?.code === '55P03') {
-      kernelError = new KernelError('DB_LOCK_TIMEOUT', 'Database lock wait timed out', 503, { cause });
-    } else if (cause?.code === '57014' && cause.message === 'canceling statement due to statement timeout') {
-      kernelError = new KernelError('DB_STATEMENT_TIMEOUT', 'Database statement timed out', 503, { cause });
-    }
-  }
+  const kernelError = taskDetailsWrite ? asDatabaseTimeoutError(error) : asKernelError(error);
   if (taskDetailsWrite) {
     console.warn(JSON.stringify({ event: 'task_details_sync_failed', requestId, code: kernelError.code, status: kernelError.httpStatus }));
   }
