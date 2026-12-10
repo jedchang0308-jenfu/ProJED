@@ -59,7 +59,7 @@ check(
 
 check(
   'R04-html-entries-no-legacy-brand-or-transition-hint',
-  indexHtml.includes('<title>ProJet | 專案管理系統</title>')
+  indexHtml.includes('<title>ProJet 破界 | 匯流想法，推進目標</title>')
     && !indexHtml.includes('ProJED')
     && quickHtml.includes('<title>ProJet-快記</title>')
     && quickHtml.includes('content="ProJet-快記"')
