@@ -89,6 +89,8 @@ function localGoogleProof(secondFactor:'totp'|null=null) {
 test('exact local Google variant preserves both existing second-factor values and short code horizon',()=>{
   assert.equal(parseLocalGoogleProof(localGoogleProof('totp'),binding).googleProof.secondFactor,'totp');
   assert.equal(parseLocalGoogleProof(localGoogleProof(null),binding).googleProof.secondFactor,null);
+  const employee={...localGoogleProof('totp'),principalKind:'employee',identity:{...localGoogleProof().identity,employeeId:'employee-1'}};
+  assert.equal(parseLocalGoogleProof(employee,binding).identity.employeeId,'employee-1');
   for(const invalid of [
     {...localGoogleProof(),googleProof:{...localGoogleProof().googleProof,secondFactor:'sms'}},
     {...localGoogleProof(),identity:{...localGoogleProof().identity,googleSubject:'uncontracted'}},
@@ -100,6 +102,7 @@ test('exact local Google variant preserves both existing second-factor values an
     {...localGoogleProof(),googleSubject:undefined},
     {...localGoogleProof(),principalKind:'employee'},
     {...localGoogleProof(),principalKind:'unknown'},
+    {...localGoogleProof(),identity:{...localGoogleProof().identity,employeeId:'employee-on-personal'}},
   ]) assert.throws(()=>parseLocalGoogleProof(invalid,binding));
 });
 

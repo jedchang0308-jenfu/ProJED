@@ -149,7 +149,7 @@ function attributes(secure: boolean): string {
 }
 
 function cookieName(mode?: 'solo' | 'joint'): string {
-  return mode ? `${COOKIE_NAME}_${mode}` : COOKIE_NAME;
+  return mode ? `__projed_session_${mode}` : COOKIE_NAME;
 }
 
 /**
@@ -193,7 +193,7 @@ export function parseSessionCookie(request: SessionCookieRequest, localSessionMo
     const name = part.slice(0, equalsAt);
     const value = part.slice(equalsAt + 1);
     if (!COOKIE_NAME_RE.test(name)) invalidIdentity();
-    if (name === '__session_solo' || name === '__session_joint') localNamespaceSeen=true;
+    if (name === '__projed_session_solo' || name === '__projed_session_joint') localNamespaceSeen=true;
     if (name === cookieName(localSessionMode)) {
       if (session !== undefined) invalidIdentity();
       session = parseCookieValue(value);
