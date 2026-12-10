@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import type { TaskNode } from '../../../src/types';
 import type { MoveTaskSubtreeCommand } from '../../../src/features/taskWorkbench/taskPlacementCommand';
+import { taskPlacementFailureMessage } from '../../../src/features/taskWorkbench/placementFailure';
 import { HttpApiClient } from '../../../src/services/httpApi/httpApiClient';
 import { createHttpTaskWorkbenchAdapter } from '../../../src/services/httpApi/taskWorkbenchAdapter';
 
@@ -93,7 +94,26 @@ test('unplaced updates carry the read canonical baseline without inventing a new
 test('task workbench adapter rejects malformed committed results', async () => {
   const adapter = createHttpTaskWorkbenchAdapter(new HttpApiClient(async () => new Response(
     JSON.stringify({ data: { status: 'committed', operationId: command.operationId } }),
-    { status: 200, headers: { 'content-type': 'application/json' } },
+    { status: 200, headers: { 'content-type': 'application/json', 'x-request-id': 'committed-request' } },
   )));
-  await assert.rejects(adapter.place(command, expectedActor), /HTTP_API_INVALID_PLACEMENT_RESULT/u);
+  await assert.rejects(adapter.place(command, expectedActor), {
+    code: 'TASK_PLACEMENT_RESULT_INVALID', requestId: 'committed-request',
+  });
+});
+
+test('placement rejection preserves its reason and request id without claiming an unread location', async () => {
+  const code = 'TASK_PLACEMENT_ASSIGNMENTS_INVALID';
+  const requestId = 'rejected-request';
+  const adapter = createHttpTaskWorkbenchAdapter(new HttpApiClient(async () => new Response(
+    JSON.stringify({ error: { code, requestId } }),
+    { status: 400, headers: { 'content-type': 'application/json' } },
+  )));
+  await assert.rejects(adapter.place(command, expectedActor), (error: unknown) => {
+    const unconfirmed = taskPlacementFailureMessage(error, false);
+    assert.match(unconfirmed, /負責人或協作者並非目的看板的有效成員/u);
+    assert.ok(unconfirmed.includes(code) && unconfirmed.includes(requestId));
+    assert.doesNotMatch(unconfirmed, /任務已保留在未歸位/u);
+    assert.match(taskPlacementFailureMessage(error, true), /任務已保留在未歸位/u);
+    return true;
+  });
 });

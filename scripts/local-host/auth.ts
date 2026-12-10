@@ -1,3 +1,4 @@
+import { localAuthPhaseTrace } from './auth-phase.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import type { RuntimeConfig } from '../../server/config.js';
@@ -27,17 +28,20 @@ export function createLocalAuth(_config: RuntimeConfig, database: RuntimeDatabas
   const store = new PostgresAppSessionStore(database);
   async function transaction<T>(tokenHash: string, operation: (client: import('pg').PoolClient) => Promise<T>) {
     const lease = await database.checkout();
+    const trace = localAuthPhaseTrace(lease.client);
+    let outcome: 'committed' | 'failed' = 'failed';
     try {
-      await lease.client.query('BEGIN');
-      await lease.client.query("SELECT pg_advisory_xact_lock(hashtextextended('projed:runtime-transaction:v1',0))");
-      await lease.client.query("SELECT set_config('projed.session_token_hash',$1,true)", [tokenHash]);
-      const result = await operation(lease.client);
-      await lease.client.query('COMMIT');
+      await trace.client.query('BEGIN');
+      await trace.client.query("SELECT pg_advisory_xact_lock(hashtextextended('projed:runtime-transaction:v1',0))");
+      await trace.client.query("SELECT set_config('projed.session_token_hash',$1,true)", [tokenHash]);
+      const result = await operation(trace.client);
+      await trace.client.query('COMMIT');
+      outcome = 'committed';
       return result;
     } catch (error) {
-      await lease.client.query('ROLLBACK').catch(() => lease.release(true));
+      await trace.client.query('ROLLBACK').catch(() => lease.release(true));
       throw error;
-    } finally { lease.release(); }
+    } finally { trace.finish(outcome); lease.release(); }
   }
   async function resolveActor(request: IncomingMessage): Promise<ServerActorV1> {
     const token = parseSessionCookie(request).sessionToken;

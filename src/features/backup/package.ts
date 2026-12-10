@@ -964,7 +964,7 @@ const adaptLegacyPackage = async (value: Record<string, unknown>): Promise<Backu
     sourceKind: 'legacy-converted',
     legacyVersion,
     compatibleModes: ['copy_to_new_board', 'replace_current_board'],
-    warnings: ['這是舊版 WBS 單看板資料，已轉成 V3 檢查格式；不包含其他 ProJED 資料。'],
+    warnings: ['這是舊版 WBS 單看板資料，已轉成 V3 檢查格式；不包含其他 ProJet 資料。'],
   };
 };
 

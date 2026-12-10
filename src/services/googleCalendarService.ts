@@ -230,7 +230,7 @@ function formatItemToEvent(item: SyncableItem): GoogleCalendarEvent {
       item.notes || '',
       '',
       '---',
-      `🔗 在 ProJED 查看: ${deepLink}`,
+      `🔗 在 ProJet 查看: ${deepLink}`,
       `PROJED_ID: ${item.id}`,
     ].join('\n'),
     start: { date: targetDate },

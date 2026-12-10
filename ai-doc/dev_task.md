@@ -4,12 +4,21 @@
 
 - **2026-12-07 DEV-021 日常 normal 初始化入口**：local:prepare -- <private-owner.json> --daily 以native managed marker/loopback/實際目標驗證後沿原59 migration，保留53461 fixture相容。產生.projed-local.env讓solo/joint同用daily backend，Windows路徑dotenv正斜線讀回；原UI dirty/舊1040資料保留。daily native solo登入/受保護read/logout PASS，權威Org projection缺口明列而不造view；詳README。
 
-- **2026-12-07 DEV-021 啟動模式對齊**：`dev:local -- solo|joint` 轉接既有 local:host；無參數保留舊入口。CLI 聚焦驗證用 `npm run verify:dev-local`，未啟動 runtime／DB 或發布；操作與私人設定見 README 的 DEV-021 段落。
+- **2026-12-09 DEV-021 統一本機入口**：`npm run dev:local` 預設 solo，明確 joint 才整合，無舊入口 fallback。統一 `npm run dev:local [solo|joint] -- --status|--stop`，保留動詞別名；Windows BAT 使用啟動本系統／停止本系統／查看本系統狀態，無英文重複入口，控制通道驗工作樹／模式／instance；等待原生 cleanup，不依 PID／埠號 kill。資料／私人設定與仍有呼叫端的工具保留。隔離 stub 回歸 `npm run verify:dev-local` 19/19 PASS（含 canonical flags／中文 BAT；ProJED 另含真 Vite EOF 存活、stdin／IPC cleanup；首輪失敗保留，非 live 驗收）；主控 live 首敗 PID25176 ready 後 exit0／1041 refused 已保留；修正 Vite stdin EOF 提早退出，主控已完成三輪新程序 strict solo 正常登入／保護資料讀取及重整／登出／舊會話拒絕／正常停止，其他五站均關閉，後兩輪診斷關閉；native endpoints／既有 acceptance scripts 見 README DEV-021。
 
 - **2026-12-04 / DEV-139 員工關係修復**：新增 OrgMaster verified employee-link reader，接入 Main／Quick 權限擷取、Calendar 與邀請接受，沿用原 UUID、Principal、membership／角色及資料；無 ProJED migration。相關契約與隔離驗證見 [SPEC-139 員工關係](specs/SPEC-139-projed-jenfu-platform-onboarding.md#verified-employee-link)。本輪為 source 交付，正式發布與實際帳號關係確認尚未執行。
 
 Active repo：`C:\VIBE CODING\ProJED\ProJED`。不要從 `C:\VIBE CODING\ProJED`
 外層遞迴讀取 sibling clone 或備份資料夾。
+
+<a id="dev-145-projet-seamless-rebrand"></a>
+
+## DEV-145：ProJet 無縫品牌更名（保留原網址與安裝身分）
+
+- **目標**　將使用者可見品牌由 `ProJED`／`ProJED-建待辦` 無縫更名為 `ProJet`／`ProJet-快記`，不更換現有網址與 PWA 安裝身分（可接受使用者點更新與重新登入），不加「原 ProJED」過渡提示。
+- **規格權威**　[SPEC-145](specs/SPEC-145-projet-seamless-rebrand.md)
+- **現況**　2026-12-10 已完成本機程式實作與靜態／建置回歸（`verify:dev-145-projet-rebrand` 7/7、`verify:dev-034-pwa-install-guidance` 23/23、`verify:dev-122-mobile-zero-data-quick-task` 26/26、`build:test`、`tsc`、targeted ESLint 0 errors、`verify:daily:contract`、`verify:core-regression-static` 11/11、`verify:calendar-feed-ics` 均通過）；Google OAuth 同意畫面維持 `jenfu-platform-prod` 共用平台名稱，Android 已安裝 WebAPK 桌面名稱變更列為正式發布後實機確認。
+- **邊界**　只修改品牌顯示層（HTML、Manifest 名稱與描述、前端／後端可見文案、對應 verifier）；嚴格保留原 origin／路徑、`manifest.id`／`start_url`／`scope`／icons、`localStorage`／IndexedDB／HTTP headers／DB schema／備份格式識別碼。
 
 <a id="dev-143-projed-remembered-device-session"></a>
 
@@ -97,6 +106,18 @@ Active repo：`C:\VIBE CODING\ProJED\ProJED`。不要從 `C:\VIBE CODING\ProJED`
 ## DEV-139：ProJED 納入 Jenfu-Platform，Cloud Run／Cloud SQL 對齊並保留 Vite
 
 ### 2026-12-03 · JENFU/DEV-021 本機接入
+
+**2026-12-09 strict cold solo 完成。** PG severity-only 日誌確認兩次 idle-in-transaction FATAL，postmaster17416未重啟。正常登入的安全 phase 量測為交易12264 ms／event-loop lag3150 ms；預熱候選耗時191461 ms，已撤回，沒有延長任何 PG／production timeout。改將本機 native kernel 置於獨立子程序，沿原來源／runtime role／ledger／登入及權限檢查，Vite 僅 proxy；子程序正常 shutdown／父端 IPC 斷線均關閉自己的 HTTP／pool。相同登入量測284 ms／lag16 ms。主控三輪新程序1041，在其他五 App 關閉且原資料庫綁定不變下，正常登入、保護資料讀取與重整、登出、舊 cookie401及停止全通過；第2／3輪關閉診斷。原 EOF、ECONNRESET、idle timeout及未採用預熱首敗均留存，不將後來成功改寫成首次通過。沒有業務寫入／DDL／正式操作，並恢復原1011／1021／1031服務。證據見 Platform `output/dev021-entry-retirement-20261209/strict-solo-accepted-six.json`，source hashes見同目錄readback.json。
+
+最後回歸：原`verify:dev-local`納入kernel生命週期與診斷測試後27/27通過，local-host型別及相關lint通過。首輪父端IPC斷線未留下正常清理標記，已補實際host及kernel controller的disconnect清理，保留原stopped=true／PID消失／port重綁斷言後5/5通過；CPU阻塞5500 ms時API子程序9～15 ms回應。原三輪cold證據維持其版本範圍，最後lifecycle修正版另做一次strict solo確認。
+
+診斷僅明示 `PROJED_LOCAL_TRACE_PHASES=1` 時啟用，預設使用原 client、不建立 Proxy／event-loop monitor，不輸出 SQL／參數／身分／session。原生 leased Client error 修補與其驗證見下一段。此為本機測試身分 HTTP 驗收，不擴張為正式／Google／瀏覽器端到端驗收。
+
+**2026-12-09 DEV-139 leased Client 斷線修補。** 主控 normal solo 1041 的 config GET 200／匿名 session 401 已通過，首次 admin 登入 POST 30 秒 timeout 後 native PID34556 因未處理 pg Client `ECONNRESET` exit1；此為獨立於先前 PID25176 Vite stdin EOF 的首敗，reset 網路原因仍未知。唯讀核對現行 target=`127.0.0.1:51870/jenfu_local_shared_daily`，login=`projed_local_runtime_login`／runtime=`projed_runtime_disposable`，app marker=projed/v1、現行 profile ledger59/59完全一致；未證實錯庫或來源漂移。
+
+`server/db.ts` 現在從 checkout 至 release 持有專用 Client error listener；只記安全 event/code，錯誤保留交由原 query／transaction 回傳，標記 broken lease 並在原 release 強制銷毀，release 冪等且移除 listener，不作 transaction／login retry，也不更動 auth、grants 或 schema。managed transport 的隔離 fake Client 補上 EventEmitter 行為。新 `runtimeClientError.test.ts` 修補前0/3、修補後3/3 PASS；連同 readiness、managed transport、actor COMMIT outcome、PostgresAppSessionStore 的 focused DB 回歸共49/49 PASS，`tsc -p tsconfig.server.s2.json --noEmit` PASS；皆不對共享DB注入故障。
+
+首次未知登入結果另以同一 runtime role、READ ONLY 交易查回：FORCE RLS、無 bypass／owner membership、無該次 session context，可見admin session數0／expiry與revocation時間null；這不證明未提交，結果維持 `UNKNOWN_RLS_RESTRICTED`，未讀取token/hash或繞過RLS。owner未重啟daily runtime、未重送登入／業務資料或調整權限。主控可依這次已修正且測試通過的來源前提，做一次有界的新normal1041登入／read／logout驗證；live 尚未通過，不以來源測試代替。
 
 **2026-12-04 正式發布前置／55→59 forward recovery。** 人類已解除發布限制；整體跨系統驗收閉合前仍不改正式 runtime／SQL／IAM／traffic。正式 provider 只讀確認 `jenfu-platform-prod / asia-east1 / projed-prod` 的現役為 `projed-prod-db-lock-20261204-r3`，image `sha256:5f57985bc8fabf8885f0822189a1f06dad5a0c860cdcd139026f81e74a1c936d`；HTTP metadata source為 `57f2ec0d1097c4202c43c60a4e3e524ff48c9656`、managed binding55筆。保留其DB-lock修正與當前proxy／origin／SA，不能用舊revision label代替實際source。main `d818d9f4bce1078a47f87b61d86ccefb877209ef` 的 [CI47309735958](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/47309735958) isolated／OCI皆SUCCESS；本輪follow-up以該main為base，只修原migration executor、其Docker jobs依賴與必要驗證，不變更既有SQL、checksum、runtime guard或業務實作。
 

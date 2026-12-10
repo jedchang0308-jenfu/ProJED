@@ -235,7 +235,7 @@ export async function runActorTransaction<T>(
         FROM authz
     `, [tenantId, projectId, direction]);
     if (result.rows[0]?.allowed !== true) {
-      throw new KernelError('ACCESS_DENIED', 'Actor is not authorized', 403);
+      throw new KernelError(direction === 'to_board' ? 'TASK_PLACEMENT_NOT_ALLOWED' : 'ACCESS_DENIED', 'Actor is not authorized', 403);
     }
   };
 

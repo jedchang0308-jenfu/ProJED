@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { APP_BRAND_NAME } from '../constants/brand';
 
 export interface LocalHostPerson { id: string; label: string }
 
@@ -21,7 +22,7 @@ export function LocalHostLogin({ people }: { people: LocalHostPerson[] }) {
   }
   return <main className="min-h-screen bg-slate-950 text-white grid place-items-center">
     <form className="w-80 space-y-5" onSubmit={event => {event.preventDefault(); void login();}}>
-      <h1 className="text-2xl font-bold">ProJED 本機開發</h1>
+      <h1 className="text-2xl font-bold">{APP_BRAND_NAME} 本機開發</h1>
       <label className="block">測試身分
         <select className="block mt-2 w-full bg-slate-800 rounded p-3" value={selected}
           onChange={event => setSelected(event.target.value)} disabled={pending}>

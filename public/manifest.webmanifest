@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "ProJED 3.0",
-  "short_name": "ProJED",
-  "description": "專案管理與快速工作紀錄工具",
+  "name": "ProJet",
+  "short_name": "ProJet",
+  "description": "將零散想法與工作匯流對齊目標的專案平台",
   "lang": "zh-Hant",
   "start_url": "/",
   "scope": "/",
@@ -16,8 +16,8 @@
   ],
   "shortcuts": [
     {
-      "name": "ProJED-建待辦",
-      "short_name": "ProJED-建待辦",
+      "name": "ProJet-快記",
+      "short_name": "ProJet-快記",
       "description": "直接輸入一筆待辦",
       "url": "/quick-task/",
       "icons": [

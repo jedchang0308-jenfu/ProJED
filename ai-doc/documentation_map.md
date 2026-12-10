@@ -1,5 +1,6 @@
 # ProJED Documentation Map
 
+- [DEV-145 ProJet 無縫品牌更名（原網址保留）](dev_task.md#dev-145-projet-seamless-rebrand) · [SPEC-145 規格與無縫邊界](specs/SPEC-145-projet-seamless-rebrand.md)
 - [DEV-142 正式資料搬遷（獨立交付點／已規劃未執行）](dev_task.md#dev-142-production-data-migration) · [範圍、晚間窗口與完成判定](specs/SPEC-142-projed-production-data-migration.md)
 - [DEV-141 新版先通知，由使用者手動更新](dev_task.md#dev-141-manual-app-updates) · [工程契約與驗收](specs/SPEC-041-pwa-update-notification-cache-recovery.md#dev-141-manual-app-updates)
 - [DEV-140 以 OKR 模式整合清單模式](dev_task.md#dev-140-okr-list-consolidation)

@@ -1,7 +1,7 @@
 import type { TaskNode } from '../../types';
 import { isHttpBackend, isSupabaseBackend, nodeService } from '../../services/dataBackend';
-import { httpTaskWorkbenchService } from '../../services/httpApi/backend';
-import { httpSessionService } from '../../services/httpApi/backend';
+import { httpSessionService, httpTaskWorkbenchService } from '../../services/httpApi/backend';
+import { HttpApiError } from '../../services/httpApi/httpApiClient';
 import { supabaseTaskWorkbenchPlacementService } from '../../services/supabase/taskWorkbenchUnplacedService';
 import {
   isTaskWorkbenchUnplacedTask,
@@ -14,6 +14,7 @@ import {
   type MoveTaskSubtreeResult,
   type TaskPlacementCanonicalNode,
 } from './taskPlacementCommand';
+import { TaskPlacementValidationError, taskPlacementDiagnostics } from './placementFailure';
 
 export type TaskWorkbenchPlacementCommandTransaction = {
   command: MoveTaskSubtreeCommand;
@@ -26,15 +27,38 @@ export type TaskWorkbenchPlacementCommandResult = MoveTaskSubtreeResult & {
 };
 
 export class TaskPlacementOutcomeUnknownError extends Error {
-  constructor(cause: unknown) {
+  readonly code: string;
+  readonly requestId: string | null;
+
+  constructor(cause: unknown, previousError?: unknown) {
     super('Task placement outcome could not be confirmed.');
     this.name = 'TaskPlacementOutcomeUnknownError';
     (this as Error & { cause?: unknown }).cause = cause;
+    const latest = taskPlacementDiagnostics(cause);
+    const previous = taskPlacementDiagnostics(previousError);
+    this.code = latest.code ?? previous.code ?? 'DB_COMMIT_UNKNOWN';
+    this.requestId = latest.requestId ?? previous.requestId;
   }
 }
 
 export const isTaskPlacementOutcomeUnknownError = (error: unknown) =>
   error instanceof Error && error.name === 'TaskPlacementOutcomeUnknownError';
+
+export const confirmTaskWorkbenchTasksUnplaced = async (
+  taskIds: readonly string[],
+  accountId: string | null | undefined,
+): Promise<boolean> => {
+  if (!isHttpBackend || !accountId || taskIds.length === 0) return false;
+  const signal = AbortSignal.timeout(4000);
+  try {
+    const actor = await httpSessionService.verifyBoundActor(accountId, 'main', signal);
+    const tasks = await httpTaskWorkbenchService.list(actor, signal);
+    const unplacedIds = new Set(tasks.filter(task => !task.isArchived && isTaskWorkbenchUnplacedTask(task)).map(task => task.id));
+    return taskIds.every(id => unplacedIds.has(id));
+  } catch {
+    return false;
+  }
+};
 
 const applyPlacementTestFault = async () => {
   if (import.meta.env.MODE !== 'test' || typeof window === 'undefined') return;
@@ -200,21 +224,28 @@ export const persistTaskWorkbenchPlacementCommand = async ({
     return { ...result, activityLoggedRemotely: false };
   }
   if (isHttpBackend) {
-    if (!accountId) throw new Error('Authenticated account is required to move global workbench tasks.');
+    if (!accountId) throw new TaskPlacementValidationError('ACTOR_REQUIRED', 'Authenticated account is required to move global workbench tasks.');
     const expectedActor = await httpSessionService.verifyBoundActor(accountId, 'main');
-    let result: TaskWorkbenchPlacementCommandResult;
+    let requestId: string | null = null;
+    const place = () => httpTaskWorkbenchService.place(command, expectedActor, undefined, (id) => { requestId = id; });
+    let result: Awaited<ReturnType<typeof httpTaskWorkbenchService.place>>;
     try {
-      result = await httpTaskWorkbenchService.place(command, expectedActor);
+      result = await place();
     } catch (error) {
       if (!isRetryablePlacementError(error)) throw error;
       try {
-        result = await httpTaskWorkbenchService.place(command, expectedActor);
+        result = await place();
       } catch (retryError) {
-        if (!isRetryablePlacementError(retryError)) throw retryError;
-        throw new TaskPlacementOutcomeUnknownError(retryError);
+        if (command.source.kind === 'board' && !isRetryablePlacementError(retryError)) throw retryError;
+        throw new TaskPlacementOutcomeUnknownError(retryError, error);
       }
     }
-    syncUnplacedLocalCache(result, nodesRecord, accountId);
+    try {
+      syncUnplacedLocalCache(result, nodesRecord, accountId);
+    } catch (error) {
+      if (result.direction !== 'to_board') throw error;
+      throw new HttpApiError('TASK_PLACEMENT_CLIENT_SYNC_FAILED', 200, requestId, false);
+    }
     return result;
   }
   if (!accountId) throw new Error('Authenticated account is required to move global workbench tasks.');

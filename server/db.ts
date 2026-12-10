@@ -77,18 +77,33 @@ export class RuntimeDatabase {
           && 'code' in error && error.code === 'DB_AUTH_UNAVAILABLE') throw error;
       throw new KernelError('DB_UNAVAILABLE', 'Database checkout failed', 503, { cause: error });
     }
+    // pg-pool only owns the idle Client error listener. Once checked out, this
+    // lease must contain transport errors without treating the request as successful.
+    let failed = false;
+    let released = false;
+    const onClientError = (error: NodeJS.ErrnoException) => {
+      failed = true;
+      console.error(JSON.stringify({ event: 'db_leased_client_error', code: error.code ?? 'UNKNOWN' }));
+    };
+    client.on('error', onClientError);
+    const release = (destroy = false) => {
+      if (released) return;
+      released = true;
+      try { client.release(destroy || failed); }
+      finally { client.removeListener('error', onClientError); }
+    };
     if (this.#closed) {
-      client.release(true);
+      release(true);
       throw new KernelError('DB_UNAVAILABLE', 'Database is shutting down', 503);
     }
     if (this.#config.env === 'managed') {
       try { await prepareManagedDatabaseSession(client, this.#config.binding, 'runtime'); }
       catch {
-        client.release(true);
+        release(true);
         throw new KernelError('DB_BOUNDARY_INVALID', 'Managed database session was rejected', 503);
       }
       if (this.#closed) {
-        client.release(true);
+        release(true);
         throw new KernelError('DB_UNAVAILABLE', 'Database is shutting down', 503);
       }
     }
@@ -108,19 +123,15 @@ export class RuntimeDatabase {
           || !identity.runtime_member || identity.owner_member || Number(identity.memberships) !== 1) throw new Error('Unsafe local login');
         await client.query('SET ROLE projed_runtime_disposable');
       } catch {
-        client.release(true);
+        release(true);
         throw new KernelError('DB_BOUNDARY_INVALID','Shared disposable connection role was rejected',503);
       }
     }
-    let released = false;
-    return {
-      client,
-      release(destroy = false) {
-        if (released) return;
-        released = true;
-        client.release(destroy);
-      },
-    };
+    if (failed) {
+      release(true);
+      throw new KernelError('DB_UNAVAILABLE', 'Database connection failed', 503);
+    }
+    return { client, release };
   }
 
   async assertRuntimeBoundary(expected: readonly ExpectedMigration[], policy: RuntimeMigrationPolicy = 'strict'): Promise<void> {

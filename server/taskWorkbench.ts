@@ -73,6 +73,8 @@ export interface TaskPlacementCanonicalNode {
   updatedAt: number;
 }
 
+type BoardPlacementTask = TaskPlacementCanonicalNode & { isArchived: boolean };
+
 export interface MoveTaskSubtreeResult {
   operationId: string;
   status: 'committed';
@@ -302,22 +304,22 @@ function subtreeIds(rootId: string, tasks: StoredWorkbenchTask[]): string[] {
 function assertExactSubtree(command: MoveTaskSubtreeCommand, tasks: StoredWorkbenchTask[]): void {
   const actual = subtreeIds(command.rootTaskId, tasks);
   if (actual.some(id => tasks.find(task => task.id === id)?.isArchived === true)) {
-    invalid('Archived tasks cannot be moved through the task workbench');
+    throw new KernelError('TASK_PLACEMENT_ARCHIVED', 'Archived tasks cannot be moved through the task workbench', 400);
   }
   if (actual.length !== command.expectedSubtreeIds.length
       || actual.some((id, index) => id !== command.expectedSubtreeIds[index])) {
-    invalid('Task placement command does not contain the exact canonical subtree');
+    throw new KernelError('TASK_PLACEMENT_SUBTREE_CHANGED', 'Task placement command does not contain the exact canonical subtree', 400);
   }
 }
 
-function insertionIndex(tasks: StoredWorkbenchTask[], command: MoveTaskSubtreeCommand): number {
+function insertionIndex(tasks: readonly Pick<TaskPlacementCanonicalNode, 'id'>[], command: MoveTaskSubtreeCommand): number {
   if (command.destination.position === 'append') return tasks.length;
   const index = tasks.findIndex(task => task.id === command.destination.anchorTaskId);
-  if (index < 0) notFound();
+  if (index < 0) throw new KernelError('TASK_PLACEMENT_TARGET_UNAVAILABLE', 'Task placement anchor is unavailable', 404);
   return index + (command.destination.position === 'after' ? 1 : 0);
 }
 
-function canonical(task: StoredWorkbenchTask): TaskPlacementCanonicalNode {
+function canonical(task: TaskPlacementCanonicalNode): TaskPlacementCanonicalNode {
   return {
     id: task.id,
     workspaceId: task.workspaceId,
@@ -356,14 +358,43 @@ async function bumpRevision(port: ActorQueryPort, board: BoardIdentity): Promise
   if (result.rowCount !== 1) throw new KernelError('DB_BOUNDARY_INVALID', 'Resource revision is unavailable', 503);
 }
 
+async function lockBoardTaskRows(port: ActorQueryPort, board: BoardIdentity): Promise<void> {
+  await port.query(`
+    SELECT id FROM projed_core.wbs_items
+     WHERE tenant_id = $1::uuid AND project_id = $2::uuid
+     ORDER BY id FOR UPDATE
+  `, [board.tenantId, board.id]);
+}
+
+async function boardPlacementTasks(port: ActorQueryPort, board: BoardIdentity): Promise<BoardPlacementTask[]> {
+  const result = await port.query<{
+    legacy_task_id: string; parent_legacy_id: string | null; node_type: NodeType | null;
+    kanban_stage_id: string | null; sort_order: number; archived: boolean; updated_at_ms: string;
+  }>(`
+    SELECT item.legacy_task_id, parent.legacy_task_id AS parent_legacy_id, item.node_type,
+           item.kanban_stage_id, item.sort_order, item.archived,
+           floor(extract(epoch FROM item.updated_at) * 1000)::bigint::text AS updated_at_ms
+      FROM projed_core.wbs_items item
+      LEFT JOIN projed_core.wbs_items parent
+        ON parent.tenant_id = item.tenant_id AND parent.project_id = item.project_id AND parent.id = item.parent_id
+     WHERE item.tenant_id = $1::uuid AND item.project_id = $2::uuid
+     ORDER BY item.sort_order, item.updated_at, item.id
+  `, [board.tenantId, board.id]);
+  return result.rows.map(row => ({
+    id: row.legacy_task_id,
+    workspaceId: board.legacyWorkspaceId,
+    boardId: board.legacyBoardId,
+    parentId: row.parent_legacy_id,
+    nodeType: row.node_type ?? 'task',
+    ...(row.kanban_stage_id ? { kanbanStageId: row.kanban_stage_id } : {}),
+    order: row.sort_order,
+    isArchived: row.archived,
+    updatedAt: Number(row.updated_at_ms),
+  }));
+}
+
 async function boardTasks(port: ActorQueryPort, board: BoardIdentity, lock = false): Promise<StoredWorkbenchTask[]> {
-  if (lock) {
-    await port.query(`
-      SELECT id FROM projed_core.wbs_items
-       WHERE tenant_id = $1::uuid AND project_id = $2::uuid
-       ORDER BY id FOR UPDATE
-    `, [board.tenantId, board.id]);
-  }
+  if (lock) await lockBoardTaskRows(port, board);
   const result = await port.query<{
     legacy_task_id: string; parent_legacy_id: string | null; title: string; detail_notes: unknown;
     description: string | null; status: TaskStatus; assignee_ids: string[]; collaborator_ids: string[];
@@ -429,7 +460,7 @@ async function resolveBoardParent(
        AND (id::text = $3 OR legacy_task_id = $3)
      LIMIT 2
   `, [board.tenantId, board.id, parentRef]);
-  if (result.rows.length !== 1) notFound();
+  if (result.rows.length !== 1) throw new KernelError('TASK_PLACEMENT_TARGET_UNAVAILABLE', 'Task placement parent is unavailable', 404);
   return result.rows[0]!.id;
 }
 
@@ -445,7 +476,7 @@ async function assertAssignments(port: ActorQueryPort, board: BoardIdentity, use
        AND member.user_id = ANY($3::uuid[]) AND tenant_member.status = 'active'
   `, [board.tenantId, board.id, unique]);
   if (new Set(result.rows.map(row => row.user_id)).size !== unique.length) {
-    invalid('Task assignments must be active target-board members');
+    throw new KernelError('TASK_PLACEMENT_ASSIGNMENTS_INVALID', 'Task assignments must be active target-board members', 400);
   }
 }
 
@@ -457,7 +488,9 @@ async function resolveTagIds(port: ActorQueryPort, board: BoardIdentity, refs: s
   `, [board.tenantId, refs]);
   const byRef = new Map<string, string>();
   result.rows.forEach(row => { byRef.set(row.id, row.id); byRef.set(row.legacy_tag_id, row.id); });
-  if (refs.some(ref => !byRef.has(ref))) invalid('Task tags are unavailable in the target workspace');
+  if (refs.some(ref => !byRef.has(ref))) {
+    throw new KernelError('TASK_PLACEMENT_TAGS_INVALID', 'Task tags are unavailable in the target workspace', 400);
+  }
   return refs.map(ref => byRef.get(ref)!);
 }
 
@@ -642,13 +675,17 @@ export class TaskWorkbenchRepository {
     await port.authorizeTaskPlacement(target.tenantId, target.id, 'to_board');
     await port.query("SELECT pg_advisory_xact_lock(hashtextextended('projed:placement:board:' || $1, 0))", [target.id]);
     const unplaced = (await listUnplacedRows(port, true)).map(taskFromUnplacedRow);
+    const root = unplaced.find(task => task.id === command.rootTaskId);
+    if (!root) {
+      throw new KernelError('TASK_PLACEMENT_SOURCE_UNAVAILABLE', 'Task is unavailable in the current account workbench', 404);
+    }
     assertExactSubtree(command, unplaced);
-    const root = unplaced.find(task => task.id === command.rootTaskId)!;
     const sourceParentId = root.parentId;
     const sourceSiblings = unplaced
       .filter(task => task.parentId === sourceParentId && !command.expectedSubtreeIds.includes(task.id))
       .sort((left, right) => left.order - right.order || left.id.localeCompare(right.id));
-    const targetTasks = await boardTasks(port, target, true);
+    await lockBoardTaskRows(port, target);
+    const targetTasks = await boardPlacementTasks(port, target);
     const targetParentStorageId = await resolveBoardParent(port, target, command.destination.parentId);
     const destinationSiblings = targetTasks
       .filter(task => task.parentId === command.destination.parentId && !task.isArchived)
@@ -721,7 +758,7 @@ export class TaskWorkbenchRepository {
     }
     await bumpRevision(port, target);
     await logPlacement(port, target, command, 'to_board');
-    const afterBoard = await boardTasks(port, target);
+    const afterBoard = await boardPlacementTasks(port, target);
     const afterUnplaced = (await listUnplacedRows(port)).map(taskFromUnplacedRow);
     const canonicalNodes = [
       ...afterBoard.filter(task => command.expectedSubtreeIds.includes(task.id)

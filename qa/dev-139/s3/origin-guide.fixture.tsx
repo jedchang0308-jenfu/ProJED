@@ -7,7 +7,7 @@ import { getPwaInstallContext, type PwaInstallPlatform } from '../../../src/serv
 // A local review fixture, never imported by a production entry point.
 // It does not navigate, authenticate, install, call APIs or read business stores.
 const targetOrigin = 'https://projed-entry-preview.invalid';
-const targetLabel = '新的 ProJED 網址（尚未啟用）';
+const targetLabel = '新的 ProJet 網址（尚未啟用）';
 const accounts = {
   original: { id: 'preview-original', label: 'jed@example.test' },
   other: { id: 'preview-other', label: 'collaborator@example.test' },
@@ -55,7 +55,7 @@ export function OriginGuidePreview() {
   useEffect(() => () => guide.dispose(), [guide]);
 
   return <div className="preview-root">
-    <header className="preview-header"><strong>ProJED</strong><span>新網址與安裝引導預覽</span></header>
+    <header className="preview-header"><strong>ProJet</strong><span>新網址與安裝引導預覽</span></header>
     <p className="preview-boundary">僅使用測試資料；登入、開啟新網址與安裝都是模擬，不會切換正式網址或搬動資料。</p>
     <div className="preview-layout"><main>
       {show ? <OriginSwitchGuideView key={guide.key + reset} guide={guide} accountLabel={accounts[account].label}
@@ -65,7 +65,7 @@ export function OriginGuidePreview() {
     </main><aside><details open={window.innerWidth > 900}>
       <summary>試看看不同情況</summary><div className="preview-controls">
         <label>要更換哪個程式<select aria-label="要更換哪個程式" value={entry} onChange={event => { setEntry(event.target.value as GuideEntry); setShow(true); }}>
-          <option value="main">ProJED 主程式</option><option value="quick">ProJED 建待辦</option></select></label>
+          <option value="main">ProJet 主程式</option><option value="quick">ProJet-快記</option></select></label>
         <label>原本使用的帳號<select aria-label="原本使用的帳號" value={account} onChange={event => { setAccount(event.target.value as keyof typeof accounts); setShow(true); }}>
           <option value="original">jed@example.test</option><option value="other">collaborator@example.test</option></select></label>
         <label>記事保存情況<select aria-label="記事保存情況" value={draft} onChange={event => { scenarios.draft = event.target.value as DraftScenario; setDraft(scenarios.draft); }}>

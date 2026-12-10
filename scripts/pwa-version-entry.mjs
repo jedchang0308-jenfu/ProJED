@@ -40,7 +40,7 @@ export async function bootPinnedVersion(latestVersion, entryPath) {
     panel.id = 'projed-entry-recovery';
     panel.setAttribute('role', 'alert');
     panel.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#f8fafc;color:#0f172a;padding:10vh 8vw;font:16px/1.7 system-ui;overflow:auto';
-    const heading = document.createElement('h1'); heading.textContent = 'ProJED 載入未完成';
+    const heading = document.createElement('h1'); heading.textContent = 'ProJet 載入未完成';
     const detail = document.createElement('p'); detail.textContent = message;
     const retry = document.createElement('button'); retry.textContent = '重試原版本';
     retry.onclick = () => {
@@ -120,8 +120,9 @@ export async function bootPinnedVersion(latestVersion, entryPath) {
 }
 
 export function createPinnedEntryHtml(version, entryPath) {
-  return '<!doctype html><html lang="zh-Hant"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>ProJED</title>'
-    + '<link rel="manifest" href="' + (entryPath.startsWith('quick-task/') ? '/quick-task/manifest.webmanifest' : '/manifest.webmanifest') + '"></head><body><p role="status">正在載入 ProJED…</p><noscript>請啟用 JavaScript 以載入您已採用的版本。</noscript><script>('
+  const entryTitle = entryPath.startsWith('quick-task/') ? 'ProJet-快記' : 'ProJet';
+  return '<!doctype html><html lang="zh-Hant"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>' + entryTitle + '</title>'
+    + '<link rel="manifest" href="' + (entryPath.startsWith('quick-task/') ? '/quick-task/manifest.webmanifest' : '/manifest.webmanifest') + '"></head><body><p role="status">正在載入 ' + entryTitle + '…</p><noscript>請啟用 JavaScript 以載入您已採用的版本。</noscript><script>('
     + bootPinnedVersion.toString() + ')(' + JSON.stringify(version) + ',' + JSON.stringify(entryPath) + ');</script></body></html>\n';
 }
 

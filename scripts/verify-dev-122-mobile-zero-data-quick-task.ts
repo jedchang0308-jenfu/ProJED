@@ -77,7 +77,7 @@ check('S02', !quickMain.includes("from '../App'") && !quickMain.includes("from '
 check('S03', quickManifest.id === '/quick-task/'
   && quickManifest.start_url === '/quick-task/'
   && quickManifest.scope === '/quick-task/'
-  && quickManifest.name === 'ProJED-建待辦'
+  && quickManifest.name === 'ProJet-快記'
   && quickManifest.short_name === quickManifest.name
   && quickManifest.display === 'standalone'
   && quickManifest.icons?.some(icon => icon.src === '/icons/projed-quick-task-icon-brand-20260929-192.png' && icon.sizes === '192x192' && icon.type === 'image/png')
@@ -114,8 +114,8 @@ check('S15', rootManifest.id === '/'
   && rootManifest.scope === '/'
   && rootManifest.shortcuts?.filter(shortcut => shortcut.url === '/quick-task/').length === 1
   && quickShortcut !== undefined
-  && quickShortcut.name === 'ProJED-建待辦'
-  && quickShortcut.short_name === 'ProJED-建待辦'
+  && quickShortcut.name === 'ProJet-快記'
+  && quickShortcut.short_name === 'ProJet-快記'
   && quickShortcut.description === '直接輸入一筆待辦'
   && quickShortcut.url === '/quick-task/'
   && quickShortcut.icons?.length === 2
