@@ -71,6 +71,9 @@ export function createLocalAuth(config: RuntimeConfig, database: RuntimeDatabase
       `, [hash(token), origin, Date.now()]);
       const row = result.rows[0];
       if (!row) throw invalid();
+      const google=typeof row.google_subject==='string';
+      if(google&&(!row.google_subject||row.identity?.googleSubject!==row.google_subject
+        ||!['personal','employee'].includes(row.identity?.principalKind)))throw invalid();
       const persistent=row.local_session_policy==='local-unbounded';
       if(persistent&&(eligibleMode===null||row.local_session_mode!==eligibleMode
         ||row.session_version!==3||!central&&row.local_session_mode!=='solo'))throw invalid();
@@ -91,6 +94,7 @@ export function createLocalAuth(config: RuntimeConfig, database: RuntimeDatabase
       const guard = await client.query('SELECT 1 FROM projed_core.account_authorization_guards WHERE local_user_id=$1 AND active AND revision=$2',[row.local_user_id,row.revision]);
       if (guard.rowCount !== 1) throw invalid();
       return { principalId: row.identity.principalId, localUserId: row.local_user_id,
+        ...(google?{principalKind:row.identity.principalKind as 'personal'|'employee',googleSubject:row.google_subject}:{}),
         contextId: row.context_id, entry: row.entry, accountGuardRevision: row.revision,
         expiresAtMs: persistent?Math.min(Date.now()+60_000,
           row.permission_snapshot?.employeeLink?.validUntilMs??Number.MAX_SAFE_INTEGER,
