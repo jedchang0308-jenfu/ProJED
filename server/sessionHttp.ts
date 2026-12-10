@@ -154,7 +154,7 @@ export function createSessionHttpDispatcher(
         }
         const sessionInfo = resolveSessionInfo ? await resolveSessionInfo(request, actor) : undefined;
         const expiresAtMs = sessionInfo?.expiresAtMs ?? actor.expiresAtMs;
-        if (!Number.isSafeInteger(expiresAtMs) || expiresAtMs <= Date.now()) {
+        if (!Number.isSafeInteger(expiresAtMs) || (actor.localSessionPolicy!=='local-unbounded'&&expiresAtMs <= Date.now())) {
           throw new KernelError('ACTOR_INVALID', 'Session is invalid or expired', 401);
         }
         return {
@@ -174,7 +174,7 @@ export function createSessionHttpDispatcher(
       }
       const sessionInfo = resolveSessionInfo ? await resolveSessionInfo(request, actor) : undefined;
       const expiresAtMs = sessionInfo?.expiresAtMs ?? actor.expiresAtMs;
-      if (!Number.isSafeInteger(expiresAtMs) || expiresAtMs <= Date.now()) {
+      if (!Number.isSafeInteger(expiresAtMs) || (actor.localSessionPolicy!=='local-unbounded'&&expiresAtMs <= Date.now())) {
         throw new KernelError('ACTOR_INVALID', 'Session is invalid or expired', 401);
       }
       return {

@@ -23,6 +23,8 @@ export interface LocalGoogleProof {
   issuer: string;
   audience: 'projed';
   source: 'google';
+  googleSubject: string;
+  principalKind: 'employee'|'personal';
   identity: {identityIssuer:string;identitySubject:string;principalId:string;employeeId:string|null};
   mappingRevision: string;
   authState: {authEpoch:number;revokedBefore:string|null};
@@ -92,11 +94,15 @@ export function parseCentralProof(value: unknown, binding: CentralBinding): Cent
  * translate identitySubject into ProJED's immutable googleSubject mapping key. */
 export function parseLocalGoogleProof(value: unknown, binding: CentralBinding): LocalGoogleProof {
   if (!exact(value, ['contractVersion','issuer','audience','source','identity','mappingRevision',
-    'authState','authenticatedAt','issuedAt','expiresAt','sourceSessionExpiresAt','sessionPolicy','googleProof','authorization'])
+    'authState','authenticatedAt','issuedAt','expiresAt','sourceSessionExpiresAt','sessionPolicy','googleProof','googleSubject','principalKind','authorization'])
     || value.contractVersion!=='jenfu.local-google-handoff.v1' || value.issuer!==binding.brokerOrigin+'/api/sso'
     || value.audience!=='projed' || value.source!=='google' || value.sourceSessionExpiresAt!==null
     || !exact(value.identity,['identityIssuer','identitySubject','principalId','employeeId'])
-    || typeof value.identity.identityIssuer!=='string' || !/^[A-Za-z0-9:._-]{1,255}$/.test(value.identity.identityIssuer)
+    || typeof value.identity.identityIssuer!=='string' || !value.identity.identityIssuer || value.identity.identityIssuer.length>2048
+    || value.authorization!==null || typeof value.googleSubject!=='string' || !value.googleSubject
+    || value.googleSubject.length>255 || value.googleSubject.trim()!==value.googleSubject || /[\u0000-\u001f\u007f]/.test(value.googleSubject)
+    || (value.principalKind!=='employee'&&value.principalKind!=='personal')
+    || (value.principalKind==='employee'?!(typeof value.identity.employeeId==='string'&&value.identity.employeeId.length>0):value.identity.employeeId!==null)
     || typeof value.identity.identitySubject!=='string' || !/^[A-Za-z0-9:._-]{1,255}$/.test(value.identity.identitySubject)
     || typeof value.identity.principalId!=='string' || !/^[A-Za-z0-9:._-]{1,255}$/.test(value.identity.principalId)
     || !(value.identity.employeeId===null || typeof value.identity.employeeId==='string' && value.identity.employeeId.length>0)

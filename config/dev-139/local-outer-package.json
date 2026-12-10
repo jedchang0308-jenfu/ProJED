@@ -1,0 +1,7 @@
+{
+  "name": "projed-local-entry",
+  "private": true,
+  "scripts": {
+    "dev:local": "npm --prefix ./ProJED run dev:local --"
+  }
+}

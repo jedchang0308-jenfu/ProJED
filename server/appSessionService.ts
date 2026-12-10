@@ -505,9 +505,17 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
       invalidSession();
     }
     const employeeLink=stored.permissionSnapshot?.employeeLink;
+    let qualificationExpiresAtMs=Number.MAX_SAFE_INTEGER;
     if(employeeLink&&typeof employeeLink==='object'&&'validUntilMs' in employeeLink){
       const validUntilMs=employeeLink.validUntilMs;
       if(typeof validUntilMs!=='number'||!Number.isSafeInteger(validUntilMs)||validUntilMs<=nowMs)invalidSession();
+      qualificationExpiresAtMs=Math.min(qualificationExpiresAtMs,validUntilMs);
+    }
+    const administration=stored.permissionSnapshot?.applicationAdministration;
+    if(administration&&typeof administration==='object'){
+      const expiresAtMs=(administration as Record<string,unknown>).expiresAtMs;
+      if(typeof expiresAtMs!=='number'||!Number.isSafeInteger(expiresAtMs)||expiresAtMs<=nowMs)invalidSession();
+      qualificationExpiresAtMs=Math.min(qualificationExpiresAtMs,expiresAtMs);
     }
     const identity = stored.identity;
     let mappingResult: unknown;
@@ -535,7 +543,7 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
       sessionTokenHash: stored.tokenHash,
       entry: stored.entry,
       contextId: stored.contextId,
-      expiresAtMs: localPersistent ? actorNowMs+60_000 : Math.min(
+      expiresAtMs: localPersistent ? Math.min(actorNowMs+60_000,qualificationExpiresAtMs) : Math.min(
         stored.expiresAtMs, stored.rememberedDevice ? stored.expiresAtMs : identity.sourceSessionExpiresAtMs,
         actorNowMs + PLATFORM_PRINCIPAL_STATE_MAX_READ_AGE_MS),
       accountGuardRevision: stored.accountGuardRevision,

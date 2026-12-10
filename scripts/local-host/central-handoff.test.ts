@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseCentralProof, parseLocalGoogleProof, validateCentralBinding } from './central-handoff.js';
 import {assertCentralAuthority,authorityOwnerConnection,authorityDailyOwnerConnection} from './central-authority.js';
+import {localGoogleVerificationProof} from './google-session.js';
+import {parsePlatformHandoffV4} from '../../server/platformHandoff.js';
 const binding = {brokerOrigin:'http://localhost:22400',callerToken:'a'.repeat(43)};
 test('owner preparation never rewrites daily, remote or wrong-role credentials',()=>{
   const valid={migratorUrl:'postgresql://postgres:synthetic@127.0.0.1:53461/jenfu_local_shared_daily'};
@@ -77,6 +79,7 @@ test('synthetic issuer clock margin preserves strict future-issued rejection',t 
 function localGoogleProof(secondFactor:'totp'|null=null) {
   const now=Date.now();
   return {contractVersion:'jenfu.local-google-handoff.v1',issuer:binding.brokerOrigin+'/api/sso',audience:'projed',source:'google',
+    googleSubject:'immutable-google-1',principalKind:'personal',
     identity:{identityIssuer:'urn:jenfu:google-local',identitySubject:'firebase-user-1',principalId:'principal-1',employeeId:null},
     mappingRevision:'1',authState:{authEpoch:1,revokedBefore:null},authenticatedAt:new Date(now-1000).toISOString(),
     issuedAt:new Date(now).toISOString(),expiresAt:new Date(now+60000).toISOString(),sourceSessionExpiresAt:null,
@@ -94,7 +97,24 @@ test('exact local Google variant preserves both existing second-factor values an
     {...localGoogleProof(),sourceSessionExpiresAt:new Date(Date.now()+3600000).toISOString()},
     {...localGoogleProof(),googleProof:{...localGoogleProof().googleProof,extra:true}},
     {...localGoogleProof(),authState:{authEpoch:1,revokedBefore:'not-an-iso-instant'}},
+    {...localGoogleProof(),googleSubject:undefined},
+    {...localGoogleProof(),principalKind:'employee'},
+    {...localGoogleProof(),principalKind:'unknown'},
   ]) assert.throws(()=>parseLocalGoogleProof(invalid,binding));
+});
+
+test('local Google qualification uses native exact proof format and preserves immutable owner identity and factors',()=>{
+  for(const factor of [null,'totp'] as const){
+    const wire={...localGoogleProof(factor),identity:{...localGoogleProof().identity,identityIssuer:'https://accounts.google.com'}};
+    const native=localGoogleVerificationProof(wire,binding);
+    const pin={contractVersion:'jenfu.sso-handoff.v4' as const,issuer:wire.issuer,audience:'projed' as const,manifestSha256:'a'.repeat(64)};
+    const parsed=parsePlatformHandoffV4(native,pin,Date.now(),'development');
+    assert.equal(parsed.identity.googleSubject,wire.googleSubject);
+    assert.equal(parsed.identity.principalKind,'personal');
+    assert.equal(parsed.authentication.secondFactor,factor);
+    assert.equal(parsed.expiresAt,wire.expiresAt);
+    assert.equal(parsed.sourceSessionExpiresAt,wire.expiresAt);
+  }
 });
 
 

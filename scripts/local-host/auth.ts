@@ -39,7 +39,7 @@ function localSessionMode(config:RuntimeConfig,origin:string,central?:CentralBin
 
 export function createLocalAuth(config: RuntimeConfig, database: RuntimeDatabase, origin: string, central?: CentralBinding) {
   if (central) validateCentralBinding(central);
-  const launcherMode=central?'joint':'solo';
+  const launcherMode:'joint'|'solo'=central?'joint':'solo';
   const eligibleMode=localSessionMode(config,origin,central);
   const cookieContext = { environment: 'development' as const, publicOrigin: origin, localSessionMode:launcherMode };
   const store = new PostgresAppSessionStore(database);
@@ -92,7 +92,9 @@ export function createLocalAuth(config: RuntimeConfig, database: RuntimeDatabase
       if (guard.rowCount !== 1) throw invalid();
       return { principalId: row.identity.principalId, localUserId: row.local_user_id,
         contextId: row.context_id, entry: row.entry, accountGuardRevision: row.revision,
-        expiresAtMs: persistent?Date.now()+60_000:Number(row.expires_at_ms), sessionTokenHash: hash(token),
+        expiresAtMs: persistent?Math.min(Date.now()+60_000,
+          row.permission_snapshot?.employeeLink?.validUntilMs??Number.MAX_SAFE_INTEGER,
+          row.permission_snapshot?.applicationAdministration?.expiresAtMs??Number.MAX_SAFE_INTEGER):Number(row.expires_at_ms), sessionTokenHash: hash(token),
         ...(persistent?{localSessionPolicy:'local-unbounded' as const,localSessionMode:row.local_session_mode as 'solo'|'joint'}:{}) };
     });
   }
@@ -236,10 +238,10 @@ export function createLocalAuth(config: RuntimeConfig, database: RuntimeDatabase
           if (text.length > 32768) throw invalid();
           const wire = JSON.parse(text);
           if (wire.contractVersion === 'jenfu.local-google-handoff.v1') {
-            const localGoogle=parseLocalGoogleProof(wire,central);
-            // This wire currently omits ProJED's immutable googleSubject mapping key.
-            // Never substitute email or infer it from identitySubject.
-            if (!('googleSubject' in localGoogle.identity)) throw invalid();
+            parseLocalGoogleProof(wire,central);
+            if(eligibleMode!=='joint')throw invalid();
+            return googleCallback(database,origin,central,wire,
+              {entry:'main',code,codeVerifier:pending.codeVerifier!,callbackOrigin:origin},'joint',true).dispatchAuth(request,requestId);
           }
           if (wire.contractVersion === 'jenfu.sso-handoff.v4') {
             const google = googleCallback(database,origin,central,wire,

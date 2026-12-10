@@ -3,6 +3,7 @@ import { execFileSync, fork } from "node:child_process";
 import { once } from "node:events";
 import {
   copyFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -326,13 +327,18 @@ test(
   },
 );
 
-test("outer npm wrapper forwards default, solo, joint and native status without legacy fallback", () => {
+test("versioned outer npm wrapper forwards default, solo, joint and native status without legacy fallback", () => {
   const dir = fixture();
   const outer = mkdtempSync(join(tmpdir(), "dev021-outer-"));
   writeFileSync(
     join(outer, "package.json"),
-    readFileSync(join(root, "../package.json")),
+    readFileSync(join(root, "config/dev-139/local-outer-package.json")),
   );
+  const actualOuter=join(root,'../package.json');
+  if(existsSync(actualOuter)){
+    const actual=JSON.parse(readFileSync(actualOuter,'utf8'));
+    if(actual.name==='projed-local-entry')assert.deepEqual(actual,JSON.parse(readFileSync(join(outer,'package.json'),'utf8')));
+  }
   fsForOuter.cpSync(dir, join(outer, "ProJED"), { recursive: true });
   try {
     for (const input of [[], ["solo"], ["joint"]]) {
@@ -403,9 +409,10 @@ test("real Vite survives supervisor stdin EOF and exits only after native IPC cl
   writeFileSync(
     join(dir, host),
     `
-    import {writeFileSync} from 'node:fs';
+    import {writeFileSync,realpathSync} from 'node:fs';
     const {createServer}=await import(${JSON.stringify(viteUrl)});
-    const vite=await createServer({configFile:false,envFile:false,server:{host:'127.0.0.1',port:0,strictPort:true,open:false}});
+    const root=realpathSync(process.cwd());
+    const vite=await createServer({root,configFile:false,envFile:false,server:{fs:{allow:[root]},host:'127.0.0.1',port:0,strictPort:true,open:false}});
     await vite.listen();
     let closing=false;
     async function close(){if(closing)return;closing=true;await vite.close();writeFileSync(${JSON.stringify(marker)},'native cleanup');process.exit(0);}
@@ -453,8 +460,9 @@ test("real Vite survives supervisor stdin EOF and exits only after native IPC cl
       "inherited stdin EOF must not exit the Vite process",
     );
     const response = await fetch(origin);
-    assert.equal(response.status, 200);
-    assert.match(await response.text(), /owned EOF regression/);
+    const body=await response.text();
+    assert.equal(response.status, 200,body);
+    assert.match(body, /owned EOF regression/);
     assert.equal(receipt(npmControl(dir, "solo", "--status")).state, "running");
     child.send("shutdown");
     const [code] = await exited;

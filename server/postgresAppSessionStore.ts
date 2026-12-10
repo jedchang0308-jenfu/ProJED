@@ -65,13 +65,11 @@ function session(row: QueryResultRow): StoredAppSession {
   const policy = row.local_session_policy ?? 'source-bound';
   const mode = row.local_session_mode ?? null;
   const localPersistent=policy==='local-unbounded';
-  if ((proof.contractVersion !== 'jenfu.sso-handoff.v4'
-      && !(localPersistent && proof.contractVersion==='jenfu.local-google-handoff.v1')) || proof.audience !== 'projed'
+  if (proof.contractVersion !== 'jenfu.sso-handoff.v4' || proof.audience !== 'projed'
       || proof.googleSubject !== row.google_subject || (row.session_version !== 2 && !localPersistent && expiresAtMs > proof.sourceSessionExpiresAtMs)
       || (row.session_version !== undefined && row.session_version !== 1 && row.session_version !== 2 && row.session_version !== 3)
       || (policy === 'source-bound' && mode !== null)
       || (policy === 'local-unbounded' && (row.session_version !== 3 || (mode !== 'solo' && mode !== 'joint')))
-      || (localPersistent && proof.contractVersion!=='jenfu.local-google-handoff.v1')
       || (row.session_version===3&&policy!=='local-unbounded')
       || (policy !== 'source-bound' && policy !== 'local-unbounded')) unavailable();
   return Object.freeze({
@@ -319,7 +317,7 @@ export class PostgresAppSessionStore implements AppSessionStore {
       if (expiresAtMs <= this.#now()) throw new KernelError('IDENTITY_INVALID','Employee relationship expired before login completed',401);
       const localPersistent=input.localSessionMode!==undefined;
       if(localPersistent){
-        if(input.localSessionMode!=='joint'||intent.rememberDevice||proof.contractVersion!=='jenfu.local-google-handoff.v1')conflict();
+        if(input.localSessionMode!=='joint'||intent.rememberDevice)conflict();
         await client.query("SELECT set_config('projed.local_session_policy',$1,true),set_config('projed.local_session_mode',$2,true)",
           ['jenfu.local-session-policy.v1',input.localSessionMode]);
       }
