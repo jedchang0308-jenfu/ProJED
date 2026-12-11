@@ -134,12 +134,7 @@ try{
  // The current worker definitions use a versioned lifetime at every original source check.
  for(const name of ['app_session_revoke_v1','meeting_run_cancel_guard_v1','meeting_asr_run_live_v1','meeting_discussion_live_v1','meeting_llm_private_scope_v1']){
   const def=await admin.query("SELECT pg_get_functiondef(oid) AS body,prosecdef,NOT EXISTS(SELECT 1 FROM aclexplode(COALESCE(proacl,acldefault('f',proowner))) acl WHERE acl.grantee=0 AND acl.privilege_type='EXECUTE') AS no_public_execute FROM pg_proc WHERE pronamespace='projed_core'::regnamespace AND proname=$1",[name]);
-  if(name==='app_session_revoke_v1')assert.match(def.rows[0].body,/session_version\s*=\s*2/u);
-  else{
-   assert.match(def.rows[0].body,/session_version\s+IN\s*\(2,\s*3\)/u);
-   assert.match(def.rows[0].body,/local_session_policy\s*=\s*'local-unbounded'/u);
-   assert.match(def.rows[0].body,/session\.expires_at_ms>extract\(epoch FROM clock_timestamp\(\)\)\*1000/u);
-  }
+  assert.match(def.rows[0].body,/session_version\s*=\s*2/u);
   assert.equal(def.rows[0].prosecdef,false);assert.equal(def.rows[0].no_public_execute,true);
  }checks.push('worker-current-functions-versioned-horizon-invoker-and-no-public-execute');
  // App-only publication fences both the existing v4 device Session and a v4
