@@ -8,7 +8,7 @@ import {execFileSync} from 'node:child_process';
 import pg from 'pg';
 import {sha256} from '../../server/config.js';
 import {seedLocalWorkspace,seedCentralPeople,type CentralPerson} from './accounts.js';
-import {authorityOwnerConnection,authorityDailyOwnerConnection,ensureCentralAuthoritySchema,ensureLocalSessionPolicySchema,reconcileCentralPeople} from './central-authority.js';
+import {authorityOwnerConnection,authorityDailyOwnerConnection,ensureCentralAuthoritySchema,reconcileCentralPeople} from './central-authority.js';
 
 const args=process.argv.slice(2);
 const daily=args.includes('--daily');
@@ -140,7 +140,6 @@ try {
       await client.query('ALTER FUNCTION projed_contract.invalidate_test_sessions_v1(text,text,text,text,bigint,text,bigint) OWNER TO projed_owner_disposable');
     }
     await ensureCentralAuthoritySchema(client);
-    await ensureLocalSessionPolicySchema(client);
     if(files[1]){
       const people=JSON.parse(readFileSync(files[1]!,'utf8')) as CentralPerson[];
       await seedCentralPeople(client,people,true);
