@@ -89,6 +89,18 @@ export class CollaborationReadRepository {
   }
 
   async listResourceRevisions(port: ActorQueryPort): Promise<DomainResourceRevision[]> {
+    // Only an ordinary App Session has an exhaustive set of board IDs. Global
+    // administrators and snapshot-free disposable actors use the full RLS read.
+    const scope = await port.query<{ workspaces: string[]; boards: string[] }>(`
+      WITH snapshot AS MATERIALIZED (
+        SELECT nullif(current_setting('projed.session_permissions', true), '')::jsonb AS permissions
+      )
+      SELECT ARRAY(SELECT jsonb_array_elements_text(permissions->'visibleWorkspaces')) AS workspaces,
+             ARRAY(SELECT jsonb_object_keys(permissions->'boards')) AS boards
+        FROM snapshot
+       WHERE permissions IS NOT NULL AND NOT projed_core.actor_is_application_admin_v1()
+    `);
+    const visible = scope.rows[0];
     const result = await port.query<{
       legacy_workspace_id: string; legacy_board_id: string | null;
       revision: string; updated_at_ms: string;
@@ -100,8 +112,10 @@ export class CollaborationReadRepository {
         JOIN projed_core.tenants tenant ON tenant.id = revision.tenant_id
         LEFT JOIN projed_core.projects project
           ON project.tenant_id = revision.tenant_id AND project.id = revision.project_id
+       ${visible ? `WHERE revision.tenant_id = ANY($1::uuid[])
+          AND (revision.project_id IS NULL OR revision.project_id = ANY($2::uuid[]))` : ''}
        ORDER BY tenant.legacy_workspace_id, project.legacy_board_id NULLS FIRST
-    `);
+    `, visible ? [visible.workspaces, visible.boards] : []);
     return result.rows.map(row => ({
       workspaceId: row.legacy_workspace_id,
       ...(row.legacy_board_id === null ? {} : { boardId: row.legacy_board_id }),

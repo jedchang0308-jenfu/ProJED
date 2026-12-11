@@ -11,7 +11,7 @@ try {
   const roles=(await lease.client.query('SELECT session_user::text AS login,current_user::text AS runtime')).rows[0];
   assert.deepEqual(roles,{login:'projed_local_runtime_login',runtime:'projed_runtime_disposable'});
   assert.equal((await lease.client.query("SELECT rolcanlogin FROM pg_roles WHERE rolname=current_user")).rows[0].rolcanlogin,false);
-  const owner=await lease.client.query('SELECT * FROM orgmaster_contract.v_projed_application_administrators_v1 LIMIT 0');
+  const owner=await lease.client.query('SELECT * FROM orgmaster_contract.read_projed_application_administrators_v1(NULL::text,NULL::text) LIMIT 0');
   assert.equal(owner.fields.length,18);
   await assert.rejects(lease.client.query("UPDATE projed_core.account_authorization_guards SET active=false"),error=>error.code==='42501');
 }finally {lease.release();await database.end();}

@@ -11,6 +11,7 @@ import { runActorTransaction,type ServerActorV1 } from '../../../server/actorTra
 import type { ProducerVerifiedIdentity } from '../../../server/identityConsumer.js';
 import { publishSyntheticPrincipalState } from '../s2/principalStateFixture.js';
 import { readApplicationAdministrator } from '../../../server/applicationAdministration.js';
+import { CollaborationReadRepository } from '../../../server/collaborationRead.js';
 
 const config=loadRuntimeConfig();const database=new RuntimeDatabase(config);const store=new PostgresAppSessionStore(database);
 assert.equal(config.env,'disposable');assert.match(config.binding.databaseName,/^dev139_s3_[a-f0-9]{32}$/u);
@@ -25,20 +26,25 @@ async function enroll(entry:'main'|'quick',rememberDevice=true,shortSource=false
  const now=Date.now();const origin=entry==='main'?'https://projed.example.invalid':'https://quick.example.invalid';
  const row:StoredLoginIntent={tokenHash:hash(),stateHash:hash(),entry,publicOrigin:origin,returnPath:'/',oldSessionHash:null,
  codeVerifier:randomBytes(32).toString('base64url'),status:'pending',claimHash:null,completedSessionHash:null,expiresAtMs:now+300000,rememberDevice};
- const proof:ProducerVerifiedIdentity={contractVersion:'jenfu.sso-handoff.v4',manifestSha256:'c5471fa9686566cf2ecb42f6f78f52eed5188e36bcfd8208609a96fc0f829e6a',
+ const issueProof=(issued:number):ProducerVerifiedIdentity=>({contractVersion:'jenfu.sso-handoff.v4',manifestSha256:'c5471fa9686566cf2ecb42f6f78f52eed5188e36bcfd8208609a96fc0f829e6a',
  issuer:'https://platform.example.invalid/api/sso',audience:'projed',identityIssuer:'https://securetoken.google.com/local-test',identitySubject:'firebase-a',
  principalId:'principal:a',principalKind:'personal',employeeId:null,googleSubject:'synthetic-google-a',authEpoch:1,authenticatedAtMs:now-60000,
- revokedBeforeMs:null,issuedAtMs:now-1000,expiresAtMs:now+(shortSource?1000:60000),currentStateExpiresAtMs:now+(shortSource?1000:10000),
- sourceSessionExpiresAtMs:now+(shortSource?2000:8*60*60*1000),mappingRevision:'12'};
- await publishSyntheticPrincipalState(config,proof);await targetStore.begin(row);const claim=hash();await targetStore.claim(row.tokenHash,row.stateHash,claim,Date.now());
+ revokedBeforeMs:null,issuedAtMs:issued-1000,expiresAtMs:issued+(shortSource?1000:60000),currentStateExpiresAtMs:issued+(shortSource?1000:10000),
+ sourceSessionExpiresAtMs:issued+(shortSource?2000:8*60*60*1000),mappingRevision:'12'});
+ await publishSyntheticPrincipalState(config,issueProof(now));await targetStore.begin(row);const claim=hash();await targetStore.claim(row.tokenHash,row.stateHash,claim,Date.now());
+ // Issue the short-lived fixture handoff after owner state and login intent setup.
+ const proof=issueProof(Date.now());
  return targetStore.complete({tokenHash:row.tokenHash,stateHash:row.stateHash,claimHash:claim,sessionTokenHash:hash(),entry,contextId:randomUUID(),identity:proof,nowMs:Date.now()});
 }
 try{
  await database.assertRuntimeBoundary(config.profile.migrations.map(({version,path})=>({version,checksum:sha256(readFileSync(path))})));
  await admin.connect();checks.push('forward-migration-0054-runtime-ledger');
- const main=await enroll('main',true,true);const quick=await enroll('quick',true,true);const legacy=await enroll('main',false);
+ const mainStarted=Date.now();
+ const main=await enroll('main',true,true);
+ assert.ok(main.expiresAtMs>=mainStarted+REMEMBERED_DEVICE_TTL_MS && main.expiresAtMs<=Date.now()+REMEMBERED_DEVICE_TTL_MS);
+ const quick=await enroll('quick',true,true);const legacy=await enroll('main',false);
  assert.equal(main.rememberedDevice,true);assert.equal(quick.rememberedDevice,true);assert.equal(legacy.rememberedDevice,undefined);
- assert.ok(main.expiresAtMs>=Date.now()+REMEMBERED_DEVICE_TTL_MS-2000);assert.equal(legacy.expiresAtMs,legacy.identity.sourceSessionExpiresAtMs);
+ assert.equal(legacy.expiresAtMs,legacy.identity.sourceSessionExpiresAtMs);
  const snapshotBefore=await admin.query('SELECT identity,permission_snapshot,created_resource_permissions FROM projed_core.app_sessions WHERE token_hash=$1',[main.tokenHash]);
  checks.push('opt-in-main-quick-v2-and-legacy-v1');
  await wait(Math.max(0,Math.max(main.identity.sourceSessionExpiresAtMs, quick.identity.sourceSessionExpiresAtMs)-Date.now()+20));
@@ -169,6 +175,9 @@ try{
   ['principal:a','published-employee-a',randomUUID()]);
  const administratorStore=new PostgresAppSessionStore(database,{readApplicationAdministrator});
  const personalAdmin=await enroll('main',true,false,administratorStore);
+ const revisions=new CollaborationReadRepository();
+ const readRevisions=(session:typeof personalAdmin)=>runActorTransaction(database,config,actor(session),
+   port=>revisions.listResourceRevisions(port),{readOnly:true});
  assert.equal(personalAdmin.identity.principalKind,'personal');assert.equal(personalAdmin.identity.employeeId,null);
  const adminSnapshot=(await admin.query('SELECT permission_snapshot FROM projed_core.app_sessions WHERE token_hash=$1',[personalAdmin.tokenHash])).rows[0].permission_snapshot;
  assert.equal(adminSnapshot.applicationAdministration.principalId,personalAdmin.identity.principalId);
@@ -176,6 +185,8 @@ try{
  await runActorTransaction(database,config,actor(personalAdmin),async port=>{
   assert.equal((await port.query('SELECT projed_core.actor_is_application_admin_v1() allowed')).rows[0]!.allowed,true);
  });checks.push('personal-v4-explicit-appadmin-native-snapshot-without-identity-relink');
+ const adminRevisions=await readRevisions(personalAdmin);
+ assert.ok(adminRevisions.some(row=>row.workspaceId==='ws-b' && row.boardId==='board-private'));
  await admin.query('BEGIN');try{
   await admin.query("UPDATE orgmaster_contract.projed_administration_fixture_v1 SET status='revoked' WHERE principal_id=$1",[personalAdmin.identity.principalId]);
   await admin.query('SET LOCAL ROLE projed_owner_disposable');
@@ -183,10 +194,15 @@ try{
   await admin.query('COMMIT');
  }catch(error){await admin.query('ROLLBACK');throw error;}
  await assert.rejects(runActorTransaction(database,config,actor(personalAdmin),port=>port.query('SELECT 1')));
+ await assert.rejects(readRevisions(personalAdmin));
  const personalOrdinary=await enroll('main',true,false,administratorStore);
  assert.equal(personalOrdinary.identity.employeeId,null);
  const ordinarySnapshot=(await admin.query('SELECT permission_snapshot FROM projed_core.app_sessions WHERE token_hash=$1',[personalOrdinary.tokenHash])).rows[0].permission_snapshot;
  assert.equal(ordinarySnapshot.applicationAdministration,undefined);
+ const ordinaryRevisions=await readRevisions(personalOrdinary);
+ assert.ok(ordinaryRevisions.every(row=>row.boardId!=='board-private'));
+ const quickOrdinary=await enroll('quick',true,false,administratorStore);
+ assert.deepEqual(await readRevisions(quickOrdinary),ordinaryRevisions);
  checks.push('personal-v4-appadmin-revocation-keeps-global-identity-and-denies-old-snapshot');
  console.log(JSON.stringify({status:'PASS',scope:'DEV143_DEVICE_SESSION_LOCAL_ACCEPTANCE',checks}));
 }finally{await admin.end();await database.end();}

@@ -1,5 +1,39 @@
 # SPEC-139：ProJED 納入 Jenfu-Platform 的產品與技術交接契約
 
+<a id="login-callback-503"></a>
+
+## DEV-139 · 登入回呼 503 與首個看板（2026-12-11）
+
+12/11 台北時間 08:00–17:20，正式版 `projed-prod-dev145-projet-20261210-r3` 共 13 筆登入回呼。上午 12 筆 503（中位 6.17 秒），另 1 筆 303。各失敗時窗內唯一的 Platform 換碼均在回呼結束前回 200，兩服務以時間窗配對；資料庫端以 PostgreSQL 程序編號對到被取消的 SQL。這是請求筆數。14:19:45 後至觀察結束沒有新的回呼，正式登入恢復待驗。[正式請求紀錄](https://console.cloud.google.com/logs/query;query=resource.type%3D%22cloud_run_revision%22%20AND%20resource.labels.service_name%3D%22projed-prod%22;timeRange=2026-12-11T00%3A00%3A00Z%2F2026-12-11T09%3A20%3A00Z?project=jenfu-platform-prod)
+
+| 首敗位置 | 修法與責任 |
+| --- | --- |
+| 11 次 · `orgmaster_contract.v_projed_application_administrators_v1` | ProJED 呼叫時已指定本人、App，且有員工條件時一併比對。由 OrgMaster 在資料源限縮到該人；若另版 reader，ProJED 改用相容介面並比對管理員／非管理員、任期與歧義結果。[OrgMaster DEV-070 查詢契約](../../../../OrgMaster/ai-doc/specs/DEV-070-platform-super-admin-authority-contract.md#projed-admin-timeout) · [消費位置](../../server/applicationAdministration.ts) |
+| 1 次 · `platform_contract.read_projed_principal_state_v1` | Platform 分解准入關係與身分撤銷狀態的成本，ProJED 保留既有 issuer、subject、Principal、撤銷世代核對。[Platform DEV-007 修復與相容條件](../../../../Jenfu-Platform/ai-doc/specs/DEV-007-projed-onboarding.md#projed-principal-timeout) · [消費位置](../../server/platformPrincipalState.ts) |
+| 登入後 `/api/v1/scope-revisions` | 14:19:45 前 953 筆中 31 筆失敗，其後 109 筆中 0 筆失敗。獨立檢查 ProJED 的版本查詢，用實際 actor 與代表性看板數檢視 `resource_revisions`、關聯、排序及逐列權限判斷。依計畫先收窄到可見範圍或補對應索引，維持原 RLS、版本順序及隔離。此組樣本不能證明登入回呼已恢復。[版本讀取](../../server/collaborationRead.ts) |
+
+**隔離驗收。** 用候選的 ProJED 與上述兩個 reader，在相同資料、負載及現行 timeout 重播。用有看板權限的一般成員、應用管理員分別從 Platform 進 Main，完成回呼、讀本人 session、打開第一個看板並讀出正確的 scope revisions；共用登入讀取的 Quick 亦驗回原入口。比對同人在改前後的帳號、看板集合、角色及修訂值。無 App 資格、已撤權或已到期者沿原規則拒絕；有 App 資格但無該看板權的人不可讀其內容或修訂。必要身分來源不可用時不建立可用 session。
+
+**通過條件。** 在同一代表性負載下，兩條原始查詢均在現行逾時內完成，正向回呼 503、看板版本讀取失敗及越權可見各為 0；失敗分母、拒絕原因與各 owner 受測版本可追溯。分列登入至看板可用、回呼內兩支 SQL、scope-revisions 的耗時及成功數／總數。正式發布後以自然樣本分別驗回呼與看板；303 仍須有同一登入後續的 session 與看板讀回。
+
+### 12/11 ProJED 候選與原生資料庫結果
+
+- PR #101 的產品修正為 `0eac33bd`，`fe24e763` 補齊三方 HTTP 測試入口。管理員查詢改接 `orgmaster_contract.read_projed_application_administrators_v1(text,text)`，Employee 可為 NULL，原欄位驗證及多列拒絕沿用。普通 App Session 的修訂查詢先從已綁定的有效權限快照取得工作區與看板 ID，再交原 RLS 篩選。全域應用管理員及隔離無快照 actor 沿完整 RLS 路徑。
+- 現役來源 `9faf774b`、59 個 migration。發布產物來源 `d1cfb88e` 以該版本為父系，產品差異限上述兩個 server 模組。驗證來源 `c7dd3c20` 只另同步 main 既有的 CI 相依安裝順序。PR 的本機持續登入 60 版基底與正式 59 版配置均分別驗證。
+- 59 版隔離 PostgreSQL、243 個看板、3 個併發 reader，各讀 36 次。舊查詢 36/36、候選 36/36，回傳相同 4 筆修訂且受限看板均不可見。交易耗時中位數 166 → 23 ms、p95 303 → 29 ms、最大 348 → 46 ms。含 EXPLAIN 的 SQL 耗時為舊版 151.191 ms、候選兩段 0.252 + 4.498 ms。使用原 2000 ms statement timeout。
+- 59 版原生 session 矩陣通過 Main／Quick 相同修訂、管理員可見私人看板、一般人不可見、撤權後舊 session 拒絕。證據 `output/dev139-callback/release-source/output/qa/dev-139/s3/20261211T102240Z-2cc7a304/result.json`。負載計畫與逐次耗時在 `output/dev139-callback/release-source/output/dev139-callback/plans.json`。三方 HTTP consumer 應啟用 `enableAdministrationReader:true`，其 `readCounters().sqlTimings` 分別保存 administration、principal-state 與 scope-revisions 的成功狀態及耗時。
+- Cloud Build `1b09bacd-8acd-4b45-bc35-a8e9304caba1` SUCCESS，映像 digest `4cdf4a86bc6e9ed4d5fb031b103a248e0cc3c45297534db56257a4a8c647ae9d`。發布來源的原生／OCI CI `48765210500` 均成功。現役仍是 `projed-prod-dev145-projet-20261210-r3`。
+- 同一保留 PG `dev014_27aa94b27c3c4f018245`、port 65080，以 ProJED 59 版 consumer `39373604` 與乾淨 OrgMaster 產物 `68b23b9351b1e4a5f949241fe968b006d19212e4f5d9ddd2b638bd2f89c7509b` 驗證專用 v4 handler。正式型 intents／source session／authorize／token 各 4 次，回呼 4/4 為 303、後續 session 4/4 為 200。一般成員 Main／Quick 為同一帳號、可開本人第一個看板且修訂一致，另一人的看板拒絕。管理員 reader 4/4、principal-state 8/8、scope-revisions 3/3 均成功，最大 SQL 耗時分別 15.528、68.875、8.012 ms。證據 `output/dev139-callback/shared-flow-member-result.json`。此為原生 SQL／HTTP 與合成 provider 身分的隔離驗證。
+- 管理員整鏈首敗保留：共用控制 actor 在原生授予命令進行期間由 epoch 4 變為 5，命令約 125 秒後以 `IDENTITY_CONTEXT_REQUIRED` 拒絕，原生讀回未建立 ProJED 管理員資格。後續改為專屬受測人員與控制 actor，保留原 writer 與有效 epoch。專用員工建立曾達到 180 秒測試期限，讀回主列已提交，依精確身分及固定操作 ID 完成既有流程。
+- 發布仍待相依 owner 的整鏈驗收與正式契約讀回，以及發布後自然樣本。先前 App 登入意圖的 `55P03` 已以 SQL hash 與鎖 key 對到在途 lifecycle completion 持有的 App mutex，待該鎖釋放後才取得上述成功結果。失敗與原生讀回保留於同一輸出目錄。
+- 專屬 `employee-three`／`principal-managed:eb97f8a2-1203-4222-a938-8d3aac498f12` 的 Main／Quick 整鏈亦已通過，Quick 額外核對返回 `/quick-task/`。管理員 SQL 4/4、principal-state 8/8、scope-revisions 3/3 成功，最大耗時為 22.381、64.449、10.166 ms，修訂集合為本人 2 筆。證據 `output/dev139-callback/dedicated-member-result.json`。已從 owner 的 5769ca7 隔離重建 server，產物雜湊與上述乾淨版本一致。
+- 獨立控制人員 `employee-four`／`principal-managed:41eaec44-2062-4b65-bd0b-bf086d19b106` 的原生超管命令 `7c94fc81-c037-4d68-8082-3f016ef7b08f` 首次 applied／activation pending，沿既有 delivery `f1380638-9872-4dca-b27f-cceb2bea3d18` 接續。單筆 claim 原為 127929.483 ms，consume 13.216 ms 成功，complete 5.405 ms 以 `MANAGED_LIFECYCLE_LEASE_CONFLICT` 拒絕，原生租約為 60 秒。第 3 次失敗保留，未重送授予或延長舊租約。OrgMaster 固定 `1552bd18` 的 107（SHA256 `c97854a884168884bbbc9066795a9b098aaf0d27a581d73b7ac1be9681d67285`）後，同一資料與事件 claim 為 26.871 ms、consume 18.915 ms、complete 630.579 ms，原生第 4 次 delivery completed，命令 activation acknowledged。使用者已直接確認本筆隔離操作。證據 `output/dev139-callback/controller-delivery-timings.jsonl`、`controller-status.json` 與 `lease-trigger-state.json`。
+- 管理原始入口改綁 OrgMaster `1552bd18` 的獨立乾淨建置，server SHA256 `6a957df4f0c833e5cbb25180ecbc8378312e3f2aeac2f53685ff3e0bdde22b5d`。有效管理員的三個並行舊 view 與三個單人 reader 均回同一筆、相同結果雜湊；舊 view 868.180–985.951 ms，新 reader 61.431–63.427 ms。原生授予後私人看板可讀，撤銷後舊 session 拒絕、新 session 隔離恢復；實際任期到期使 Quick 舊 session 拒絕；Platform 全域登出使同一 Principal 的 Main／Quick 舊 session 拒絕，另一帳號仍有效。證據 `output/dev139-callback/active-administration-comparison.json` 及 `shared-flow-result.json`。
+- 最終同輪原生 HTTP／SQL 共 9 次 intents／source session／authorize／token，9/9 回呼 303、9/9 後續 session 200；登入至 session 183–1224 ms。Main／Quick 本人第一個看板與完全相同的修訂集合、另一人看板拒絕均通過。管理員 SQL 9/9（最大 79.882 ms）、Platform principal-state SQL 18/18（最大 80.347 ms）、scope-revisions 6/6（最大 39.354 ms），503／版本失敗／越權可見均為 0。受測 ProJED `39373604` runtime tree 與待發布映像來源 `d1cfb88e` 相同，Platform 為保留庫的實際 v4 handler，OrgMaster 如上；provider 與 service caller 身分為合成，非真人 Google 或畫面驗收。371 秒的整輪包含 5 分鐘真實到期等待。正常 shutdown 後 ProJED 54540–54542 listener 均已釋放，共用 PG／broker 保留給各 owner。
+- **現役 Platform 相依核對（21:14 台北時間）。** 正式 source `ab115aef`／revision `jenfu-platform-prod-4b7f2ab0d214`／image digest `54d92c8ba7940ca37ce94bb1fa018bc0c33b8edda596f2adfc7273c33d8e08e9` 的流量仍為 100%。已核對既有 baseline 封包 199 檔，以及現役、已驗 `92e7639d`、候選 `2b5b3c11` 的 15 個 v4 關鍵檔案（dispatcher、ProJED session／handoff／repository、原始 route wrappers 與 020 SQL）完全相同。020 principal-state 的成本改善相依於 OrgMaster 100，不需要 Platform 030／031 或其他 App 新 SSO 分支。
+- 以現役 `ab115aef` 原碼、正式名稱 `login-intents` 與正常 v4 handler，在相同保留庫定向驗 Main／Quick：4/4 回呼 303、4/4 後續 session 200，本人首個看板、相同 8 筆修訂及他人看板拒絕通過；管理員 SQL 4/4 最大 33.922 ms、principal-state 8/8 最大 93.620 ms、scope-revisions 3/3 最大 17.667 ms。未執行任免或共享治理改權。資料因先前已完成的原生新增看板而比原整輪多，不冒充相同修訂筆數。證據 `output/dev139-callback/formal-platform-canonical-member.log`、`formal-platform-member-result.json`、`formal-platform-source-comparison.json`。
+- 唯讀正式設定經現役及候選的原生 parser 比對完全相同：production、ProJED accept／v4、broker／issuer、Main／Quick 與兩個 Cloud Run callback、runtime service account 及 manifest pin 相符，未啟用 local-host／sandbox。證據 `output/dev139-callback/formal-platform-config-result.json`。因此不等待 Platform 三站通用新映像；待 OrgMaster 正式發布並讀回新 reader／100 與 ACL，再以現役 Platform 完成正式功能讀回，即滿足上游相依。59 版映像保留，依主控通知接續發布，本輪未改正式流量。隔離定向 PASS 與設定比對不是正式登入功能讀回。
+
 <a id="verified-employee-link"></a>
 
 ## 既有帳號的中央有效員工關係（2026-12-07）
