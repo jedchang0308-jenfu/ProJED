@@ -16,6 +16,14 @@
 
 **通過條件。** 在同一代表性負載下，兩條原始查詢均在現行逾時內完成，正向回呼 503、看板版本讀取失敗及越權可見各為 0；失敗分母、拒絕原因與各 owner 受測版本可追溯。分列登入至看板可用、回呼內兩支 SQL、scope-revisions 的耗時及成功數／總數。正式發布後以自然樣本分別驗回呼與看板；303 仍須有同一登入後續的 session 與看板讀回。
 
+### 12/11 ProJED 候選與原生資料庫結果
+
+- PR #101 的產品修正為 `0eac33bd`，`fe24e763` 補齊三方 HTTP 測試入口。管理員查詢改接 `orgmaster_contract.read_projed_application_administrators_v1(text,text)`，Employee 可為 NULL，原欄位驗證及多列拒絕沿用。普通 App Session 的修訂查詢先從已綁定的有效權限快照取得工作區與看板 ID，再交原 RLS 篩選。全域應用管理員及隔離無快照 actor 沿完整 RLS 路徑。
+- 現役來源 `9faf774b`、59 個 migration。發布產物來源 `d1cfb88e` 以該版本為父系，產品差異限上述兩個 server 模組。驗證來源 `c7dd3c20` 只另同步 main 既有的 CI 相依安裝順序。PR 的本機持續登入 60 版基底與正式 59 版配置均分別驗證。
+- 59 版隔離 PostgreSQL、243 個看板、3 個併發 reader，各讀 36 次。舊查詢 36/36、候選 36/36，回傳相同 4 筆修訂且受限看板均不可見。交易耗時中位數 166 → 23 ms、p95 303 → 29 ms、最大 348 → 46 ms。含 EXPLAIN 的 SQL 耗時為舊版 151.191 ms、候選兩段 0.252 + 4.498 ms。使用原 2000 ms statement timeout。
+- 59 版原生 session 矩陣通過 Main／Quick 相同修訂、管理員可見私人看板、一般人不可見、撤權後舊 session 拒絕。證據 `output/dev139-callback/release-source/output/qa/dev-139/s3/20261211T102240Z-2cc7a304/result.json`。負載計畫與逐次耗時在 `output/dev139-callback/release-source/output/dev139-callback/plans.json`。三方 HTTP consumer 應啟用 `enableAdministrationReader:true`，其 `readCounters().sqlTimings` 分別保存 administration、principal-state 與 scope-revisions 的成功狀態及耗時。
+- 本次尚待三方正式型入口的回呼至首個看板驗收、owner 兩條 SQL 的配對結果及發布後自然樣本。Cloud Build `1b09bacd-8acd-4b45-bc35-a8e9304caba1` 建置中。現役仍是 `projed-prod-dev145-projet-20261210-r3`。
+
 <a id="verified-employee-link"></a>
 
 ## 既有帳號的中央有效員工關係（2026-12-07）
