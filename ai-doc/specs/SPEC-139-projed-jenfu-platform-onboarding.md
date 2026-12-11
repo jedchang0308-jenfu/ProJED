@@ -22,7 +22,10 @@
 - 現役來源 `9faf774b`、59 個 migration。發布產物來源 `d1cfb88e` 以該版本為父系，產品差異限上述兩個 server 模組。驗證來源 `c7dd3c20` 只另同步 main 既有的 CI 相依安裝順序。PR 的本機持續登入 60 版基底與正式 59 版配置均分別驗證。
 - 59 版隔離 PostgreSQL、243 個看板、3 個併發 reader，各讀 36 次。舊查詢 36/36、候選 36/36，回傳相同 4 筆修訂且受限看板均不可見。交易耗時中位數 166 → 23 ms、p95 303 → 29 ms、最大 348 → 46 ms。含 EXPLAIN 的 SQL 耗時為舊版 151.191 ms、候選兩段 0.252 + 4.498 ms。使用原 2000 ms statement timeout。
 - 59 版原生 session 矩陣通過 Main／Quick 相同修訂、管理員可見私人看板、一般人不可見、撤權後舊 session 拒絕。證據 `output/dev139-callback/release-source/output/qa/dev-139/s3/20261211T102240Z-2cc7a304/result.json`。負載計畫與逐次耗時在 `output/dev139-callback/release-source/output/dev139-callback/plans.json`。三方 HTTP consumer 應啟用 `enableAdministrationReader:true`，其 `readCounters().sqlTimings` 分別保存 administration、principal-state 與 scope-revisions 的成功狀態及耗時。
-- 本次尚待三方正式型入口的回呼至首個看板驗收、owner 兩條 SQL 的配對結果及發布後自然樣本。Cloud Build `1b09bacd-8acd-4b45-bc35-a8e9304caba1` 建置中。現役仍是 `projed-prod-dev145-projet-20261210-r3`。
+- Cloud Build `1b09bacd-8acd-4b45-bc35-a8e9304caba1` SUCCESS，映像 digest `4cdf4a86bc6e9ed4d5fb031b103a248e0cc3c45297534db56257a4a8c647ae9d`。發布來源的原生／OCI CI `48765210500` 均成功。現役仍是 `projed-prod-dev145-projet-20261210-r3`。
+- 同一保留 PG `dev014_27aa94b27c3c4f018245`、port 65080，以 ProJED 59 版 consumer `39373604` 與乾淨 OrgMaster 產物 `68b23b9351b1e4a5f949241fe968b006d19212e4f5d9ddd2b638bd2f89c7509b` 驗證專用 v4 handler。正式型 intents／source session／authorize／token 各 4 次，回呼 4/4 為 303、後續 session 4/4 為 200。一般成員 Main／Quick 為同一帳號、可開本人第一個看板且修訂一致，另一人的看板拒絕。管理員 reader 4/4、principal-state 8/8、scope-revisions 3/3 均成功，最大 SQL 耗時分別 15.528、68.875、8.012 ms。證據 `output/dev139-callback/shared-flow-member-result.json`。此為原生 SQL／HTTP 與合成 provider 身分的隔離驗證。
+- 管理員整鏈尚未通過。共用控制 actor 在原生授予命令進行期間由 epoch 4 變為 5，命令約 125 秒後以 `IDENTITY_CONTEXT_REQUIRED` 拒絕，原生讀回未建立 ProJED 管理員資格。現正改為專屬受測人員與控制 actor，保留原 writer 與有效 epoch。專用員工建立曾達到 180 秒測試期限，讀回主列已提交，正依精確身分及固定操作 ID 續行未完成部分。
+- 發布前仍需補齊有效管理員、撤權與任期的正式型整鏈，以及發布後自然樣本。先前 App 登入意圖的 `55P03` 已以 SQL hash 與鎖 key 對到在途 lifecycle completion 持有的 App mutex，待該鎖釋放後才取得上述成功結果。失敗與原生讀回保留於同一輸出目錄。
 
 <a id="verified-employee-link"></a>
 
