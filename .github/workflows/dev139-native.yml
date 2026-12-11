@@ -67,14 +67,14 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
+      - name: Install locked dependencies
+        id: dependencies
+        run: npm ci --no-audit --no-fund
       - name: Verify local startup modes and shutdown
         run: |
           npm run verify:dev-local
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node --test scripts/local-host/data-service-cli.test.mjs
-      - name: Install locked dependencies
-        id: dependencies
-        run: npm ci --no-audit --no-fund
       - name: Check out the pre-migration Quick client
         id: quick_base
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' && (inputs.quick_upgrade || contains(github.event.head_commit.message, '[dev139-upgrade]')) }}
