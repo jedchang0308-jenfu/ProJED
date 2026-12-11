@@ -51,6 +51,7 @@ export async function startOwnerSessionHttpConsumer(options: {
   const config = {
     env: 'disposable', entry: 'main', host: '127.0.0.1', port: 0,
     databaseUrl: `postgresql://projed_runtime_disposable@127.0.0.1:${options.databasePort}/${options.databaseName}`,
+    binding: { databaseName: options.databaseName, databasePort: options.databasePort },
     profile, staticRoot: resolve(options.root, profile.staticFixturePath),
   } as RuntimeConfig;
   const database = new RuntimeDatabase(config);
