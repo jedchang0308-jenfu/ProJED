@@ -30,6 +30,7 @@ export async function startOwnerSessionHttpConsumer(options: {
   databaseName: string;
   databasePort: number;
   brokerOrigin: string;
+  brokerTransportOrigin?: string;
   manifestSha256: string;
   tokenProvider: (audience: string) => Promise<string>;
   externalOwnerOrigin?: string;
@@ -38,7 +39,11 @@ export async function startOwnerSessionHttpConsumer(options: {
 }) {
   if (!/^dev014_[a-f0-9]{20}$/u.test(options.databaseName)
       || !Number.isSafeInteger(options.databasePort) || options.databasePort < 1024
-      || options.databasePort > 65535 || !localOrigin(options.brokerOrigin)
+      || options.databasePort > 65535
+      || !(localOrigin(options.brokerOrigin)
+        || (options.brokerOrigin === 'https://portal.example.invalid'
+          && options.brokerTransportOrigin !== undefined && localOrigin(options.brokerTransportOrigin)))
+      || (options.brokerTransportOrigin !== undefined && !localOrigin(options.brokerTransportOrigin))
       || (options.externalOwnerOrigin !== undefined && !localOrigin(options.externalOwnerOrigin))) {
     throw new Error('LOCAL_SIMULATION_CONSUMER_BINDING_REJECTED');
   }
@@ -179,6 +184,14 @@ export async function startOwnerSessionHttpConsumer(options: {
         quick: [origin, ...(transitionOrigins ? [transitionOrigins.quick] : [])].map(value => `${value}/api/auth/jenfu-sso/callback`),
       },
       tokenProvider: options.tokenProvider,
+      ...(options.brokerTransportOrigin ? { fetchImpl: ((input, init) => {
+        const requested = new URL(String(input));
+        if (requested.origin !== options.brokerOrigin) throw new Error('LOCAL_SIMULATION_BROKER_TRANSPORT_REJECTED');
+        const local = new URL(requested.pathname + requested.search, options.brokerTransportOrigin);
+        const headers = new Headers(init?.headers);
+        headers.set('host', requested.host);
+        return fetch(local, { ...init, headers });
+      }) as typeof fetch } : {}),
     });
     const consumer = new IdentityConsumer({ pins: [binding], mappings,
       verifier: createPlatformIdentityVerifier({ handoffs, stateReader: states, binding, environment: 'test' }),
