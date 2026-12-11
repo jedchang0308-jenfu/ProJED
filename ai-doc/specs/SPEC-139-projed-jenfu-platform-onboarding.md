@@ -34,6 +34,26 @@
 - 以現役 `ab115aef` 原碼、正式名稱 `login-intents` 與正常 v4 handler，在相同保留庫定向驗 Main／Quick：4/4 回呼 303、4/4 後續 session 200，本人首個看板、相同 8 筆修訂及他人看板拒絕通過；管理員 SQL 4/4 最大 33.922 ms、principal-state 8/8 最大 93.620 ms、scope-revisions 3/3 最大 17.667 ms。未執行任免或共享治理改權。資料因先前已完成的原生新增看板而比原整輪多，不冒充相同修訂筆數。證據 `output/dev139-callback/formal-platform-canonical-member.log`、`formal-platform-member-result.json`、`formal-platform-source-comparison.json`。
 - 唯讀正式設定經現役及候選的原生 parser 比對完全相同：production、ProJED accept／v4、broker／issuer、Main／Quick 與兩個 Cloud Run callback、runtime service account 及 manifest pin 相符，未啟用 local-host／sandbox。證據 `output/dev139-callback/formal-platform-config-result.json`。因此不等待 Platform 三站通用新映像；待 OrgMaster 正式發布並讀回新 reader／100 與 ACL，再以現役 Platform 完成正式功能讀回，即滿足上游相依。59 版映像保留，依主控通知接續發布，本輪未改正式流量。隔離定向 PASS 與設定比對不是正式登入功能讀回。
 
+### 12/12 正式交付與正常入口驗證
+
+本切片已正式發布。台北時間 00:32 將 `projed-prod-dev139-callback-20261211-r1` 切至 100%，00:42 完成 Edge「AI測試」的正常 Google Main／Quick 驗證。PR #101 精確合併為 `0385a22d`；正式映像來源仍為已驗的 59 版切片 `d1cfb88e`，digest `4cdf4a86bc6e9ed4d5fb031b103a248e0cc3c45297534db56257a4a8c647ae9d`，未帶入 main 的本機 0060。映像、consumer `39373604` 與 CI `7298af3e` 的 server／shared／db／src／兩份 package 物件一致；兩個產品模組亦與合併結果一致。無新 origin、IAM、Secret、schema 或業務內容寫入。
+
+OrgMaster 正式 run `48794141373` 已 RELEASED；owner 核對正式帳本 105 筆及 096–110 checksum／DB boundary，收據 SHA256 `8cc72c1db541fd2efeae08fb76827030ec9944f3be92ea84ed4bed5adbaa5bf6`。沿現役 Platform v4 正常 Google 發碼／換碼，ProJED 的正式 runtime 已實際消費新管理員 reader 與 principal-state 契約，不因其餘 App 的 SSO 發布而等待。
+
+| 責任 | 隔離原生 SQL 結果 | 本輪正式結果 |
+| --- | --- | --- |
+| OrgMaster 管理員單人 reader | 9/9，最大 79.882 ms；另有正向三並行與舊 view 完全同值。 | Main／Quick 正常回呼及續期成功，必要欄位與 ACL 已由實際 consumer 驗明；未單獨量測正式 SQL 耗時。 |
+| Platform principal-state reader | 18/18，最大 80.347 ms；Platform SQL／v4 不變，降載依賴 OrgMaster 100。 | Main／Quick 的本人 session 與既有帳號映射有效；未單獨量測正式 SQL 耗時。 |
+| ProJED scope-revisions | 6/6，最大 39.354 ms；59 版 243 看板／3 併發的改前後各 36/36 同值，median 166→23 ms。 | 正常 Main client 84/84 為 200，最大回應標頭時間 463.917 ms；本人 3 工作區／5 看板／8 筆修訂，範圍一致、重載前後修訂不變。 |
+
+正常 Main 與 Quick 為同一原帳號、entry 分別為 main／quick；Main 的實際看板畫面與 5 個可見看板的 10 次任務讀取均成功，Quick 已登入、可輸入且重新載入後仍有效。正式請求日誌對到兩個回呼均為 303，Main 1.050 秒、Quick 1.032 秒，503 為 0；後續 session／續期均為 200。Quick 首次登入意圖曾回 409（request `4eb6dc92-fd8f-46c7-adaf-daefb484ea30`），原生按鈕一次有界重試後成功，保留首敗，未手動清 cookie。另直接在網址開 API 因缺少原生 actor CAS 標頭回 ACTOR_CHANGED，屬拒絕案例，沒有放寬 guard。
+
+00:32–00:41:59 的新 revision scope-revisions 原始日誌共 108 筆：107 筆 200、1 筆上述缺 actor 標頭的 409、0 筆 5xx。它與正常 Main client 的 84/84 分開列示，不把拒絕或主動驗收流量改列自然成功樣本。兩筆正常 Google 回呼來自同一本次主動驗收帳號，獨立自然登入樣本仍不足；正式 Quick 的一般 session／續期與編輯入口通過，修訂讀回由正常 Main client 完成，不宣稱 Quick UI 自有修訂輪詢。
+
+四個 canonical／legacy origin 的 metadata 均已回正確新 source／release，匿名 session 均為 401，共 8/8。最終 provider generation 113、100% 新 revision，保留必要 `dev139-origin-cutover` tag，已移除本任務臨時 candidate tag；原 `dev145` revision 保留作必要回復，未執行回復或 DB rollback。Edge 已交還主控，兩個測試分頁保留登入供其餘站依序使用；未操作工作 Chrome、未搬移憑證。共享 PG 與其他 App runtime 保留，臨時本機 listener 已釋放；本工作樹與 `dev139-callback-production/ProJED` 因跨 owner 證據仍綁路徑而保留，由主控在讀取／封存完成且無重播需求後清理。
+
+正式證據集中在 `output/dev139-callback/production-release-result.json`、`formal-browser-result.json`、`formal-request-readback.json`、`source-to-release-equivalence.json`、`production-after-cleanup-readback.json` 及 `canonical-static-r1.log`。前述 12/11 候選／首敗紀錄保留，不能把發布前狀態當成本段目前狀態。
+
 <a id="verified-employee-link"></a>
 
 ## 既有帳號的中央有效員工關係（2026-12-07）
