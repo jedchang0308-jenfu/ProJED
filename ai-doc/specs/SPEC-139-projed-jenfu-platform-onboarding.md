@@ -26,6 +26,8 @@
 - 同一保留 PG `dev014_27aa94b27c3c4f018245`、port 65080，以 ProJED 59 版 consumer `39373604` 與乾淨 OrgMaster 產物 `68b23b9351b1e4a5f949241fe968b006d19212e4f5d9ddd2b638bd2f89c7509b` 驗證專用 v4 handler。正式型 intents／source session／authorize／token 各 4 次，回呼 4/4 為 303、後續 session 4/4 為 200。一般成員 Main／Quick 為同一帳號、可開本人第一個看板且修訂一致，另一人的看板拒絕。管理員 reader 4/4、principal-state 8/8、scope-revisions 3/3 均成功，最大 SQL 耗時分別 15.528、68.875、8.012 ms。證據 `output/dev139-callback/shared-flow-member-result.json`。此為原生 SQL／HTTP 與合成 provider 身分的隔離驗證。
 - 管理員整鏈尚未通過。共用控制 actor 在原生授予命令進行期間由 epoch 4 變為 5，命令約 125 秒後以 `IDENTITY_CONTEXT_REQUIRED` 拒絕，原生讀回未建立 ProJED 管理員資格。現正改為專屬受測人員與控制 actor，保留原 writer 與有效 epoch。專用員工建立曾達到 180 秒測試期限，讀回主列已提交，正依精確身分及固定操作 ID 續行未完成部分。
 - 發布前仍需補齊有效管理員、撤權與任期的正式型整鏈，以及發布後自然樣本。先前 App 登入意圖的 `55P03` 已以 SQL hash 與鎖 key 對到在途 lifecycle completion 持有的 App mutex，待該鎖釋放後才取得上述成功結果。失敗與原生讀回保留於同一輸出目錄。
+- 專屬 `employee-three`／`principal-managed:eb97f8a2-1203-4222-a938-8d3aac498f12` 的 Main／Quick 整鏈亦已通過，Quick 額外核對返回 `/quick-task/`。管理員 SQL 4/4、principal-state 8/8、scope-revisions 3/3 成功，最大耗時為 22.381、64.449、10.166 ms，修訂集合為本人 2 筆。證據 `output/dev139-callback/dedicated-member-result.json`。已從 owner 的 5769ca7 隔離重建 server，產物雜湊與上述乾淨版本一致。
+- 獨立控制人員 `employee-four`／`principal-managed:41eaec44-2062-4b65-bd0b-bf086d19b106` 的原生超管命令 `7c94fc81-c037-4d68-8082-3f016ef7b08f` 已 applied，activation pending，沿既有 delivery `f1380638-9872-4dca-b27f-cceb2bea3d18` 接續。單筆 claim 實測 127929.483 ms，consume 13.216 ms 成功，complete 5.405 ms 以 `MANAGED_LIFECYCLE_LEASE_CONFLICT` 拒絕，原生租約為 60 秒。已保留第 3 次失敗，不重送授予或延長舊租約。待 OrgMaster 證實 107 候選可用，再在相同資料對照並接續。證據 `output/dev139-callback/controller-delivery-timings.jsonl` 與 `lease-trigger-state.json`。
 
 <a id="verified-employee-link"></a>
 
