@@ -4,6 +4,7 @@ import { createServer, request as requestHttp, type Server } from 'node:http';
 import { resolve } from 'node:path';
 
 import { createAppSessionService } from '../../../server/appSessionService.js';
+import { readApplicationAdministrator } from '../../../server/applicationAdministration.js';
 import type { RuntimeConfig, SourceProfile } from '../../../server/config.js';
 import { RuntimeDatabase } from '../../../server/db.js';
 import { createExternalInvitationPublisher } from '../../../server/externalBoardInvites.js';
@@ -33,6 +34,7 @@ export async function startOwnerSessionHttpConsumer(options: {
   tokenProvider: (audience: string) => Promise<string>;
   externalOwnerOrigin?: string;
   enableOriginTransition?: boolean;
+  enableAdministrationReader?: boolean;
 }) {
   if (!/^dev014_[a-f0-9]{20}$/u.test(options.databaseName)
       || !Number.isSafeInteger(options.databasePort) || options.databasePort < 1024
@@ -48,6 +50,7 @@ export async function startOwnerSessionHttpConsumer(options: {
   } as RuntimeConfig;
   const database = new RuntimeDatabase(config);
   let ownerAuthorizationQueries = 0;
+  const sqlTimings: { reader: string; succeeded: boolean; ms: number }[] = [];
   let lastStateRead: { readAtMs: number; clientCompletedAtMs: number } | null = null;
   let lastDatabaseFailure: { code: string; statementSha256: string; relation?: string; reason?: string } | null = null;
   const checkout = database.checkout.bind(database);
@@ -61,9 +64,14 @@ export async function startOwnerSessionHttpConsumer(options: {
           const sql = typeof command === 'string' ? command
             : command && typeof command === 'object' && 'text' in command ? String(command.text) : '';
           if (/\b(?:platform_contract|orgmaster_contract)\./u.test(sql)) ownerAuthorizationQueries++;
+          const reader = sql.includes('orgmaster_contract.read_projed_application_administrators_v1') ? 'administration'
+            : sql.includes('platform_contract.read_projed_principal_state_v1') ? 'principal-state'
+            : sql.includes('FROM projed_core.resource_revisions revision') ? 'scope-revisions' : null;
+          const started = performance.now();
           const result = Reflect.apply(target.query, target, args);
           if (!result || typeof result.then !== 'function') return result;
           return result.then((response: { rows?: Array<{ read_at?: unknown }> }) => {
+            if (reader) sqlTimings.push({ reader, succeeded: true, ms: performance.now() - started });
             if (sql.includes('platform_contract.read_projed_principal_state_v1')) {
               const raw = response.rows?.[0]?.read_at;
               const readAtMs = raw instanceof Date ? raw.getTime() : Date.parse(String(raw));
@@ -71,6 +79,7 @@ export async function startOwnerSessionHttpConsumer(options: {
             }
             return response;
           }).catch((error: unknown) => {
+            if (reader) sqlTimings.push({ reader, succeeded: false, ms: performance.now() - started });
             const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : 'UNKNOWN';
             const message = error instanceof Error ? error.message : '';
             lastDatabaseFailure = { code: /^[A-Z0-9_]{3,64}$/u.test(code) ? code : 'UNKNOWN',
@@ -175,7 +184,8 @@ export async function startOwnerSessionHttpConsumer(options: {
       verifier: createPlatformIdentityVerifier({ handoffs, stateReader: states, binding, environment: 'test' }),
     });
     auth = createAppSessionService({
-      store: new PostgresAppSessionStore(database), consumer, mappings, binding,
+      store: new PostgresAppSessionStore(database, options.enableAdministrationReader ? {readApplicationAdministrator} : {}),
+      consumer, mappings, binding,
       pins: [binding], origins: { main: [origin, ...(transitionOrigins ? [transitionOrigins.main] : [])],
         quick: [origin, ...(transitionOrigins ? [transitionOrigins.quick] : [])] }, environment: 'test',
     });
@@ -183,7 +193,7 @@ export async function startOwnerSessionHttpConsumer(options: {
       pid: process.pid, origin, transitionOrigins }));
     return { origin, transitionOrigins: transitionOrigins && Object.freeze({ ...transitionOrigins }),
       shutdown: async () => { try { await closeTransitionServers(); } finally { await kernel.shutdown(); } },
-      readCounters: () => ({ ownerAuthorizationQueries, lastDatabaseFailure, lastStateRead }) };
+      readCounters: () => ({ ownerAuthorizationQueries, lastDatabaseFailure, lastStateRead, sqlTimings: [...sqlTimings] }) };
   } catch (error) {
     try { await closeTransitionServers(); } finally {
       if (kernel.server.listening) await kernel.shutdown();

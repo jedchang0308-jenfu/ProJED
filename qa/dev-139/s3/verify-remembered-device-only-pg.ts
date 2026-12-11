@@ -26,20 +26,25 @@ async function enroll(entry:'main'|'quick',rememberDevice=true,shortSource=false
  const now=Date.now();const origin=entry==='main'?'https://projed.example.invalid':'https://quick.example.invalid';
  const row:StoredLoginIntent={tokenHash:hash(),stateHash:hash(),entry,publicOrigin:origin,returnPath:'/',oldSessionHash:null,
  codeVerifier:randomBytes(32).toString('base64url'),status:'pending',claimHash:null,completedSessionHash:null,expiresAtMs:now+300000,rememberDevice};
- const proof:ProducerVerifiedIdentity={contractVersion:'jenfu.sso-handoff.v4',manifestSha256:'c5471fa9686566cf2ecb42f6f78f52eed5188e36bcfd8208609a96fc0f829e6a',
+ const issueProof=(issued:number):ProducerVerifiedIdentity=>({contractVersion:'jenfu.sso-handoff.v4',manifestSha256:'c5471fa9686566cf2ecb42f6f78f52eed5188e36bcfd8208609a96fc0f829e6a',
  issuer:'https://platform.example.invalid/api/sso',audience:'projed',identityIssuer:'https://securetoken.google.com/local-test',identitySubject:'firebase-a',
  principalId:'principal:a',principalKind:'personal',employeeId:null,googleSubject:'synthetic-google-a',authEpoch:1,authenticatedAtMs:now-60000,
- revokedBeforeMs:null,issuedAtMs:now-1000,expiresAtMs:now+(shortSource?1000:60000),currentStateExpiresAtMs:now+(shortSource?1000:10000),
- sourceSessionExpiresAtMs:now+(shortSource?2000:8*60*60*1000),mappingRevision:'12'};
- await publishSyntheticPrincipalState(config,proof);await targetStore.begin(row);const claim=hash();await targetStore.claim(row.tokenHash,row.stateHash,claim,Date.now());
+ revokedBeforeMs:null,issuedAtMs:issued-1000,expiresAtMs:issued+(shortSource?1000:60000),currentStateExpiresAtMs:issued+(shortSource?1000:10000),
+ sourceSessionExpiresAtMs:issued+(shortSource?2000:8*60*60*1000),mappingRevision:'12'});
+ await publishSyntheticPrincipalState(config,issueProof(now));await targetStore.begin(row);const claim=hash();await targetStore.claim(row.tokenHash,row.stateHash,claim,Date.now());
+ // Issue the short-lived fixture handoff after owner state and login intent setup.
+ const proof=issueProof(Date.now());
  return targetStore.complete({tokenHash:row.tokenHash,stateHash:row.stateHash,claimHash:claim,sessionTokenHash:hash(),entry,contextId:randomUUID(),identity:proof,nowMs:Date.now()});
 }
 try{
  await database.assertRuntimeBoundary(config.profile.migrations.map(({version,path})=>({version,checksum:sha256(readFileSync(path))})));
  await admin.connect();checks.push('forward-migration-0054-runtime-ledger');
- const main=await enroll('main',true,true);const quick=await enroll('quick',true,true);const legacy=await enroll('main',false);
+ const mainStarted=Date.now();
+ const main=await enroll('main',true,true);
+ assert.ok(main.expiresAtMs>=mainStarted+REMEMBERED_DEVICE_TTL_MS && main.expiresAtMs<=Date.now()+REMEMBERED_DEVICE_TTL_MS);
+ const quick=await enroll('quick',true,true);const legacy=await enroll('main',false);
  assert.equal(main.rememberedDevice,true);assert.equal(quick.rememberedDevice,true);assert.equal(legacy.rememberedDevice,undefined);
- assert.ok(main.expiresAtMs>=Date.now()+REMEMBERED_DEVICE_TTL_MS-2000);assert.equal(legacy.expiresAtMs,legacy.identity.sourceSessionExpiresAtMs);
+ assert.equal(legacy.expiresAtMs,legacy.identity.sourceSessionExpiresAtMs);
  const snapshotBefore=await admin.query('SELECT identity,permission_snapshot,created_resource_permissions FROM projed_core.app_sessions WHERE token_hash=$1',[main.tokenHash]);
  checks.push('opt-in-main-quick-v2-and-legacy-v1');
  await wait(Math.max(0,Math.max(main.identity.sourceSessionExpiresAtMs, quick.identity.sourceSessionExpiresAtMs)-Date.now()+20));
