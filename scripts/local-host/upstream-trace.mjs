@@ -19,7 +19,7 @@ if (file) {
   pg.Client.prototype.query = function (...args) {
     const sql = typeof args[0] === 'string' ? args[0] : args[0]?.text;
     if (typeof sql === 'string' && /(?:orgmaster|platform)_contract\s*\./i.test(sql)) {
-      record({ kind: /orgmaster_contract\s*\.\s*v_projed_application_administrators_v1\b/i.test(sql)
+      record({ kind: /orgmaster_contract\s*\.\s*read_projed_application_administrators_v1\b/i.test(sql)
         ? 'effective-authority' : 'upstream-sql', sqlSha256: sha(sql) });
     }
     return query.apply(this, args);

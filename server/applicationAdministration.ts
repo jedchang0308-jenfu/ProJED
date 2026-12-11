@@ -40,8 +40,7 @@ async function readAdministratorProjection(client: PoolClient,principalId:string
     SELECT contract_version,administration_version::text,grant_id::text,application_id,principal_id,employee_id,
       role_code,subject_kind,basis,scope_kind,status,valid_from,valid_until,catalog_version,
       catalog_content_sha256,stable_role_id,role_definition_hash,published_at
-    FROM orgmaster_contract.v_projed_application_administrators_v1
-    WHERE principal_id=$1 AND ($2::text IS NULL OR employee_id=$2) AND application_id='projed'
+    FROM orgmaster_contract.read_projed_application_administrators_v1($1::text,$2::text)
   `, [principalId,employeeId ?? null]);
   if (result.rows.length === 0) return null;
   if (result.rows.length !== 1) throw new KernelError('IDENTITY_STATE_UNAVAILABLE','Application administration is ambiguous',503);

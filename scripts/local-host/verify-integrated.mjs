@@ -32,12 +32,7 @@ try {
   assert.match(settings.databaseName,/^dev139_s3_[a-f0-9]{32}$/);
   const known = await owner.query("SELECT to_regclass('orgmaster_contract.v_projed_application_administrators_v1') AS projection,to_regclass('orgmaster_contract.projed_administration_fixture_v1') AS fixture");
   if (known.rows[0].projection && !known.rows[0].fixture) throw Error('This verifier cannot overwrite a real owner projection.');
-  if (!known.rows[0].projection) await owner.query(readFileSync('scripts/local-host/admin-projection-fixture.sql','utf8'));
-  else {
-    await owner.query('ALTER TABLE orgmaster_contract.projed_administration_fixture_v1 ADD COLUMN IF NOT EXISTS valid_until timestamptz');
-    const definition=readFileSync('scripts/local-host/admin-projection-fixture.sql','utf8');
-    await owner.query(definition.slice(definition.indexOf('CREATE VIEW'),definition.indexOf('REVOKE ALL')).replace('CREATE VIEW','CREATE OR REPLACE VIEW'));
-  }
+  await owner.query(readFileSync('scripts/local-host/admin-projection-fixture.sql','utf8'));
   await owner.query("INSERT INTO orgmaster_contract.projed_administration_fixture_v1(principal_id,employee_id,grant_id) VALUES($1,'dev021-employee',$2)",[principalId,randomUUID()]);
 } finally { await owner.end(); }
 const codes = new Map();

@@ -1,5 +1,21 @@
 # SPEC-139：ProJED 納入 Jenfu-Platform 的產品與技術交接契約
 
+<a id="login-callback-503"></a>
+
+## DEV-139 · 登入回呼 503 與首個看板（2026-12-11）
+
+12/11 台北時間 08:00–17:20，正式版 `projed-prod-dev145-projet-20261210-r3` 共 13 筆登入回呼。上午 12 筆 503（中位 6.17 秒），另 1 筆 303。各失敗時窗內唯一的 Platform 換碼均在回呼結束前回 200，兩服務以時間窗配對；資料庫端以 PostgreSQL 程序編號對到被取消的 SQL。這是請求筆數。14:19:45 後至觀察結束沒有新的回呼，正式登入恢復待驗。[正式請求紀錄](https://console.cloud.google.com/logs/query;query=resource.type%3D%22cloud_run_revision%22%20AND%20resource.labels.service_name%3D%22projed-prod%22;timeRange=2026-12-11T00%3A00%3A00Z%2F2026-12-11T09%3A20%3A00Z?project=jenfu-platform-prod)
+
+| 首敗位置 | 修法與責任 |
+| --- | --- |
+| 11 次 · `orgmaster_contract.v_projed_application_administrators_v1` | ProJED 呼叫時已指定本人、App，且有員工條件時一併比對。由 OrgMaster 在資料源限縮到該人；若另版 reader，ProJED 改用相容介面並比對管理員／非管理員、任期與歧義結果。[OrgMaster DEV-070 查詢契約](../../../../OrgMaster/ai-doc/specs/DEV-070-platform-super-admin-authority-contract.md#projed-admin-timeout) · [消費位置](../../server/applicationAdministration.ts) |
+| 1 次 · `platform_contract.read_projed_principal_state_v1` | Platform 分解准入關係與身分撤銷狀態的成本，ProJED 保留既有 issuer、subject、Principal、撤銷世代核對。[Platform DEV-007 修復與相容條件](../../../../Jenfu-Platform/ai-doc/specs/DEV-007-projed-onboarding.md#projed-principal-timeout) · [消費位置](../../server/platformPrincipalState.ts) |
+| 登入後 `/api/v1/scope-revisions` | 14:19:45 前 953 筆中 31 筆失敗，其後 109 筆中 0 筆失敗。獨立檢查 ProJED 的版本查詢，用實際 actor 與代表性看板數檢視 `resource_revisions`、關聯、排序及逐列權限判斷。依計畫先收窄到可見範圍或補對應索引，維持原 RLS、版本順序及隔離。此組樣本不能證明登入回呼已恢復。[版本讀取](../../server/collaborationRead.ts) |
+
+**隔離驗收。** 用候選的 ProJED 與上述兩個 reader，在相同資料、負載及現行 timeout 重播。用有看板權限的一般成員、應用管理員分別從 Platform 進 Main，完成回呼、讀本人 session、打開第一個看板並讀出正確的 scope revisions；共用登入讀取的 Quick 亦驗回原入口。比對同人在改前後的帳號、看板集合、角色及修訂值。無 App 資格、已撤權或已到期者沿原規則拒絕；有 App 資格但無該看板權的人不可讀其內容或修訂。必要身分來源不可用時不建立可用 session。
+
+**通過條件。** 在同一代表性負載下，兩條原始查詢均在現行逾時內完成，正向回呼 503、看板版本讀取失敗及越權可見各為 0；失敗分母、拒絕原因與各 owner 受測版本可追溯。分列登入至看板可用、回呼內兩支 SQL、scope-revisions 的耗時及成功數／總數。正式發布後以自然樣本分別驗回呼與看板；303 仍須有同一登入後續的 session 與看板讀回。
+
 <a id="verified-employee-link"></a>
 
 ## 既有帳號的中央有效員工關係（2026-12-07）

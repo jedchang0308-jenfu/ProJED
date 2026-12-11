@@ -1,6 +1,6 @@
 -- Test-only owner projection for the ProJED-owned nonce database.
 CREATE SCHEMA IF NOT EXISTS orgmaster_contract;
-CREATE TABLE orgmaster_contract.projed_administration_fixture_v1 (
+CREATE TABLE IF NOT EXISTS orgmaster_contract.projed_administration_fixture_v1 (
   principal_id text PRIMARY KEY,
   employee_id text NOT NULL,
   administration_version bigint NOT NULL DEFAULT 1,
@@ -8,7 +8,8 @@ CREATE TABLE orgmaster_contract.projed_administration_fixture_v1 (
   status text NOT NULL DEFAULT 'active',
   valid_until timestamptz
 );
-CREATE VIEW orgmaster_contract.v_projed_application_administrators_v1 AS
+ALTER TABLE orgmaster_contract.projed_administration_fixture_v1 ADD COLUMN IF NOT EXISTS valid_until timestamptz;
+CREATE OR REPLACE VIEW orgmaster_contract.v_projed_application_administrators_v1 AS
 SELECT 'orgmaster.projed-application-administrators.v1'::text contract_version,
   administration_version,grant_id,'projed'::text application_id,principal_id,employee_id,
   'application_system_admin'::text role_code,'principal'::text subject_kind,'manual'::text basis,
@@ -23,3 +24,12 @@ REVOKE ALL ON orgmaster_contract.projed_administration_fixture_v1 FROM PUBLIC;
 REVOKE ALL ON orgmaster_contract.v_projed_application_administrators_v1 FROM PUBLIC;
 GRANT USAGE ON SCHEMA orgmaster_contract TO projed_runtime_disposable;
 GRANT SELECT ON orgmaster_contract.v_projed_application_administrators_v1 TO projed_runtime_disposable;
+CREATE OR REPLACE FUNCTION orgmaster_contract.read_projed_application_administrators_v1(p_principal text,p_employee text)
+RETURNS SETOF orgmaster_contract.v_projed_application_administrators_v1
+LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $$
+  SELECT * FROM orgmaster_contract.v_projed_application_administrators_v1
+   WHERE principal_id=p_principal AND (p_employee IS NULL OR employee_id=p_employee)
+     AND (valid_until IS NULL OR valid_until>CURRENT_TIMESTAMP)
+$$;
+REVOKE ALL ON FUNCTION orgmaster_contract.read_projed_application_administrators_v1(text,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION orgmaster_contract.read_projed_application_administrators_v1(text,text) TO projed_runtime_disposable;
