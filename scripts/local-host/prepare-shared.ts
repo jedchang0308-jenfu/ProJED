@@ -8,7 +8,7 @@ import {execFileSync} from 'node:child_process';
 import pg from 'pg';
 import {sha256} from '../../server/config.js';
 import {seedLocalWorkspace,seedCentralPeople,type CentralPerson} from './accounts.js';
-import {authorityOwnerConnection,authorityDailyOwnerConnection,ensureCentralAuthoritySchema,reconcileCentralPeople} from './central-authority.js';
+import {authorityOwnerConnection,authorityDailyOwnerConnection,ensureCentralAuthoritySchema,ensureLocalSessionPolicySchema,reconcileCentralPeople} from './central-authority.js';
 
 const args=process.argv.slice(2);
 const daily=args.includes('--daily');
@@ -44,7 +44,7 @@ const bytes=readFileSync(profilePath),profile=JSON.parse(bytes.toString());
 const client=new pg.Client(connection);
 await client.connect();
 try {
-  const marker=(await client.query("SELECT current_database() AS db,session_user,inet_server_port() AS port,host(inet_server_addr()) AS host,current_setting('data_directory') AS directory,shobj_description((SELECT oid FROM pg_database WHERE datname=current_database()),'pg_database') AS sandbox,to_regclass('orgmaster_contract.v_projed_application_administrators_v1') AS upstream,to_regnamespace('projed_core') AS app")).rows[0];
+  const marker=(await client.query("SELECT current_database() AS db,session_user,inet_server_port() AS port,host(inet_server_addr()) AS host,current_setting('data_directory') AS directory,shobj_description((SELECT oid FROM pg_database WHERE datname=current_database()),'pg_database') AS sandbox,to_regprocedure('orgmaster_contract.read_projed_application_administrators_v1(text,text)') AS upstream,to_regnamespace('projed_core') AS app")).rows[0];
   const targetMatches=marker.db===connection.database&&marker.port===port&&marker.host==='127.0.0.1'&&marker.session_user==='postgres';
   if(!targetMatches||(daily?marker.directory.replaceAll('\\','/')!==native!.dataDirectory.replaceAll('\\','/'):
     marker.directory.replaceAll('\\','/')!==String(supplied.disposableDataDirectory??'').replaceAll('\\','/')
@@ -140,6 +140,7 @@ try {
       await client.query('ALTER FUNCTION projed_contract.invalidate_test_sessions_v1(text,text,text,text,bigint,text,bigint) OWNER TO projed_owner_disposable');
     }
     await ensureCentralAuthoritySchema(client);
+    await ensureLocalSessionPolicySchema(client);
     if(files[1]){
       const people=JSON.parse(readFileSync(files[1]!,'utf8')) as CentralPerson[];
       await seedCentralPeople(client,people,true);
@@ -158,7 +159,7 @@ try {
   let shape:string[];
   try {
     await runtime.query('SET ROLE projed_runtime_disposable');
-    shape=marker.upstream?(await runtime.query('SELECT * FROM orgmaster_contract.v_projed_application_administrators_v1 LIMIT 0')).fields.map(field=>field.name):[];
+    shape=marker.upstream?(await runtime.query('SELECT * FROM orgmaster_contract.read_projed_application_administrators_v1(NULL::text,NULL::text) LIMIT 0')).fields.map(field=>field.name):[];
   }
   finally {await runtime.end();}
   save('runtime-env.json',env);

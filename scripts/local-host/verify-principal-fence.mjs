@@ -22,7 +22,7 @@ await admin.query('BEGIN');
 try {
  const known=(await admin.query("SELECT to_regclass('orgmaster_contract.v_projed_application_administrators_v1') AS projection,to_regclass('orgmaster_contract.projed_administration_fixture_v1') AS fixture")).rows[0];
  if(known.projection&&!known.fixture)throw Error('Never replace a real owner projection.');
- if(!known.projection)await admin.query(readFileSync('scripts/local-host/admin-projection-fixture.sql','utf8'));
+ await admin.query(readFileSync('scripts/local-host/admin-projection-fixture.sql','utf8'));
  await seedCentralPeople(admin,people);
  await admin.query("INSERT INTO orgmaster_contract.projed_administration_fixture_v1(principal_id,employee_id,grant_id) VALUES($1,'fence-employee',$2)",[principal,randomUUID()]);
  for(const role of ['jenfu_orgmaster_migrator','jenfu_platform_migrator']){
