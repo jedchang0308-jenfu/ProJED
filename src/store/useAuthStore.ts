@@ -23,7 +23,7 @@ const useAuthStore = create<AuthStore>((set, get) => ({
   signingIn: false,
   error: null,
   
-  signInWithGoogle: async (rememberDevice = false) => {
+  signInWithGoogle: async (rememberDevice = false, accountSelection = false) => {
     if (get().signingIn || get().loading) return;
     const generation = ++authGeneration;
     loginController = new AbortController();
@@ -37,7 +37,7 @@ const useAuthStore = create<AuthStore>((set, get) => ({
       set({ signingIn: false, error: '登入未完成，請重試。' });
     }, 60_000);
     try {
-      const user = await authService.signInWithGoogle(signal, rememberDevice);
+      const user = await authService.signInWithGoogle(signal, rememberDevice, accountSelection);
       if (generation !== authGeneration) return;
       if (!user && isHttpBackend) return;
       clearLoginAttempt();
@@ -104,7 +104,9 @@ authService.handleRedirectResult()
   })
   .catch((error: any) => {
     if (authGeneration !== 0) return;
-    useAuthStore.setState({ error: error.message, loading: false });
+    const sessionCheckUnavailable = isHttpBackend && error instanceof HttpApiError
+      && (error.status === 429 || error.status >= 500);
+    useAuthStore.setState({ error: error.message, loading: false, sessionCheckUnavailable });
   });
 
 if (!isHttpBackend) {

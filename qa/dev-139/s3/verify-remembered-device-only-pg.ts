@@ -6,7 +6,7 @@ import pg from 'pg';
 import { loadRuntimeConfig,sha256 } from '../../../server/config.js';
 import { RuntimeDatabase } from '../../../server/db.js';
 import { PostgresAppSessionStore } from '../../../server/postgresAppSessionStore.js';
-import { REMEMBERED_DEVICE_TTL_MS,type StoredLoginIntent } from '../../../server/appSessionStore.js';
+import { DEVICE_COOKIE_LIFETIME_MS, REMEMBERED_DEVICE_TTL_MS,type StoredLoginIntent } from '../../../server/appSessionStore.js';
 import { runActorTransaction,type ServerActorV1 } from '../../../server/actorTransaction.js';
 import type { ProducerVerifiedIdentity } from '../../../server/identityConsumer.js';
 import { publishSyntheticPrincipalState } from '../s2/principalStateFixture.js';
@@ -41,12 +41,41 @@ try{
  await admin.connect();checks.push('forward-migration-0054-runtime-ledger');
  const mainStarted=Date.now();
  const main=await enroll('main',true,true);
- assert.ok(main.expiresAtMs>=mainStarted+REMEMBERED_DEVICE_TTL_MS && main.expiresAtMs<=Date.now()+REMEMBERED_DEVICE_TTL_MS);
+ assert.ok(main.expiresAtMs>=mainStarted+DEVICE_COOKIE_LIFETIME_MS && main.expiresAtMs<=Date.now()+DEVICE_COOKIE_LIFETIME_MS);
  const quick=await enroll('quick',true,true);const legacy=await enroll('main',false);
  assert.equal(main.rememberedDevice,true);assert.equal(quick.rememberedDevice,true);assert.equal(legacy.rememberedDevice,undefined);
  assert.equal(legacy.expiresAtMs,legacy.identity.sourceSessionExpiresAtMs);
  const snapshotBefore=await admin.query('SELECT identity,permission_snapshot,created_resource_permissions FROM projed_core.app_sessions WHERE token_hash=$1',[main.tokenHash]);
- checks.push('opt-in-main-quick-v2-and-legacy-v1');
+ const horizons=await admin.query('SELECT session_version,expires_at_ms FROM projed_core.app_sessions WHERE token_hash=ANY($1::text[])',[[main.tokenHash,quick.tokenHash]]);
+ assert.equal(horizons.rowCount,2);
+ assert.ok(horizons.rows.every(row=>row.session_version===4 && row.expires_at_ms===null));
+ for (const days of [1,91,399]) {
+  const later=Date.now()+days*86_400_000;
+  const reopened=await new PostgresAppSessionStore(database,{now:()=>later}).readSession(main.tokenHash);
+  assert.equal(reopened?.contextId,main.contextId);
+  assert.equal(reopened?.expiresAtMs,later+DEVICE_COOKIE_LIFETIME_MS);
+ }
+ // Only live, previously opted-in v2 rows upgrade at verified foreground renewal.
+ for (const expired of [false,true]) {
+  const id=hash(),deadline=Date.now()+(expired?-1:1)*REMEMBERED_DEVICE_TTL_MS;
+  await admin.query(`INSERT INTO projed_core.app_sessions(token_hash,public_origin,entry,local_user_id,google_subject,context_id,
+    account_guard_revision,identity,expires_at_ms,permission_snapshot,session_version)
+    SELECT $1,public_origin,entry,local_user_id,google_subject,$2::uuid,account_guard_revision,identity,$3::bigint,
+    permission_snapshot,2 FROM projed_core.app_sessions WHERE token_hash=$4`,[id,randomUUID(),deadline,main.tokenHash]);
+  const old=(await store.readSession(id))!;
+  assert.equal(old.expiresAtMs,deadline);
+  if(expired) {
+   await assert.rejects(store.renewSession(old,Date.now()));
+   assert.equal((await store.readSession(id))!.continuousDevice,undefined);
+  } else {
+   const upgraded=await store.renewSession(old,Date.now());
+   assert.equal(upgraded.continuousDevice,true);
+   assert.equal(upgraded.contextId,old.contextId);
+   assert.equal(upgraded.tokenHash,id);
+   assert.equal((await store.readSession(id))!.continuousDevice,true);
+  }
+ }
+ checks.push('opt-in-main-quick-no-idle-deadline-day-1-91-399-and-legacy-leases');
  await wait(Math.max(0,Math.max(main.identity.sourceSessionExpiresAtMs, quick.identity.sourceSessionExpiresAtMs)-Date.now()+20));
  // Re-publish the original key without a source-session bearer; fresh current identity is sufficient.
  await publishSyntheticPrincipalState(config,main.identity);
@@ -106,7 +135,7 @@ try{
  // Neither result may shorten the existing expiry; the durable row must retain
  // the greatest result regardless of which transaction acquired its lock first.
  assert.ok(parallel.every(value=>value.expiresAtMs>=beforeParallel.expiresAtMs));
- assert.equal((await store.readSession(main.tokenHash))!.expiresAtMs,Math.max(...parallel.map(value=>value.expiresAtMs)));
+ assert.ok((await store.readSession(main.tokenHash))!.expiresAtMs>=Math.max(...parallel.map(value=>value.expiresAtMs)));
  checks.push('concurrent-monotonic-renewal');
  // Exact v1 source cap survives the forward migration; owner cannot accidentally convert old data.
  await assert.rejects(admin.query(`INSERT INTO projed_core.app_sessions(token_hash,public_origin,entry,local_user_id,google_subject,context_id,account_guard_revision,identity,expires_at_ms,permission_snapshot,session_version)
@@ -120,7 +149,8 @@ try{
  }finally{lease.release();}checks.push('runtime-renewal-scope-required');
  // Current-state outage is retryable and leaves the existing deadline untouched.
  const beforeOutage=(await store.readSession(quick.tokenHash))!;await admin.query('DELETE FROM platform_contract.synthetic_projed_states WHERE principal_id=$1',[main.identity.principalId]);
- await assert.rejects(store.renewSession(quick,Date.now()));assert.equal((await store.readSession(quick.tokenHash))!.expiresAtMs,beforeOutage.expiresAtMs);
+ await assert.rejects(store.renewSession(quick,Date.now()));assert.equal((await store.readSession(quick.tokenHash))!.contextId,beforeOutage.contextId);
+ assert.equal((await admin.query('SELECT expires_at_ms FROM projed_core.app_sessions WHERE token_hash=$1',[quick.tokenHash])).rows[0].expires_at_ms,null);
  await publishSyntheticPrincipalState(config,main.identity);checks.push('principal-unavailable-preserves-valid-session');
  await publishSyntheticPrincipalState(config,{...main.identity,authEpoch:2});await assert.rejects(store.renewSession(quick,Date.now()));
  await publishSyntheticPrincipalState(config,main.identity);checks.push('principal-epoch-drift-refused');
@@ -136,7 +166,7 @@ try{
   const def=await admin.query("SELECT pg_get_functiondef(oid) AS body,prosecdef,NOT EXISTS(SELECT 1 FROM aclexplode(COALESCE(proacl,acldefault('f',proowner))) acl WHERE acl.grantee=0 AND acl.privilege_type='EXECUTE') AS no_public_execute FROM pg_proc WHERE pronamespace='projed_core'::regnamespace AND proname=$1",[name]);
   if(name==='app_session_revoke_v1')assert.match(def.rows[0].body,/session_version\s*=\s*2/u);
   else{
-   assert.match(def.rows[0].body,/session_version\s+IN\s*\(2,\s*3\)/u);
+   assert.match(def.rows[0].body,/session_version\s+IN\s*\(2,\s*3,\s*4\)/u);
    assert.match(def.rows[0].body,/local_session_policy\s*=\s*'local-unbounded'/u);
    assert.match(def.rows[0].body,/session\.expires_at_ms>extract\(epoch FROM clock_timestamp\(\)\)\*1000/u);
   }
@@ -204,5 +234,13 @@ try{
  const quickOrdinary=await enroll('quick',true,false,administratorStore);
  assert.deepEqual(await readRevisions(quickOrdinary),ordinaryRevisions);
  checks.push('personal-v4-appadmin-revocation-keeps-global-identity-and-denies-old-snapshot');
+ const grantDeadline=Date.now()+60_000;
+ await admin.query("UPDATE orgmaster_contract.projed_administration_fixture_v1 SET status='active',valid_until=to_timestamp($2::double precision/1000) WHERE principal_id=$1",[personalAdmin.identity.principalId,grantDeadline]);
+ const limited=await enroll('main',true,false,administratorStore);
+ assert.equal(limited.expiresAtMs,grantDeadline);
+ const afterDeadline=new PostgresAppSessionStore(database,{now:()=>grantDeadline+1,readApplicationAdministrator});
+ assert.equal((await afterDeadline.readSession(limited.tokenHash))!.expiresAtMs,grantDeadline);
+ await assert.rejects(afterDeadline.renewSession(limited,grantDeadline+1),{code:'IDENTITY_INVALID'});
+ checks.push('temporary-administration-deadline-survives-enrollment-and-refuses-renewal');
  console.log(JSON.stringify({status:'PASS',scope:'DEV143_DEVICE_SESSION_LOCAL_ACCEPTANCE',checks}));
 }finally{await admin.end();await database.end();}

@@ -175,8 +175,9 @@ function assertBaseline(input) {
       || !isDeepStrictEqual(app.resources, { limits: { cpu: '1', memory: '512Mi' }, cpuIdle: true, startupCpuBoost: true })
       || !isDeepStrictEqual(app.ports, [{ name: 'http1', containerPort: 8080 }])
       || !isDeepStrictEqual(app.dependsOn, ['cloud-sql-proxy'])
-      || !isDeepStrictEqual(app.startupProbe, { timeoutSeconds: 2, periodSeconds: 5, failureThreshold: 36,
-        httpGet: { path: '/health/ready', port: 8080 } })
+      || ![{ timeoutSeconds: 2, periodSeconds: 5, failureThreshold: 36 },
+        { timeoutSeconds: 1, periodSeconds: 2, failureThreshold: 90 }].some(timing =>
+          isDeepStrictEqual(app.startupProbe, { ...timing, httpGet: { path: '/health/ready', port: 8080 } }))
       || proxy?.name !== 'cloud-sql-proxy' || !COMPATIBLE_PROXY_IMAGES.has(proxy.image)
       || !isDeepStrictEqual(proxy.resources, { limits: { cpu: '1', memory: '256Mi' }, cpuIdle: true, startupCpuBoost: true })
       || !isDeepStrictEqual(proxy.startupProbe, { initialDelaySeconds: 1, timeoutSeconds: 2, periodSeconds: 3,

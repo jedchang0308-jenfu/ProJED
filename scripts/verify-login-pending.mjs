@@ -63,7 +63,7 @@ try {
     return json(401, { error: { code: 'IDENTITY_INVALID', retryable: false } });
   });
   await page.goto(origin);
-  const login = page.getByRole('button', { name: '使用 Google 帳號登入' });
+  const login = page.getByRole('button', { name: '透過 Platform 登入' });
   await login.waitFor();
   await page.screenshot({ path: path.join(output, 'idle.png') });
   await page.clock.install();

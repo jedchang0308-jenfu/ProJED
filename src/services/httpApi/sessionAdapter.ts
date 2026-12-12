@@ -14,7 +14,7 @@ export type ProjedAppEntry = 'main' | 'quick';
 export interface ProjedSessionAdapter {
   getSession(signal?: AbortSignal): Promise<HttpSessionProfile>;
   verifyBoundActor(accountId: string, entry: ProjedAppEntry, signal?: AbortSignal): Promise<Readonly<HttpExpectedActor>>;
-  startLogin(entry: ProjedAppEntry, returnPath?: string, signal?: AbortSignal, rememberDevice?: boolean): Promise<string>;
+  startLogin(entry: ProjedAppEntry, returnPath?: string, signal?: AbortSignal, rememberDevice?: boolean, accountSelection?: boolean): Promise<string>;
   renew(signal?: AbortSignal): Promise<HttpSessionProfile>;
   updateDisplayName(displayName: string, signal?: AbortSignal): Promise<HttpSessionProfile>;
   logout(signal?: AbortSignal): Promise<void>;
@@ -29,7 +29,7 @@ function currentOrigin(): string {
   return window.location.origin;
 }
 
-function isLoopback(hostname: string): boolean {
+export function isLoopback(hostname: string): boolean {
   const host = hostname.replace(/^\[|\]$/gu, '').toLowerCase();
   return host === 'localhost' || host === '::1' || /^127(?:\.\d{1,3}){3}$/u.test(host);
 }
@@ -169,7 +169,11 @@ export function createHttpSessionAdapter(client: HttpApiClient): ProjedSessionAd
       } catch (error) {
         if (read < appliedRead) throw new HttpApiError('ACTOR_CHANGED', 409, null, false);
         appliedRead = read;
-        client.clearExpectedActor();
+        // An unavailable probe cannot establish a change of account. Protected
+        // requests still authenticate and check their bound actor on the server.
+        if (!(error instanceof HttpApiError) || (error.status > 0 && error.status < 500 && error.status !== 429)) {
+          if (!signal?.aborted) client.clearExpectedActor();
+        }
         throw error;
       }
       if (read < appliedRead) throw new HttpApiError('ACTOR_CHANGED', 409, null, false);
@@ -185,14 +189,14 @@ export function createHttpSessionAdapter(client: HttpApiClient): ProjedSessionAd
       }
       return profile;
     },
-    async startLogin(entry, returnPath = '/', signal, rememberDevice = false) {
+    async startLogin(entry, returnPath = '/', signal, rememberDevice = false, accountSelection = false) {
       if (entry !== 'main' && entry !== 'quick') throw new Error('HTTP_API_INVALID_LOGIN_ENTRY');
       const origin = currentOrigin();
       const normalizedReturnPath = parseReturnPath(returnPath, origin);
       appliedRead = ++nextRead;
       client.clearExpectedActor();
       const response = record(await client.request<unknown>('/api/v1/session/login', {
-        method: 'POST', body: { entry, returnPath: normalizedReturnPath, accountSelection: true, ...(rememberDevice ? { rememberDevice: true } : {}) }, signal,
+        method: 'POST', body: { entry, returnPath: normalizedReturnPath, ...(accountSelection ? { accountSelection: true } : {}), ...(rememberDevice ? { rememberDevice: true } : {}) }, signal,
       }), 'LOGIN_ENVELOPE');
       if (Object.keys(response).length !== 1) throw new Error('HTTP_API_INVALID_LOGIN_RESPONSE');
       const data = record(response.data, 'LOGIN_DATA');

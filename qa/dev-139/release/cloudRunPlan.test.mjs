@@ -479,3 +479,10 @@ test('renderer rejects invalid revisions, release identifiers, secret versions, 
   assertInvalid(makeInput({ binding: makeBinding({ profileSha256: ['b'.repeat(64)] }) }));
   assertInvalid(makeInput({ binding: makeBinding({ staticFixtureSha256: ['e'.repeat(64)] }) }));
 });
+
+test('new services check actual application readiness every two seconds during startup', () => {
+  const template = renderProjedCloudRun(makeInput()).service.template;
+  assert.deepEqual(template.containers[0].startupProbe, { initialDelaySeconds: 0, timeoutSeconds: 1,
+    periodSeconds: 2, failureThreshold: 90, httpGet: { path: '/health/ready', port: 8080 } });
+  assert.equal(template.scaling.minInstanceCount, 0);
+});

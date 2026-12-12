@@ -141,7 +141,7 @@ try {
     $env:PROJED_ENV = 'disposable'
     $env:PROJED_APP_ENTRY = 'main'
     $env:PROJED_DATABASE_URL = "postgresql://projed_runtime_disposable:${encodedRuntime}@127.0.0.1:$port/$databaseName"
-    $predecessorArgument = if ($ReleaseRecoveryOnly) { '55' } else { '54' }
+    $predecessorArgument = if ($ReleaseRecoveryOnly) { '55' } elseif ($RememberedDeviceOnly) { '59' } else { '54' }
     $bridgeLines = @(& npx.cmd tsx qa/dev-139/s3/prepare-origin-bridge-predecessor-pg.ts $predecessorArgument)
     $bridgeExitCode = $LASTEXITCODE
     $bridgeLines | ForEach-Object { Write-Output $_ }

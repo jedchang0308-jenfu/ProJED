@@ -47,8 +47,8 @@ export async function hasEmployeeSession(port: ActorQueryPort, actor?: ServerAct
     FROM projed_core.app_sessions
     WHERE token_hash=$3 AND context_id=$4::uuid AND local_user_id=$5::uuid
       AND identity->>'principalId'=$1 AND revoked_at_ms IS NULL
-      AND ((local_session_policy='source-bound' AND session_version IN (1,2)
-        AND expires_at_ms>extract(epoch FROM clock_timestamp())*1000) OR (
+      AND ((local_session_policy='source-bound' AND session_version IN (1,2,4)
+        AND ((session_version=4 AND expires_at_ms IS NULL) OR expires_at_ms>extract(epoch FROM clock_timestamp())*1000)) OR (
         $6::boolean AND session_version=3 AND local_session_policy='local-unbounded'
         AND local_session_mode=$7::text))`,
   [actor.principalId, actor.googleSubject ?? '', actor.sessionTokenHash, actor.contextId, actor.localUserId,

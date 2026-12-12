@@ -113,7 +113,7 @@ test('a denial after one transient failure fails immediately without another wai
   }, { now: clock.now, sleep: clock.sleep }), error => error === denial);
 
   assert.equal(checks, 2);
-  assert.deepEqual(clock.waits, [5_000]);
+  assert.deepEqual(clock.waits, [250]);
 });
 
 test('deadline caps sleep and rejects with the first transient failure', async () => {
@@ -134,12 +134,11 @@ test('deadline caps sleep and rejects with the first transient failure', async (
     onWait: info => waitInfo.push({ ...info }),
   }), error => error === firstFailure);
 
-  assert.equal(checks, 3);
-  assert.deepEqual(clock.waits, [5, 5, 2]);
+  assert.equal(checks, 2);
+  assert.deepEqual(clock.waits, [5, 7]);
   assert.deepEqual(waitInfo, [
     { attempt: 1, delayMs: 5, remainingMs: 12 },
-    { attempt: 2, delayMs: 5, remainingMs: 7 },
-    { attempt: 3, delayMs: 2, remainingMs: 2 },
+    { attempt: 2, delayMs: 7, remainingMs: 7 },
   ]);
 });
 

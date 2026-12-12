@@ -28,6 +28,7 @@ import { BOARD_INVITE_TOKEN_PARAM } from '../utils/boardInviteToken';
 import { refreshPwaReloadSafety, setPwaReloadReadiness } from '../services/pwaReloadSafety';
 import { getQuickCaptureUrl } from '../features/quickTaskCapture/origins';
 import { httpSessionService } from '../services/httpApi/backend';
+import { isLoopback } from '../services/httpApi/sessionAdapter';
 import { installForegroundSessionRenewal } from '../services/httpApi/foregroundSession';
 
 // 偵測是否為 App 內建瀏覽器 (Line, FB, IG 等)
@@ -43,7 +44,7 @@ export default function AuthGate({ children }: AuthGateProps) {
   const [localPeople, setLocalPeople] = useState<LocalHostPerson[] | null>(null);
   const [localIntegrated, setLocalIntegrated] = useState(false);
   useEffect(() => {
-    if (!isHttpBackend) return;
+    if (!isHttpBackend || !isLoopback(window.location.hostname)) return;
     const controller = new AbortController();
     void fetch('/api/local-host/config', { signal:controller.signal }).then(response => response.ok ? response.json() : null)
       .then(config => {
@@ -53,7 +54,7 @@ export default function AuthGate({ children }: AuthGateProps) {
       .catch(() => undefined);
     return () => controller.abort();
   }, []);
-  const { user, loading, signingIn, error, signInWithGoogle } = useAuthStore();
+  const { user, loading, signingIn, error, sessionCheckUnavailable, signInWithGoogle } = useAuthStore();
   const [rememberDevice, setRememberDevice] = useState(true);
   const userId = user?.uid ?? null;
   const userContext = user && 'authContextId' in user ? user.authContextId : null;
@@ -210,13 +211,13 @@ export default function AuthGate({ children }: AuthGateProps) {
   }, [loading, signingIn, migrationState, user?.uid]);
 
   // 載入中：顯示 spinner
-  if (loading) {
+  if (loading || sessionCheckUnavailable) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-900 to-slate-800">
         <div className="flex flex-col items-center gap-4">
-          {authWaitExpired ? (
+          {authWaitExpired || sessionCheckUnavailable ? (
             <>
-              <p role="alert" className="text-slate-200 text-sm">登入狀態讀取逾時</p>
+              <p role="alert" className="text-slate-200 text-sm">{sessionCheckUnavailable ? '暫時無法確認登入狀態' : '登入狀態讀取逾時'}</p>
               <p className="text-slate-400 text-sm">請確認網路連線後重試，現有登入資料會保留。</p>
               <button type="button" onClick={() => window.location.reload()} className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white">重試</button>
             </>
@@ -333,10 +334,17 @@ export default function AuthGate({ children }: AuthGateProps) {
                   <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/>
                   <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
                 </svg>
-                使用 Google 帳號登入
+                {isHttpBackend ? '透過 Platform 登入' : '使用 Google 帳號登入'}
               </>
             )}
           </button>
+
+          {isHttpBackend && !localIntegrated && (
+            <button type="button" className="mt-3 w-full text-sm text-slate-300 underline"
+              disabled={signingIn || loading} onClick={() => signInWithGoogle(rememberDevice, true)}>
+              使用其他帳號登入
+            </button>
+          )}
 
           {/* 底部說明 */}
           {!localIntegrated && <p className="text-slate-500 text-xs text-center mt-6">

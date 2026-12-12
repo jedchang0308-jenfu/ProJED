@@ -127,15 +127,15 @@ try {
   const choice = page.getByRole('checkbox', { name: '在此裝置保持登入', exact: false });
   await choice.waitFor();
   check('main-remember-device-default-on', await choice.isChecked());
-  await page.getByRole('button', { name: '使用 Google 帳號登入' }).click();
+  await page.getByRole('button', { name: '透過 Platform 登入' }).click();
   await page.waitForURL('**/api/sso/authorize?**');
-  check('main-login-forwards-explicit-choice', logins.at(-1)?.rememberDevice === true && logins.at(-1)?.entry === 'main');
+  check('main-login-reuses-platform-without-account-selection', logins.at(-1)?.accountSelection === undefined && logins.at(-1)?.rememberDevice === true && logins.at(-1)?.entry === 'main');
 
   await page.goto(origin);
   await page.getByRole('checkbox', { name: '在此裝置保持登入', exact: false }).uncheck();
-  await page.getByRole('button', { name: '使用 Google 帳號登入' }).click();
+  await page.getByRole('button', { name: '使用其他帳號登入' }).click();
   await page.waitForURL('**/api/sso/authorize?**');
-  check('main-shared-device-can-opt-out', logins.at(-1)?.rememberDevice !== true);
+  check('main-other-account-and-device-opt-out', logins.at(-1)?.accountSelection === true && logins.at(-1)?.rememberDevice !== true);
 
   const firstQuickStart = performance.now();
   await page.goto(origin + '/quick-task/');
@@ -156,18 +156,36 @@ try {
   const mainRenewal = page.waitForResponse(response => response.url() === origin + '/api/v1/session/renew' && response.status() === 200);
   await page.goto(origin);
   await mainRenewal;
-  check('remembered-main-renews-without-showing-login', await page.getByRole('button', { name: '使用 Google 帳號登入' }).count() === 0);
+  check('remembered-main-renews-without-showing-login', await page.getByRole('button', { name: '透過 Platform 登入' }).count() === 0);
+  // Measure an actual main screen interaction. Browser assets and the HTTP
+  // fixture are local and already warm. Opening the picker proves it responds.
+  timings.rememberedMainPickerMs = [];
+  for (let sample = 0; sample < 5; sample++) {
+    const opened = performance.now();
+    await page.goto(origin, { waitUntil: 'commit' });
+    await page.locator('[data-main-sidebar-toggle]').click();
+    await page.getByRole('dialog', {name: '工作區與看板'}).waitFor();
+    timings.rememberedMainPickerMs.push(Math.round(performance.now() - opened));
+  }
   renewalStatus = 503;
   const temporaryFailure = page.waitForResponse(response => response.url() === origin + '/api/v1/session/renew' && response.status() === 503);
   await page.reload();
   await temporaryFailure;
-  check('temporary-main-renewal-failure-keeps-current-session', await page.getByRole('button', { name: '使用 Google 帳號登入' }).count() === 0);
+  check('temporary-main-renewal-failure-keeps-current-session', await page.getByRole('button', { name: '透過 Platform 登入' }).count() === 0);
   domainStatus = 401;
   await page.reload();
-  await page.getByRole('button', { name: '使用 Google 帳號登入' }).waitFor();
+  await page.getByRole('button', { name: '透過 Platform 登入' }).waitFor();
   check('ordinary-api-identity-failure-returns-main-to-login', await page.getByText('登入已失效，請重新登入。', { exact: true }).isVisible());
   domainStatus = 200;
   renewalStatus = 200;
+  status = 503;
+  await page.reload();
+  await page.getByText('暫時無法確認登入狀態', {exact: true}).waitFor();
+  const loginCountBeforeRetry = logins.length;
+  status = 200;
+  await page.getByRole('button', {name: '重試', exact: true}).click();
+  await page.locator('[data-main-sidebar-toggle]').waitFor();
+  check('unavailable-bootstrap-recovers-same-session-without-login', logins.length === loginCountBeforeRetry);
   const before = renewals;
   await page.goto(origin + '/quick-task/');
   await page.locator('#quick-task-auth-status').filter({ hasText: '此快速 App 已登入' }).waitFor();
@@ -300,7 +318,7 @@ try {
   if (context) await context.close();
   await new Promise(resolve => server.close(resolve));
   fs.writeFileSync(path.join(output, 'result.json'), JSON.stringify({
-    status: checks.length === 20 ? 'PASS' : 'INCOMPLETE',
+    status: checks.length === 21 ? 'PASS' : 'INCOMPLETE',
     evidenceLevel: 'ISOLATED_HEADLESS_EDGE_SYNTHETIC_HTTP_REAL_PWA_INDEXEDDB',
     production: 'NOT_RUN', checks, timings, diagnostics,
     artifact: Object.fromEntries(['index.html', 'quick-task/index.html', 'sw.js'].map(file => [file,

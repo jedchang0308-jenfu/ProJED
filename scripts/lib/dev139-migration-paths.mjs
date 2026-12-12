@@ -65,4 +65,5 @@ export const S3_MIGRATION_PATHS = Object.freeze([
   'db/migrations/0058_principal_session_fence_acl_v1.sql',
   'db/migrations/0059_session_admission_principal_fence_v1.sql',
   'db/migrations/0060_local_persistent_session_policy_v1.sql',
+  'db/migrations/0061_remembered_device_continuity_v1.sql',
 ]);

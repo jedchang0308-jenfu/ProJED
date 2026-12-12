@@ -26,8 +26,9 @@ Active repo：`C:\VIBE CODING\ProJED\ProJED`。不要從 `C:\VIBE CODING\ProJED`
 
 ## DEV-143 ProJED 同一裝置保持登入
 
-- **目標**　主站和 Quick 可各自在可信裝置保留登入，前景使用時採 90 天滾動續期，保留登出、撤權與本機草稿流程。
-- **現況**　2026-11-26 已實作主站／Quick opt-in、v2 裝置 Session、90 天續期及停止新續期開關；本機 Session、真 PG、無視窗 Edge 與最新 main 整合 CI 均通過，尚未正式發布。契約及證據見 [SPEC-143](specs/SPEC-143-projed-remembered-device-session.md)。
+- **目標**　主站和 Quick 可各自在可信裝置保留登入，新登入或前景驗證後升級的裝置可直接重開，沒有 90 天閒置登出，保留登出、撤權與本機草稿流程。
+- **本次候選**　一般登入沿用有效 Platform 身分，可明確切換帳號。新裝置 Session 保留實際資格期限與撤權。正式速度按同入口分冷、暖分別驗收，見 [SPEC-143 §6](specs/SPEC-143-projed-remembered-device-session.md#device-continuity-v4)。
+- **前版**　2026-11-26 已實作主站／Quick opt-in、v2 裝置 Session、90 天續期及停止新續期開關；本機 Session、真 PG、無視窗 Edge 與最新 main 整合 CI 均通過，尚未正式發布。契約及證據見 [SPEC-143](specs/SPEC-143-projed-remembered-device-session.md)。
 - **後續**　PR 合併、正式 migration／發布另依實際授權與相容恢復版本進行，不改 IAM／Secret／billing／容量。共用權限沿 [DEV-139](#dev-139-jenfu-platform-onboarding)。
 
 <a id="dev-142-production-data-migration"></a>
