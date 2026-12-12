@@ -187,8 +187,16 @@ try {
   await page.locator('[data-main-sidebar-toggle]').waitFor();
   check('unavailable-bootstrap-recovers-same-session-without-login', logins.length === loginCountBeforeRetry);
   const before = renewals;
-  await page.goto(origin + '/quick-task/');
-  await page.locator('#quick-task-auth-status').filter({ hasText: '此快速 App 已登入' }).waitFor();
+  timings.rememberedQuickInputMs = [];
+  for (let sample = 0; sample < 5; sample++) {
+    const start = performance.now();
+    await page.goto(origin + '/quick-task/', {waitUntil: 'commit'});
+    await page.locator('#quick-task-auth-status').filter({ hasText: '此快速 App 已登入' }).waitFor();
+    const input = page.getByRole('textbox', {name:'任務名稱'});
+    await input.focus();
+    assert.ok(await input.isEditable());
+    timings.rememberedQuickInputMs.push(Math.round(performance.now()-start));
+  }
   try {
     // The product deliberately uses clientsClaim:false; a first installation
     // controls the next normal navigation, never forcibly reloads a live draft.
