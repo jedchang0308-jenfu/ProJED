@@ -155,6 +155,7 @@ if (process.env.PROJED_LOCAL_RUNTIME_ENV_FILE) {
   const http = await startLocalKernel(env,origin,central);
   const address = http.address;
   process.env.VITE_DATA_BACKEND = 'http';
+  process.env.VITE_PROJED_LOCAL_HOST = 'true';
   const vite = await createViteServer({server:{host:'127.0.0.1',port,strictPort:true,open:false,
     proxy:{'/api':{target:`http://127.0.0.1:${address.port}`,changeOrigin:false},
       '/health':{target:`http://127.0.0.1:${address.port}`,changeOrigin:false}}}});

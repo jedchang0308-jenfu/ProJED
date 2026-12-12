@@ -44,7 +44,8 @@ export default function AuthGate({ children }: AuthGateProps) {
   const [localPeople, setLocalPeople] = useState<LocalHostPerson[] | null>(null);
   const [localIntegrated, setLocalIntegrated] = useState(false);
   useEffect(() => {
-    if (!isHttpBackend || !isLoopback(window.location.hostname)) return;
+    if (!isHttpBackend || !import.meta.env.DEV || import.meta.env.VITE_PROJED_LOCAL_HOST !== 'true'
+        || !isLoopback(window.location.hostname)) return;
     const controller = new AbortController();
     void fetch('/api/local-host/config', { signal:controller.signal }).then(response => response.ok ? response.json() : null)
       .then(config => {
