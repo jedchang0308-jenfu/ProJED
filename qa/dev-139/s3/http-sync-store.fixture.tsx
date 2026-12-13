@@ -90,6 +90,7 @@ const fixture = {
   },
   deferNextPoll() {
     deferRevisionRead = true;
+    window.dispatchEvent(new Event('blur'));
     window.dispatchEvent(new Event('focus'));
   },
   startOldTagLoad() { deferOldTags = true; oldTagLoad = useTagStore.getState().loadTags('ws-A'); },

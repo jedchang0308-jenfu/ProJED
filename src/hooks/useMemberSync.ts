@@ -34,7 +34,7 @@ export function useMemberSync() {
       return;
     }
 
-    void loadMembers(activeWorkspaceId, activeBoardId);
+    if (dataBackend !== 'http') void loadMembers(activeWorkspaceId, activeBoardId);
   }, [userId, activeWorkspaceId, activeBoardId, workspaceMemberKey, clearMembers, loadMembers]);
 
   useEffect(() => {

@@ -25,6 +25,10 @@ let locallyStopped = false;
 let sessionLoadRevision = 0;
 let sessionLoadState: 'checking' | 'authenticated' | 'unauthenticated' | 'unreachable' = 'checking';
 let rememberedDevice = false;
+// A foreground renewal returns a full profile for the bound account. Share
+// only that in-flight result, never an earlier login or a completed renewal.
+let renewing: { snapshot: QuickAuthSnapshot; revision: number;
+  profile: ReturnType<typeof httpSessionService.renew> } | undefined;
 
 const projectRef = typeof window === 'undefined' ? 'projed-http' : `http:${window.location.origin}`;
 const sessionIdentity = (contextId: string) => `http:${contextId}`;
@@ -204,7 +208,15 @@ export const verifyQuickSessionState = async (expected: QuickAuthSnapshot): Prom
   try {
     observed = await getQuickAuthContext();
     if (stale()) return { status: 'stale', snapshot: null };
-    const profile = await withDeadline(httpSessionService.getSession(), Date.now() + 15_000);
+    const pending = renewing;
+    const read = pending && pending.snapshot === expected && pending.revision === loadRevision
+      ? pending.profile.catch(error => {
+        if (isAuthFailure(error) || stale() || sessionLoadRevision !== loadRevision) throw error;
+        // A temporarily unavailable renewal still permits a fresh local probe.
+        return httpSessionService.getSession();
+      })
+      : httpSessionService.getSession();
+    const profile = await withDeadline(read, Date.now() + 15_000);
     if (stale()) return { status: 'stale', snapshot: null };
     const identity = sessionIdentity(profile.authContextId);
     if (profile.uid !== expected.accountId || identity !== expected.accessToken) {
@@ -303,14 +315,18 @@ export const subscribeQuickAuth = async (onChange: (snapshot: QuickAuthSnapshot 
     const isCurrent = () => getQuickAuthSnapshot() === expected && sessionLoadRevision === revision;
     const observed = await getQuickAuthContext();
     if (!isCurrent() || signal.aborted) return;
+    const pending = { snapshot: expected, revision, profile: httpSessionService.renew(signal) };
+    renewing = pending;
     try {
-      await httpSessionService.renew(signal);
+      await pending.profile;
     } catch (error) {
       if (isCurrent() && !signal.aborted && isAuthFailure(error)) {
         await rejectSession(observed?.sessionId === expected.accessToken ? observed : undefined);
         if (active && locallyStopped) onChange(null);
       }
       throw error;
+    } finally {
+      if (renewing === pending) renewing = undefined;
     }
   });
   return { unsubscribe: () => { active = false; unsubscribeFailure(); stop(); } };

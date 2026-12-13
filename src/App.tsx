@@ -201,7 +201,7 @@ function AppContent() {
       resetRecordList();
       return;
     }
-    void loadRecords(activeWorkspaceId, activeBoardId);
+    if (dataBackend !== 'http') void loadRecords(activeWorkspaceId, activeBoardId);
   }, [activeBoardId, activeWorkspaceId, loadRecords, resetRecordList, recordsScopeKey, userId]);
 
   useEffect(() => {

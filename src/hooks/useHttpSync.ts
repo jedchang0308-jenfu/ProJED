@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 
 import { httpCollaborationService, httpDomainReadService } from '../services/httpApi/backend';
+import { installActiveRevisionSync } from '../services/httpApi/activeRevisionSync';
 import { HttpApiError } from '../services/httpApi/httpApiClient';
 import {
   createRevisionSnapshot,
@@ -18,8 +19,6 @@ import { filterReadIdentity } from '../features/taskFilters/optionSource';
 import { protectRecordEditorOnIdentityChange, restoreParkedRecordEditor } from '../services/httpApi/recordSessionBoundary';
 import { cancelRecordSessionLogout } from '../services/recordSessionProtection';
 import type { Dependency } from '../types';
-
-const ACTIVE_POLL_INTERVAL_MS = 5_000;
 
 type BoardSnapshots = Map<string, { workspaceId: string; dependencies: Dependency[] }>;
 
@@ -128,6 +127,9 @@ async function refreshActiveScope(isCurrent: () => boolean, snapshots: BoardSnap
     useWbsStore.setState({ loading: true, error: null });
   }
 
+  // Saved IDs are hints. Only start supporting reads after the authorized
+  // workspace list has resolved for this identity.
+  if (!workspaces.some(workspace => workspace.id === activeWorkspaceId) || (boardId && !boardExists)) return false;
   const tasksAndDependencies = boardExists ? Promise.all([
     httpDomainReadService.listTasks(activeWorkspaceId, boardId),
     httpDomainReadService.listDependencies(activeWorkspaceId, boardId),
@@ -241,27 +243,18 @@ export function useHttpSync(options: { enabled?: boolean } = {}) {
       },
     });
 
-    const pollIfVisible = () => {
-      if (document.visibilityState === 'visible') poll.request({ immediate: true });
-    };
-    poll.request({ immediate: true });
-    const timer = window.setInterval(pollIfVisible, ACTIVE_POLL_INTERVAL_MS);
-    window.addEventListener('focus', pollIfVisible);
-    window.addEventListener('online', pollIfVisible);
-    document.addEventListener('visibilitychange', pollIfVisible);
-
+    const stop = installActiveRevisionSync(() => poll.request({ immediate: true }));
     return () => {
       cancelled = true;
-      window.clearInterval(timer);
+      stop();
       poll.cancel();
-      window.removeEventListener('focus', pollIfVisible);
-      window.removeEventListener('online', pollIfVisible);
-      document.removeEventListener('visibilitychange', pollIfVisible);
     };
   }, [enabled, identity]);
 
   useLayoutEffect(() => {
     if (!enabled || !identity) return;
+    // The initial revision pass owns both the index and the selection.
+    if (useBoardStore.getState().workspaceLoadStatus === 'loading') return;
     const selection = ++selectionEpoch.current;
     retrySelection.current = false;
     const epoch = readEpoch.current;

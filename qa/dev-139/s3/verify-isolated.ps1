@@ -1,6 +1,7 @@
-param([string]$PostgresBin = '', [switch]$DatabaseOnly, [switch]$CalendarOnly, [switch]$QuickUpgradeOnly, [switch]$RememberedDeviceOnly, [switch]$ReleaseRecoveryOnly)
+param([string]$PostgresBin = '', [switch]$DatabaseOnly, [switch]$CalendarOnly, [switch]$QuickUpgradeOnly, [switch]$RememberedDeviceOnly, [switch]$ReleaseRecoveryOnly, [switch]$HealthOnly)
 
 $ErrorActionPreference = 'Stop'
+if ($HealthOnly -and ($DatabaseOnly -or $CalendarOnly -or $QuickUpgradeOnly -or $RememberedDeviceOnly -or $ReleaseRecoveryOnly)) { throw 'Health requires its own fixture.' }
 if ($CalendarOnly -and $QuickUpgradeOnly) { throw 'Select one focused verifier.' }
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 Set-Location -LiteralPath $projectRoot
@@ -125,7 +126,7 @@ try {
   }
   [IO.File]::WriteAllText($bindingPath, ($binding | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
 
-  if (-not $DatabaseOnly -and -not $CalendarOnly -and -not $QuickUpgradeOnly -and -not $RememberedDeviceOnly -and -not $ReleaseRecoveryOnly) {
+  if (-not $HealthOnly -and -not $DatabaseOnly -and -not $CalendarOnly -and -not $QuickUpgradeOnly -and -not $RememberedDeviceOnly -and -not $ReleaseRecoveryOnly) {
     $env:PROJED_RELEASE_ID = "dev139-local-ui-$($nonce.Substring(0,8))"
     npm.cmd run build:dev-139:cloud-run
     if ($LASTEXITCODE -ne 0) { throw 'DEV-139 HTTP frontend candidate build failed' }
@@ -141,7 +142,7 @@ try {
     $env:PROJED_ENV = 'disposable'
     $env:PROJED_APP_ENTRY = 'main'
     $env:PROJED_DATABASE_URL = "postgresql://projed_runtime_disposable:${encodedRuntime}@127.0.0.1:$port/$databaseName"
-    $predecessorArgument = if ($ReleaseRecoveryOnly) { '55' } elseif ($RememberedDeviceOnly) { '59' } else { '54' }
+    $predecessorArgument = if ($ReleaseRecoveryOnly) { '55' } elseif ($HealthOnly -or $RememberedDeviceOnly) { '59' } else { '54' }
     $bridgeLines = @(& npx.cmd tsx qa/dev-139/s3/prepare-origin-bridge-predecessor-pg.ts $predecessorArgument)
     $bridgeExitCode = $LASTEXITCODE
     $bridgeLines | ForEach-Object { Write-Output $_ }
@@ -170,7 +171,7 @@ try {
   $env:PROJED_QA_MEETING_ADMIN_URL = "postgresql://postgres:${adminPassword}@127.0.0.1:$port/$databaseName"
   $env:PROJED_DEV139_BROWSER_SMOKE = if ($DatabaseOnly -or $CalendarOnly -or $QuickUpgradeOnly -or $RememberedDeviceOnly -or $ReleaseRecoveryOnly) { '0' } else { '1' }
   $env:PORT = '0'
-  $verifierPath = if ($ReleaseRecoveryOnly) { 'qa/dev-139/s3/verify-release-recovery-pg.ts' } elseif ($RememberedDeviceOnly) { 'qa/dev-139/s3/verify-remembered-device-only-pg.ts' } elseif ($QuickUpgradeOnly) { 'qa/dev-139/s3/verify-quick-upgrade-only-pg.ts' } elseif ($CalendarOnly) { 'qa/dev-139/s3/verify-calendar-machine-only-pg.ts' } else { 'qa/dev-139/s3/verify-pg.ts' }
+  $verifierPath = if ($HealthOnly) { 'qa/dev-139/s3/verify-health.mjs' } elseif ($ReleaseRecoveryOnly) { 'qa/dev-139/s3/verify-release-recovery-pg.ts' } elseif ($RememberedDeviceOnly) { 'qa/dev-139/s3/verify-remembered-device-only-pg.ts' } elseif ($QuickUpgradeOnly) { 'qa/dev-139/s3/verify-quick-upgrade-only-pg.ts' } elseif ($CalendarOnly) { 'qa/dev-139/s3/verify-calendar-machine-only-pg.ts' } else { 'qa/dev-139/s3/verify-pg.ts' }
   $verifierLines = @(& npx.cmd tsx $verifierPath)
   $verifierExitCode = $LASTEXITCODE
   $verifierLines | ForEach-Object { Write-Output $_ }
@@ -188,7 +189,7 @@ try {
   New-Item -ItemType Directory -Path $evidenceDir -Force | Out-Null
   [ordered]@{
     status = 'PASS'
-    evidenceLevel = if ($ReleaseRecoveryOnly) { 'DEV139_55_TO_59_FORWARD_RECOVERY_NATIVE_PG' } elseif ($RememberedDeviceOnly) { 'DEV143_DEVICE_SESSION_LOCAL_ACCEPTANCE' } elseif ($QuickUpgradeOnly) { 'A06_QUICK_BACKEND_UPGRADE_LOCAL_ACCEPTANCE' } elseif ($CalendarOnly) { 'CALENDAR_MACHINE_LOCAL_ACCEPTANCE' } elseif ($DatabaseOnly) { 'S3_DOMAIN_HTTP_DB_LOCAL_ACCEPTANCE' } else { 'S3_DOMAIN_CORE_LOCAL_ACCEPTANCE' }
+    evidenceLevel = if ($HealthOnly) { 'DEV139_HEALTH_LOCAL_SIMULATED_SSO' } elseif ($ReleaseRecoveryOnly) { 'DEV139_55_TO_59_FORWARD_RECOVERY_NATIVE_PG' } elseif ($RememberedDeviceOnly) { 'DEV143_DEVICE_SESSION_LOCAL_ACCEPTANCE' } elseif ($QuickUpgradeOnly) { 'A06_QUICK_BACKEND_UPGRADE_LOCAL_ACCEPTANCE' } elseif ($CalendarOnly) { 'CALENDAR_MACHINE_LOCAL_ACCEPTANCE' } elseif ($DatabaseOnly) { 'S3_DOMAIN_HTTP_DB_LOCAL_ACCEPTANCE' } else { 'S3_DOMAIN_CORE_LOCAL_ACCEPTANCE' }
     browserSmoke = if ($QuickUpgradeOnly) { 'PASS' } elseif ($DatabaseOnly -or $CalendarOnly -or $RememberedDeviceOnly -or $ReleaseRecoveryOnly) { 'NOT_RUN' } else { 'PASS' }
     postgres = $versionText
     node = (& node --version) -join ''
