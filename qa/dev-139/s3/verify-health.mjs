@@ -1,8 +1,9 @@
 // Invoked only by verify-isolated.ps1 -HealthOnly. The identity producer is synthetic.
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { readFileSync, mkdirSync, appendFileSync } from 'node:fs';
+import { readFileSync, mkdirSync, appendFileSync, statfsSync, statSync, cpSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import pg from 'pg';
@@ -17,7 +18,9 @@ import { GooglePrincipalMappingResolver } from '../../../server/principalMapping
 import { publishSyntheticPrincipalState } from '../s2/principalStateFixture.ts';
 
 const { chromium } = createRequire(import.meta.url)(process.env.PROJED_PLAYWRIGHT_MODULE || 'playwright');
-const config = { ...loadRuntimeConfig(), staticRoot: resolve('dist') };
+const hours = Number(process.env.PROJED_HEALTH_HOURS || 0);
+const output = resolve('output/health', randomUUID());
+const config = { ...loadRuntimeConfig(), staticRoot: hours ? resolve(output, 'dist') : resolve('dist') };
 const url = new URL(process.env.PROJED_QA_MEETING_ADMIN_URL);
 assert.equal(config.env, 'disposable');
 assert.equal(config.host, '127.0.0.1');
@@ -27,17 +30,29 @@ assert.equal(url.pathname, '/' + config.binding.databaseName);
 const admin = new pg.Client({ connectionString: url.href });
 const ledger = config.profile.migrations.map(({ version, path }) => ({ version, checksum: sha256(readFileSync(path)) }));
 assert.equal(ledger.length, 61);
-const build = JSON.parse(readFileSync('dist/dev139-cloud-run-meta.json', 'utf8'));
-assert.equal(build.entrySha256, sha256(readFileSync('dist/index.html')));
-assert.equal(build.quickEntrySha256, sha256(readFileSync('dist/quick-task/index.html')));
-const database = new RuntimeDatabase(config);
-const output = resolve('output/health', randomUUID());
 mkdirSync(output, { recursive: true });
-const record = row => appendFileSync(resolve(output, 'samples.jsonl'), JSON.stringify(row) + '\n');
+const temporary = resolve(tmpdir(), 'projed-dev139-s3-' + config.binding.databaseName.slice('dev139_s3_'.length));
+const file = resolve(output, 'samples.jsonl');
+const MiB = 1024 * 1024;
+function diskCheck() {
+  for (const dir of [output, temporary]) {
+    const fs = statfsSync(dir);
+    assert.ok(fs.bavail * fs.bsize >= 1024 * MiB, 'Less than one GiB free');
+  }
+  assert.ok(statSync(resolve(temporary, 'postgres.log')).size < 128 * MiB, 'PG log limit');
+}
+if (hours) {
+  diskCheck();
+  cpSync('dist', config.staticRoot, { recursive: true, errorOnExist: true, force: false });
+}
+const build = JSON.parse(readFileSync(resolve(config.staticRoot, 'dev139-cloud-run-meta.json'), 'utf8'));
+assert.equal(build.entrySha256, sha256(readFileSync(resolve(config.staticRoot, 'index.html'))));
+assert.equal(build.quickEntrySha256, sha256(readFileSync(resolve(config.staticRoot, 'quick-task/index.html'))));
+const database = new RuntimeDatabase(config);
+const record = row => appendFileSync(file, JSON.stringify(row) + '\n');
 const samples = Number(process.env.PROJED_HEALTH_SAMPLES || 20);
 const growthSamples = Number(process.env.PROJED_HEALTH_GROWTH_SAMPLES || samples);
 assert.ok(Number.isInteger(growthSamples) && growthSamples >= 0 && growthSamples <= 500);
-const hours = Number(process.env.PROJED_HEALTH_HOURS || 0);
 if (hours) assert.ok(build.sourceRevision && build.sourceRevision === process.env.PROJED_SOURCE_REVISION,
   'Soak requires a matching revision-bound HTTP build');
 assert.ok(Number.isInteger(samples) && samples > 0 && samples <= 500 && hours >= 0 && hours <= 72);
@@ -115,6 +130,11 @@ async function measure(context, cold, quick, idle = 0) {
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
   const requests = [];
+  const networkFailures = [];
+  page.on('requestfailed', req => {
+    const path = new URL(req.url()).pathname;
+    if (path.startsWith('/api/')) networkFailures.push([clock() - start, path]);
+  });
   const base = { ...counters };
   const start = clock();
   let identity, board, calendar, switchMs, editable;
@@ -168,7 +188,11 @@ async function measure(context, cold, quick, idle = 0) {
       const idleStart = clock() - start;
       await wait(idle);
       const settledOffset = requests.length;
-      const idleMetrics = { cpu: process.cpuUsage(cpu), rss: process.memoryUsage().rss,
+      const sessions = await admin.query(`SELECT count(*)::int AS connections,
+        count(*) FILTER (WHERE state = 'idle in transaction')::int AS in_transaction,
+        count(*) FILTER (WHERE wait_event_type = 'Lock')::int AS lock_waits
+        FROM pg_stat_activity WHERE datname=current_database() AND usename='projed_runtime_disposable'`);
+      const idleMetrics = { pg: sessions.rows[0], cpu: process.cpuUsage(cpu), rss: process.memoryUsage().rss,
         heap: process.memoryUsage().heapUsed, busy, waiting, peakBusy, peakWaiting };
       await context.setOffline(true);
       await wait(2000);
@@ -178,15 +202,62 @@ async function measure(context, cold, quick, idle = 0) {
       const parked = requests.slice(offset, settledOffset).filter(([ms]) => ms > idleStart + 10000);
       record({ idle, parked, at: Date.now(), requests: requests.slice(offset, settledOffset), recovery: requests.slice(settledOffset), ...idleMetrics });
       assert.equal(parked.filter(([, path]) => path === '/api/v1/scope-revisions').length, 0);
-      peakBusy = peakWaiting = 0;
+      assert.equal(idleMetrics.pg.in_transaction, 0);
     }
     assert.ok(!requests.some(([, , status]) => status >= 400));
+    assert.equal(networkFailures.length, 0);
     record({ quick, cold, identity, board, calendar, switchMs, editable, requests, db: delta(base) });
   } catch (e) {
     failures++;
-    record({ quick, cold, failed: true, elapsed: clock() - start, requests, error: e.name,
+    record({ quick, cold, networkFailures, failed: true, elapsed: clock() - start, requests, error: e.name,
       stage: (e.stack || '').split('\n').find(line => line.includes('verify-health.mjs'))?.split('verify-health.mjs:').pop(),
       board, calendar, editable });
+  } finally { await page.close(); }
+}
+// Measure the persisted entry itself. The composite journey also includes
+// navigating from a board, so keep it in a separate sample population.
+async function directEntry(ctx, view, cold) {
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(10000);
+  const start = clock();
+  const responses = [];
+  const base = { ...counters };
+  page.on('response', r => {
+    const path = new URL(r.url()).pathname;
+    if (path.startsWith('/api/')) responses.push([clock() - start, path, r.status()]);
+  });
+  const read = path => page.waitForResponse(r => r.url() === origin + path)
+    .then(r => r.json()).then(body => ({ ms: clock() - start, data: body.data })).catch(() => null);
+  const session = read('/api/v1/session');
+  const subscription = view === 'calendar_subscriptions';
+  const content = read(subscription ? '/api/v1/calendar-subscriptions' : '/api/v1/workspaces/ws-b/boards/board-shared/tasks');
+  try {
+    await page.goto(origin, { waitUntil: 'commit' });
+    const [identity, data] = await Promise.all([session, content]);
+    assert.ok(identity?.data?.localUserId === account && Array.isArray(data?.data));
+    if (!subscription) assert.ok(data.data.some(t => t.id === 'shared-parent' && t.title === 'Shared parent'));
+    const selector = subscription ? '[data-calendar-subscription-create-new="true"]'
+      : view === 'calendar' ? 'button[title="下個月"]' : '[data-task-title-slot="true"][data-task-id="shared-parent"]';
+    // Observe each animation frame rather than a polling backoff before clicking.
+    await page.waitForFunction(s => document.querySelector(s)?.getClientRects().length, selector);
+    const button = page.locator(selector).first();
+    const month = view === 'calendar' ? await button.evaluate(el => el.previousElementSibling.textContent) : null;
+    await button.click();
+    if (subscription) {
+      await page.locator('[data-calendar-subscription-builder="true"]').waitFor();
+    } else if (view === 'calendar') {
+      assert.notEqual(await button.evaluate(el => el.previousElementSibling.textContent), month);
+    } else {
+      assert.equal(await page.locator('[data-task-details-title-input="true"]').inputValue(), 'Shared parent');
+    }
+    const ms = clock() - start;
+    await wait(400);
+    assert.ok(!responses.some(([, , status]) => status >= 400));
+    record({ view, cold, ms, identity: identity.ms, data: data.ms, requests: responses, db: delta(base) });
+  } catch (e) {
+    failures++;
+    record({ view, cold, failed: true, elapsed: clock() - start, requests: responses, error: e.name,
+      stage: (e.stack || '').split('\n').find(line => line.includes('verify-health.mjs'))?.split('verify-health.mjs:').pop() });
   } finally { await page.close(); }
 }
 async function growth() {
@@ -214,11 +285,25 @@ async function growth() {
   }
   const population = async () => Number((await admin.query('SELECT count(*) FROM projed_core.profiles')).rows[0].count);
   await users(100 - await population());
+  // Report server-wide counters only for this nonce database. PG publishes
+  // stats asynchronously, so leave a collection interval outside timed work.
+  const stats = async () => {
+    await wait(1200);
+    await admin.query('SELECT pg_stat_clear_snapshot()');
+    return (await admin.query(`SELECT d.temp_bytes::float8, d.temp_files::int,
+      h.seq_scan::int AS history_scans, h.idx_scan::int AS history_index_scans,
+      h.seq_tup_read::float8 AS history_rows, p.seq_tup_read::float8 AS profile_rows,
+      p.idx_tup_fetch::float8 AS profile_index_fetches
+      FROM pg_stat_database d, pg_stat_user_tables h, pg_stat_user_tables p
+      WHERE d.datname=current_database() AND h.relid='projed_core.document_versions'::regclass
+        AND p.relid='projed_core.profiles'::regclass`)).rows[0];
+  };
   const batch = async group => {
     await admin.query('ANALYZE projed_core.profiles; ANALYZE projed_core.document_versions');
     const profiles = await population();
     const versions = Number((await admin.query('SELECT count(*) FROM projed_core.document_versions')).rows[0].count);
     record({ group, profiles, versions });
+    const before = await stats();
     for (let i = 0; i < growthSamples; i++) {
       const ctx = await browser.newContext();
       const base = { ...counters };
@@ -230,6 +315,8 @@ async function growth() {
         record({ group, failed: true, error: e.name, status: e.actual });
       } finally { await ctx.close(); }
     }
+    const after = await stats();
+    record({ statsFor: group, pg: Object.fromEntries(Object.keys(after).map(k => [k, after[k] - before[k]])) });
   };
   await batch('base');
   await history(1001, 10000);
@@ -302,7 +389,9 @@ try {
     readSessionProfile: (actor, expiresAt, remembered) => readSessionProfile(database, config, actor, undefined, expiresAt, remembered),
   });
   browser = await chromium.launch({ channel: 'msedge', headless: true });
-  record({ samples, growthSamples, hours, browser: browser.version(), port: address.port, databasePort: config.binding.databasePort,
+  record({ pid: process.pid, pgPid: Number(readFileSync(resolve(temporary, 'data/postmaster.pid'), 'utf8').split('\n')[0]),
+    runner: sha256(readFileSync(new URL(import.meta.url))),
+    manifest: sha256(readFileSync(resolve(config.staticRoot, 'app-version-retention.json'))), samples, growthSamples, hours, browser: browser.version(), port: address.port, databasePort: config.binding.databasePort,
     build: build.entrySha256, quick: build.quickEntrySha256, sourceRevision: build.sourceRevision, at: Date.now() });
   const options = { viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' };
   const context = await browser.newContext(options);
@@ -314,7 +403,22 @@ try {
     { name: 'projed-last-ws', value: 'ws-b' }, { name: 'projed-last-board', value: 'board-shared' },
     { name: 'projed-last-view', value: 'board' },
   ] }] };
+  const direct = process.env.PROJED_HEALTH_DIRECT === '1';
+  assert.ok(!hours || !direct);
   for (let i = 0; i < samples; i++) {
+    if (direct) {
+      for (const view of ['board', 'calendar', 'calendar_subscriptions']) {
+        const state = structuredClone(storageState);
+        state.origins[0].localStorage.find(item => item.name === 'projed-last-view').value = view;
+        const ctx = await browser.newContext({ ...options, storageState: state });
+        try {
+          await directEntry(ctx, view, true);
+          await directEntry(ctx, view, false);
+        } finally { await ctx.close(); }
+      }
+      if (failures >= 4) break;
+      continue;
+    }
     for (const quick of [false, true]) {
       const ctx = await browser.newContext({ ...options, storageState });
       await measure(ctx, true, quick);
@@ -324,7 +428,7 @@ try {
     if (failures >= 4) break;
   }
   for (const [scenario, run] of [
-    ['quick-recovery', () => quickRecovery(options)],
+    ...(!direct ? [['quick-recovery', () => quickRecovery(options)]] : []),
     ...(growthSamples || process.env.PROJED_HEALTH_CONCURRENT === '10' ? [['growth', growth]] : []),
   ]) {
     try { await run(); checks.push(scenario); }
@@ -335,19 +439,41 @@ try {
     }
   }
   if (hours) {
-    const until = Date.now() + hours * 3600000;
-    record({ soakStarted: Date.now(), until });
+    assert.equal(failures, 0, 'Warm-up failed');
+    const duration = hours * 3600000;
+    const soakStarted = Date.now();
+    const startClock = performance.now();
+    const until = soakStarted + duration;
+    record({ soakStarted, until });
+    let cycle = 0;
+    let consecutiveFailures = 0;
     const ctx = await browser.newContext({ ...options, storageState });
     try {
-      while (Date.now() < until && failures === 0) {
+      while (Date.now() < until || performance.now() - startClock < duration) {
+        diskCheck();
+        assert.ok(statSync(file).size < 64 * MiB, 'Sample file limit');
         const before = Date.now();
+        const previous = failures;
+        const cpu = process.cpuUsage();
+        const base = { ...counters };
+        peakBusy = peakWaiting = 0;
         await measure(ctx, false, false, 60000);
+        if (previous !== failures) await ctx.setOffline(false);
         await measure(ctx, false, true);
-        record({ cycleMs: Date.now() - before, at: Date.now(), cpu: process.cpuUsage(),
-          rss: process.memoryUsage().rss, busy, waiting, ...counters });
+        const cycleMs = Date.now() - before;
+        consecutiveFailures = previous === failures ? 0 : consecutiveFailures + 1;
+        record({ cycle: ++cycle, cycleMs, at: Date.now(), elapsedMs: Math.round(performance.now() - startClock),
+          failures, cpu: process.cpuUsage(cpu), rss: process.memoryUsage().rss, heap: process.memoryUsage().heapUsed,
+          busy, waiting, peakBusy, peakWaiting, db: delta(base) });
+        // Never turn an outage into a hot retry loop. Preserve failures even if the next cycle recovers.
+        assert.ok(consecutiveFailures < 3, 'Three consecutive failed cycles');
+        if (cycleMs < 60000) await wait(60000 - cycleMs);
       }
-      record({ soakEnded: Date.now(), failures });
+      record({ soakEnded: Date.now(), elapsedMs: Math.round(performance.now() - startClock), cycle, failures });
       if (!failures) checks.push('soak-' + hours + 'h');
+    } catch (error) {
+      record({ soakAborted: Date.now(), cycle, failures, error: error.name, code: error.code });
+      throw error;
     } finally { await ctx.close(); }
   }
   checks.push('native-http-browser');
