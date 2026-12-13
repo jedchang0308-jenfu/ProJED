@@ -25,6 +25,23 @@ export function verifyQuickUpgradeSources(legacyRoot, candidateRoot) {
   return { legacy: source(legacyRoot, 'supabase'), candidate: source(candidateRoot, 'http') };
 }
 
+// A06 starts before DEV-145. Allow exactly that approved text change and
+// compare every other field, including the shortcut URL and icon descriptors.
+export function verifyQuickUpgradeManifest(manifestPath, previous, candidate) {
+  const expected = structuredClone(previous);
+  const quick = { name: 'ProJet-快記', short_name: 'ProJet-快記' };
+  if (manifestPath === 'manifest.webmanifest') {
+    assert.equal(previous.name, 'ProJED 3.0');
+    Object.assign(expected, { name: 'ProJet', short_name: 'ProJet', description: '匯流想法，噴向目標' });
+    Object.assign(expected.shortcuts[0], quick);
+  } else {
+    assert.equal(manifestPath, 'quick-task/manifest.webmanifest');
+    assert.equal(previous.name, 'ProJED-建待辦');
+    Object.assign(expected, quick);
+  }
+  assert.deepEqual(candidate, expected, 'Only the DEV-145 display text may change: ' + manifestPath);
+}
+
 export async function runQuickBackendUpgrade({ context, origin, output, publish, loaded, workerVersion, refreshCheck, record, liveBackend = null,
   sourceCommitted = false }) {
   assert.equal(new URL(origin).hostname, '127.0.0.1');
