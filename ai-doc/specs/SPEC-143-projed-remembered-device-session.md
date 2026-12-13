@@ -12,7 +12,9 @@
 
 **本輪驗證**　沿用 #103 的 0061、裝置表、撤權與 v2／v4 讀取，未調整 Cookie 期限。Quick 僅對同一身分、同一次驗證中的續期共用回應。登入狀態變更時拒收舊結果，短暫故障可另向本站讀回。隱藏期間不主動重連，草稿、原帳號屏障及收據沿用原路徑。
 
-- [原生回歸](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/49117523634) 包含第 1、91、399 天、v2 升級、未勾選、失效、撤權與續期競態。主站與 Quick 仍用相同 61 筆帳本。
+- [原生回歸](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/49117523634) 及[擴充回歸的裝置步驟](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/49120718542) 使用隔離 PG 與合成身分。實查主站及 Quick 的 v4 無限期列、來源逾期後同身分續期、未勾選者禁止續期、v2 有效原地升級及過期拒絕。第 1、91、399 天僅在主站 store 注入時間讀回，未實等數百天。兩入口使用同一 61 筆帳本。
+- [原生裝置案例](../../qa/dev-139/s3/verify-remembered-device-only-pg.ts) 移除合成 Principal 投影後續期拒絕且原 Session 仍在。另驗 auth epoch 改變、主站登出與續期競態不復活、Quick 獨立性、中央撤銷、本站撤權後兩入口舊操作與舊登入意圖失效、個人管理員撤權及有限資格到期。未連正式身分來源。
+- 第五輪 CI 的 A06 以舊 Quick 實際建置及隔離 PG 驗證離線未送出、已提交但回應遺失兩種情境。錯帳號無法承接，同人恢復後讀回唯一結果。該輪主站標題還原另有失敗。[第六輪 CI](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/49123131978) 兩項與裝置驗證均通過。
 - 合成 HTTP 搭配實際 PWA 與 IndexedDB，無視窗 Edge 21/21。包含瀏覽器程序離線重開、另一帳號不得讀取前人草稿、同帳號重登與 503 恢復。收據 `output/playwright/dev-143/e07776ad-dc9a-451a-a768-70e9948cd3d4/result.json`。此為初版 Quick 修正後的證據，之後的排序與遷移檢查另驗。
 - 原生回呼、重開、離線草稿回送與實際收據、CI 首敗及待驗範圍見 [DEV-139 本站驗收](SPEC-139-projed-jenfu-platform-onboarding.md#board-and-quick-health)。保留於草稿 PR #104，尚未發布。
 

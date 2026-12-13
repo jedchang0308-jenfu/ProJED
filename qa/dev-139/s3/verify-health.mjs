@@ -1,3 +1,5 @@
+/* global process, console, Buffer, URL, URLSearchParams, performance, structuredClone */
+/* global document, window, localStorage -- browser callbacks passed to Playwright */
 // Invoked only by verify-isolated.ps1 -HealthOnly. The identity producer is synthetic.
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';

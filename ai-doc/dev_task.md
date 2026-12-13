@@ -110,7 +110,7 @@ Active repo：`C:\VIBE CODING\ProJED\ProJED`。不要從 `C:\VIBE CODING\ProJED`
 
 ## DEV-139：ProJED 納入 Jenfu-Platform，Cloud Run／Cloud SQL 對齊並保留 Vite
 
-- **2026-12-13 · P1**　[DEV-139／143 看板與 Quick 開啟、持續登入及 503 回歸](specs/SPEC-139-projed-jenfu-platform-onboarding.md#board-and-quick-health)。以已發布 #103 為起點，分開驗本站裝置、Platform、Google 與冷暖容器。草稿 #104 已配對看板和 Quick 操作，冷開看板中位數超標 60 ms，耐久與跨站另列。
+- **2026-12-13 · P1**　[DEV-139／143 看板與 Quick 開啟、持續登入及 503 回歸](specs/SPEC-139-projed-jenfu-platform-onboarding.md#board-and-quick-health)。以已發布 #103 為起點，分開驗本站裝置、Platform、Google 與冷暖容器。草稿 #104 已配對看板和 Quick 操作，原冷開看板中位數超標 60 ms，渲染修訂交替短測為 769.5／903 ms。耐久採修訂前固定版本，跨站另列。
 
 ### 2026-12-03 · JENFU/DEV-021 本機接入
 

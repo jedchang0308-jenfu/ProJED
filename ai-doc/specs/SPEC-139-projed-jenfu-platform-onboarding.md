@@ -23,7 +23,7 @@
 
 ### 2026-12-13 · 發布前候選 [#104](https://github.com/jedchang0308-jenfu/ProJED/pull/104)
 
-基底 `ac8b4129`，候選 `1e080a1f`。HTTP 看板由 `useHttpSync` 負責成員、標籤與紀錄。工作台只沿用同工作區、同看板的成員與標籤，其他看板仍各自驗權。維持最多兩個在途 JSON 請求，工作區、任務、依賴與存取權可超前等候中的顯示偏好和切換設定，不超越寫入。Calendar 只合併同一身分進行中的參照清單。相同 Session 的 Quick 啟動與前景續期可共用當次回應，後續動作保留身分、草稿歸屬及收據檢查。
+基底 `ac8b4129`，耐久版 `1e080a1f`，另有看板渲染修訂 `fe7619e1`。HTTP 看板由 `useHttpSync` 負責成員、標籤與紀錄。工作台只沿用同工作區、同看板的成員與標籤，其他看板仍各自驗權。維持最多兩個在途 JSON 請求，工作區、任務、依賴與存取權可超前等候中的顯示偏好和切換設定，不超越寫入。Calendar 只合併同一身分進行中的參照清單。相同 Session 的 Quick 啟動與前景續期可共用當次回應，後續動作保留身分、草稿歸屬及收據檢查。
 
 操作中仍每 5 秒查版本。聚焦且可見的分頁在 10 秒沒有輸入或新修訂後停止週期查詢。隱藏、失焦、離線時停止計時，重新操作、聚焦或上線時補讀。已發出的請求仍依原身分和選取世代決定是否採用。其他分頁不交換私人資料。離線回歸改在已有的版本請求途中斷線，保留失敗與重連後 10 秒內收斂檢查。
 
@@ -50,6 +50,12 @@
 
 看板直接冷開中位數仍超標 60 ms，複合旅程的兩組看板中位數也超標。Quick、直接月曆、直接訂閱及設定切頁達標。複合 Calendar 全程含額外操作，另列結果。
 
+**看板冷開拆解**　原 20 筆的 1060 − 617 = 443 ms 是兩個中位數之差。逐筆相減的中位數為 420 ms。原始紀錄只有資料及動作終點，無法事後精確分攤。固定相同 97 個前端檔案，另開隔離環境加瀏覽器事件標記，保留原本點擊和輸入值讀回。首兩次各 4 筆缺事件，因版本入口重開 document，改在標題掛載後監聽。有效 20/20（`4756aa32-4e76-488a-be89-40f8cc7e12b7/timing.json`），資料 453.5／553 ms、操作 716.5／875 ms，逐筆差中位數 274 ms。此時同機負載不同，未替換原始測量。
+
+資料至標題有版面尺寸的首個畫格中位數 83.5 ms，至真實按下再 78 ms，按下至點擊 3 ms，點擊至詳情欄有正確值與尺寸 83 ms，至 Playwright 讀回完成 17.5 ms。對 20 筆資料至完成時間加總，資料與兩次畫面處理占 63.0%，按下至點擊 1.4%，等待操作穩定及讀回合計 35.7%。後者含瀏覽器主執行緒與自動化往返，未單獨量出純工具成本。畫格採 requestAnimationFrame，無實體螢幕呈現時間。未觀察到固定等待 443 ms。
+
+**渲染修訂短測**　`fe7619e1` 讓 App 與 BoardView 僅訂閱使用的欄位，避免選取任務時重建無關拖放表面。單獨短測 20/20，793.5／990 ms（`4e18a36a-ed67-4e17-8014-6f7960426d9f`）。同一獨立 PG、應用與帳號再依 AB／BA 交替比較兩份建置，各 20 次新 context，核對 manifest 雜湊及實載 BoardView 檔名，40/40 成功（`7307a924-64b3-4a63-a8d5-94ee86f553c8/pair.json`）。冷開 799／1028 → 769.5／903 ms，資料至完成 287／408 → 270.5／369 ms，後者配對差中位數 −38 ms，17/20 組較快。兩版 API 20、SQL 425 中位數相同。資料本身 504／607 → 484／547 ms，不能將全程差額歸因於渲染。點擊至詳情畫格 93／122 → 76.5／147 ms，這段 p95 上升 25 ms。原本高負載下的冷開超標仍保留。修改未動請求、計時、續期或授權，既有 72 小時樣本不涵蓋這項渲染修訂。
+
 **成長與 503**　固定 B 的有效資格，改變無關文件歷史或 profiles。每組 80 個獨立 context，依次建立登入意圖至 callback 收到 303，240/240 成功，503、逾時均為 0。每次執行 44 次 SQL，管理員、員工與 Principal 各 1 次。以下為 ms。PostgreSQL 本機統計為整個隔離庫的同窗增量，三組的歷史表順序／索引掃描及暫存檔均為 0，不能推算雲端 CPU 或其他歷史資料模型。
 
 | profiles／歷史版本 | 登入 p50／p95 | p95 增幅 | 交易內各查詢客戶端計時合計 p50／p95 | 管理員／Principal p95 |
@@ -64,11 +70,15 @@
 
 **遷移與回復**　`1e080a1f` 整併到 [共用清單](../../shared/dev139MigrationPaths.mjs)，伺服器、靜態檢查、執行器與發布工具使用同一順序。舊匯入位置仍供現行發布工具使用。核對每筆檔名及版本、既有來源與綁定雜湊，保留獨立帳本讀回。首測發現追加遷移會略過 0056～0059 的原子群組及 0061 雜湊，另有部分群組可被當成續接點，保留於 `output/health/migration-first.log`。修成按前綴檢查，拒絕 56～58 的不完整目標或帳本。4 個 profile 靜態驗證、發布工具測試 87/87 通過。模擬追加只在測試記憶體內，未新增 SQL。隔離 PG 以真實 59 筆前綴驗證需 61 筆的服務會拒絕啟動，再套 0060～0061、重播、啟動原生服務。發布前仍須依既有程序綁定可讀現行 61 筆的復原映像，未針對正式資源執行復原。
 
-**回歸與待驗**　[首次 CI](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/49116873569) 離線後仍等待新輪詢而逾時，另有 Calendar 選項未出現。[第二輪](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/49117523634) 原生和 OCI 均通過。再補入原版 Quick 升級的 [第三輪](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/49119060509) 遇到 DEV-145 更名導致舊版 manifest 位元比較失敗。`1d443387` 只對固定前版的跨後端測試比對已核准的文字變更，其餘欄位、圖示仍嚴格比對。一般版逐位元比較不變。[後續 CI](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/49120718542) 執行中。
+**回歸與待驗**　[首次 CI](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/49116873569) 離線後仍等待新輪詢而逾時，另有 Calendar 選項未出現。[第二輪](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/49117523634) 原生和 OCI 均通過。再補入原版 Quick 升級的 [第三輪](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/49119060509) 遇到 DEV-145 更名導致舊版 manifest 位元比較失敗。`1d443387` 只對固定前版的跨後端測試比對已核准的文字變更，其餘欄位、圖示仍嚴格比對。一般版逐位元比較不變。[第四輪](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/49119973680) 仍有相同舊版更名差異。[第五輪](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/49120718542) 舊版 Quick 已通過，主站還原標題卻未等到 PATCH。失敗截圖呈現視窗已關閉而標題未改，無法單憑此圖判定原因。
+
+`4ff57170` 指定看板內的任務，聚焦後檢查受控欄位值和待存狀態，保留 PATCH 及額外 API 讀回。[第六輪](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/49123131978) `4ff57170` Windows 原生、Linux OCI 均通過。S2 622/622、S3 252/252、遷移 24/24、發布工具 87/87。含標題還原後讀回、裝置續期與撤權、舊版 Quick 兩種復原、錯帳號隔離、Calendar 與 PWA 更新。
+
+**來源自查**　前端 TypeScript 通過。量測腳本 ESLint 首次沒有辨識 Node 與頁面回呼的全域名稱，依執行環境局部宣告後，本次變更檔 0 錯誤。3 個警告逐一比對 `ac8b4129` 仍為原規則。全庫 `npm run lint` 未通過，148 個錯誤分布在產出目錄 dist-server／dist-jobs（103）與未改的來源（45），見 `output/health/lint-full.log`、`lint-files.json`。未修改全庫規則。
 
 **耐久與分工**　`1e080a1f` 的 97 份發布清單資產與量測前端逐筆雜湊相同。短測 `7763bf25-a76f-4fc8-beff-45ee12902348` 通過後，於台北時間 12/13 22:20:01 啟動一次 72 小時耐久，預計 12/16 22:20:01 滿時後結束最後一輪。檔案 `output/health/c0a3460e-c03e-4e13-b034-1215af781949/samples.jsonl`，固定建置、同一應用程序、無視窗 Edge、獨立 PG。首輪 65.3 秒，Node CPU 859 ms，RSS 146.6 MiB，閒置後連線、等待及背景請求為 0，恢復補讀 1 次成功。仍待完整時序及清理。10 人同時登入由主控協調，尚未執行。新版 Platform 跨站、Google 往返、正式後測與容器冷暖均未以本輪證明。未合併或發布。
 
-**重跑**　在本候選的乾淨工作樹以 lockfile 安裝依賴，使用 PostgreSQL 18 bin、Edge 及 Playwright。若未安裝於本專案，以 `PROJED_PLAYWRIGHT_MODULE` 指向本機 Playwright 套件目錄。先完成建置，測試期間不重建 dist。下列命令預設只跑單工。直接入口另設 `$env:PROJED_HEALTH_DIRECT='1'` 並將 growth 設 0。請以新 shell 分次執行，主控排定後在最後一行前設定 `$env:PROJED_HEALTH_CONCURRENT='10'` 或 `$env:PROJED_HEALTH_HOURS='72'`，耐久將 samples 設 1、growth 設 0。耐久循環為看板、Calendar、閒置 60 秒、斷線與恢復、重開 Quick，逐輪記 Node CPU、RSS、heap、連線借用與等候、查詢和請求，輸出 `output/health/<UUID>/samples.jsonl`。本機 CPU 包含測試協調成本，無正式 Cloud SQL CPU、掃描列數、暫存 I/O 或容器冷啟動資料。
+**重跑**　在本候選的乾淨工作樹以 lockfile 安裝依賴，使用 PostgreSQL 18 bin、Edge 及 Playwright。若未安裝於本專案，以 `PROJED_PLAYWRIGHT_MODULE` 指向本機 Playwright 套件目錄。先完成建置，測試期間不重建 dist。下列命令預設只跑單工。冷開看板拆解另設 `$env:PROJED_HEALTH_TRACE_BOARD='1'` 且 growth 設 0。直接入口另設 `$env:PROJED_HEALTH_DIRECT='1'` 並將 growth 設 0。請以新 shell 分次執行，主控排定後在最後一行前設定 `$env:PROJED_HEALTH_CONCURRENT='10'` 或 `$env:PROJED_HEALTH_HOURS='72'`，耐久將 samples 設 1、growth 設 0。耐久循環為看板、Calendar、閒置 60 秒、斷線與恢復、重開 Quick，逐輪記 Node CPU、RSS、heap、連線借用與等候、查詢和請求，輸出 `output/health/<UUID>/samples.jsonl`。本機 CPU 包含測試協調成本，無正式 Cloud SQL CPU、掃描列數、暫存 I/O 或容器冷啟動資料。
 
 ```powershell
 $env:PROJED_SOURCE_REVISION = git rev-parse HEAD
