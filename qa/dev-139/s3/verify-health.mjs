@@ -214,11 +214,46 @@ async function measure(context, cold, quick, idle = 0) {
       board, calendar, editable });
   } finally { await page.close(); }
 }
-// Measure the persisted entry itself. The composite journey also includes
-// navigating from a board, so keep it in a separate sample population.
-async function directEntry(ctx, view, cold) {
+// Diagnostic only. Use the browser clock for DOM and native input, and
+// retain the original Playwright timer, locator and readback as the endpoint.
+const traceBoard = `(() => {
+  const title = '[data-task-title-slot="true"][data-task-id="shared-parent"]';
+  const details = '[data-task-details-title-input="true"]';
+  const marks = window.boardTiming = {};
+  const mark = name => { marks[name] ??= Math.round(performance.now()); };
+  const observer = new MutationObserver(() => {
+    if (!marks.attached && document.querySelector(title)) {
+      mark('attached');
+      // The version entry calls document.open(), clearing Window listeners.
+      // Bind only after the actual application has installed the board.
+      for (const name of ['pointerdown', 'click']) {
+        window.addEventListener(name, event => {
+          if (event.isTrusted && event.target.closest(title)) mark(name);
+        }, { capture: true });
+      }
+    }
+    if (marks.click && document.querySelector(details)?.value === 'Shared parent') {
+      mark('details');
+      observer.disconnect();
+    }
+  });
+  observer.observe(document, { childList: true, subtree: true });
+  const frame = () => {
+    if (!marks.visible && document.querySelector(title)?.getClientRects().length) mark('visible');
+    const field = document.querySelector(details);
+    if (field?.value === 'Shared parent' && field.getClientRects().length) mark('detailsFrame');
+    else requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+})();`;
+
+// Measure the persisted entry itself, separately from the composite journey.
+async function directEntry(ctx, view, cold, diagnose = false) {
   const page = await ctx.newPage();
   page.setDefaultTimeout(10000);
+  if (diagnose) await page.addInitScript({ content: traceBoard });
+  let trace;
+  const wallStart = Date.now();
   const start = clock();
   const responses = [];
   const base = { ...counters };
@@ -240,9 +275,11 @@ async function directEntry(ctx, view, cold) {
       : view === 'calendar' ? 'button[title="下個月"]' : '[data-task-title-slot="true"][data-task-id="shared-parent"]';
     // Observe each animation frame rather than a polling backoff before clicking.
     await page.waitForFunction(s => document.querySelector(s)?.getClientRects().length, selector);
+    const ready = clock() - start;
     const button = page.locator(selector).first();
     const month = view === 'calendar' ? await button.evaluate(el => el.previousElementSibling.textContent) : null;
     await button.click();
+    const clickReturn = clock() - start;
     if (subscription) {
       await page.locator('[data-calendar-subscription-builder="true"]').waitFor();
     } else if (view === 'calendar') {
@@ -253,10 +290,27 @@ async function directEntry(ctx, view, cold) {
     const ms = clock() - start;
     await wait(400);
     assert.ok(!responses.some(([, , status]) => status >= 400));
-    record({ view, cold, ms, identity: identity.ms, data: data.ms, requests: responses, db: delta(base) });
+    if (diagnose) {
+      const browserMarks = await page.evaluate(() => {
+        const times = { ...window.boardTiming };
+        for (const item of performance.getEntriesByType('resource')) {
+          const path = new URL(item.name).pathname;
+          for (const name of ['tasks', 'dependencies', 'access']) {
+            if (path.endsWith('/board-shared/' + name)) times[name] ??= Math.round(item.responseEnd);
+          }
+        }
+        return { origin: performance.timeOrigin, times };
+      });
+      const offset = Math.round(browserMarks.origin - wallStart);
+      trace = { ready, clickReturn, offset, ...Object.fromEntries(Object.entries(browserMarks.times)
+        .map(([key, value]) => [key, value + offset])) };
+      assert.ok(['tasks', 'dependencies', 'attached', 'visible', 'pointerdown', 'click', 'detailsFrame']
+        .every(key => Number.isFinite(trace[key])));
+    }
+    record({ view, cold, ms, identity: identity.ms, data: data.ms, trace, requests: responses, db: delta(base) });
   } catch (e) {
     failures++;
-    record({ view, cold, failed: true, elapsed: clock() - start, requests: responses, error: e.name,
+    record({ view, cold, trace, failed: true, elapsed: clock() - start, requests: responses, error: e.name,
       stage: (e.stack || '').split('\n').find(line => line.includes('verify-health.mjs'))?.split('verify-health.mjs:').pop() });
   } finally { await page.close(); }
 }
@@ -403,17 +457,18 @@ try {
     { name: 'projed-last-ws', value: 'ws-b' }, { name: 'projed-last-board', value: 'board-shared' },
     { name: 'projed-last-view', value: 'board' },
   ] }] };
-  const direct = process.env.PROJED_HEALTH_DIRECT === '1';
+  const diagnose = process.env.PROJED_HEALTH_TRACE_BOARD === '1';
+  const direct = diagnose || process.env.PROJED_HEALTH_DIRECT === '1';
   assert.ok(!hours || !direct);
   for (let i = 0; i < samples; i++) {
     if (direct) {
-      for (const view of ['board', 'calendar', 'calendar_subscriptions']) {
+      for (const view of diagnose ? ['board'] : ['board', 'calendar', 'calendar_subscriptions']) {
         const state = structuredClone(storageState);
         state.origins[0].localStorage.find(item => item.name === 'projed-last-view').value = view;
         const ctx = await browser.newContext({ ...options, storageState: state });
         try {
-          await directEntry(ctx, view, true);
-          await directEntry(ctx, view, false);
+          await directEntry(ctx, view, true, diagnose);
+          if (!diagnose) await directEntry(ctx, view, false);
         } finally { await ctx.close(); }
       }
       if (failures >= 4) break;

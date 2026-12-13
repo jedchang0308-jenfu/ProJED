@@ -169,19 +169,18 @@ const desktopL1DropTargetAtPointer = (
 const BoardView = () => {
     const boardSurfaceRef = React.useRef<HTMLDivElement | null>(null);
     const mousePanSurfaceRef = useKanbanMousePan<HTMLDivElement>();
-    const { activeBoardId, activeWorkspaceId } = useBoardStore();
+    const activeBoardId = useBoardStore(s => s.activeBoardId);
+    const activeWorkspaceId = useBoardStore(s => s.activeWorkspaceId);
     const dependencySelection = useBoardStore(s => s.dependencySelection);
     const setDependencySelection = useBoardStore(s => s.setDependencySelection);
     const toggleStartDate = useBoardStore(s => s.toggleStartDate);
     const showStartDate = useBoardStore(s => s.showStartDate);
-    const {
-        addDependency,
-        dependencies,
-        trackingReferences,
-        moveTrackingReference,
-        stageTrackingReference,
-        placeStagedTrackingReference,
-    } = useWbsStore();
+    const addDependency = useWbsStore(s => s.addDependency);
+    const dependencies = useWbsStore(s => s.dependencies);
+    const trackingReferences = useWbsStore(s => s.trackingReferences);
+    const moveTrackingReference = useWbsStore(s => s.moveTrackingReference);
+    const stageTrackingReference = useWbsStore(s => s.stageTrackingReference);
+    const placeStagedTrackingReference = useWbsStore(s => s.placeStagedTrackingReference);
     const isRecordTaskSelectionMode = useRecordStore(s => s.isTaskSelectionMode);
     const { isMeetingRecordUnavailable } = useMeetingRecordAvailability();
     const { viewSize, requestViewSize, registerViewportAdapter } = useKanbanViewSize();
@@ -2212,4 +2211,6 @@ const BoardView = () => {
     );
 };
 
-export default BoardView;
+// Task selection updates the card and details subscribers. Avoid rebuilding
+// the entire drag surface for parent renders unrelated to this board.
+export default React.memo(BoardView);

@@ -82,7 +82,10 @@ const formatBoardInviteAcceptError = (inviteError: unknown): string => {
  * 確保 user 一定存在。
  */
 function AppContent() {
-  const { currentView, workspaces, activeWorkspaceId, activeBoardId } = useBoardStore();
+  const currentView = useBoardStore(s => s.currentView);
+  const workspaces = useBoardStore(s => s.workspaces);
+  const activeWorkspaceId = useBoardStore(s => s.activeWorkspaceId);
+  const activeBoardId = useBoardStore(s => s.activeBoardId);
   const user = useAuthStore(s => s.user);
   const userId = user?.uid ?? null;
   const httpActor = useSyncExternalStore(httpApiClient.subscribeExpectedActor, httpApiClient.getExpectedActor);
