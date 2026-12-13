@@ -54,7 +54,7 @@
 
 資料至標題有版面尺寸的首個畫格中位數 83.5 ms，至真實按下再 78 ms，按下至點擊 3 ms，點擊至詳情欄有正確值與尺寸 83 ms，至 Playwright 讀回完成 17.5 ms。對 20 筆資料至完成時間加總，資料與兩次畫面處理占 63.0%，按下至點擊 1.4%，等待操作穩定及讀回合計 35.7%。後者含瀏覽器主執行緒與自動化往返，未單獨量出純工具成本。畫格採 requestAnimationFrame，無實體螢幕呈現時間。未觀察到固定等待 443 ms。
 
-**渲染修訂短測**　`fe7619e1` 讓 App 與 BoardView 僅訂閱使用的欄位，避免選取任務時重建無關拖放表面。單獨短測 20/20，793.5／990 ms（`4e18a36a-ed67-4e17-8014-6f7960426d9f`）。同一獨立 PG、應用與帳號再依 AB／BA 交替比較兩份建置，各 20 次新 context，核對 manifest 雜湊及實載 BoardView 檔名，40/40 成功（`7307a924-64b3-4a63-a8d5-94ee86f553c8/pair.json`）。冷開 799／1028 → 769.5／903 ms，資料至完成 287／408 → 270.5／369 ms，後者配對差中位數 −38 ms，17/20 組較快。兩版 API 20、SQL 425 中位數相同。資料本身 504／607 → 484／547 ms，不能將全程差額歸因於渲染。點擊至詳情畫格 93／122 → 76.5／147 ms，這段 p95 上升 25 ms。原本高負載下的冷開超標仍保留。修改未動請求、計時、續期或授權，既有 72 小時樣本不涵蓋這項渲染修訂。
+**渲染修訂短測**　`fe7619e1` 讓 App 與 BoardView 僅訂閱使用的欄位，避免選取任務時重建無關拖放表面。單獨短測 20/20，793.5／990 ms（`4e18a36a-ed67-4e17-8014-6f7960426d9f`）。同一獨立 PG、應用與帳號再依 AB／BA 交替比較兩份建置，各 20 次新 context，核對 manifest 雜湊及實載 BoardView 檔名，40/40 成功（`7307a924-64b3-4a63-a8d5-94ee86f553c8/pair.json`）。冷開 799／1028 → 769.5／903 ms，資料至完成 287／408 → 270.5／369 ms，後者配對差中位數 −38 ms，17/20 組較快。兩版 API 20、SQL 425 中位數相同。資料本身 504／607 → 484／547 ms，不能將全程差額歸因於渲染。點擊至詳情畫格 93／122 → 76.5／147 ms，這段 p95 上升 25 ms。原本高負載下的冷開超標仍保留。修改未動請求、計時、續期或授權，本輪 6 小時耐久使用調整前固定版本，不涵蓋這項渲染修訂。
 
 **成長與 503**　固定 B 的有效資格，改變無關文件歷史或 profiles。每組 80 個獨立 context，依次建立登入意圖至 callback 收到 303，240/240 成功，503、逾時均為 0。每次執行 44 次 SQL，管理員、員工與 Principal 各 1 次。以下為 ms。PostgreSQL 本機統計為整個隔離庫的同窗增量，三組的歷史表順序／索引掃描及暫存檔均為 0，不能推算雲端 CPU 或其他歷史資料模型。
 
@@ -76,9 +76,9 @@
 
 **來源自查**　前端 TypeScript 通過。量測腳本 ESLint 首次沒有辨識 Node 與頁面回呼的全域名稱，依執行環境局部宣告後，本次變更檔 0 錯誤。3 個警告逐一比對 `ac8b4129` 仍為原規則。全庫 `npm run lint` 未通過，148 個錯誤分布在產出目錄 dist-server／dist-jobs（103）與未改的來源（45），見 `output/health/lint-full.log`、`lint-files.json`。未修改全庫規則。
 
-**耐久與分工**　`1e080a1f` 的 97 份發布清單資產與量測前端逐筆雜湊相同。短測 `7763bf25-a76f-4fc8-beff-45ee12902348` 通過後，於台北時間 12/13 22:20:01 啟動一次 72 小時耐久，預計 12/16 22:20:01 滿時後結束最後一輪。檔案 `output/health/c0a3460e-c03e-4e13-b034-1215af781949/samples.jsonl`，固定建置、同一應用程序、無視窗 Edge、獨立 PG。首輪 65.3 秒，Node CPU 859 ms，RSS 146.6 MiB，閒置後連線、等待及背景請求為 0，恢復補讀 1 次成功。仍待完整時序及清理。10 人同時登入由主控協調，尚未執行。新版 Platform 跨站、Google 往返、正式後測與容器冷暖均未以本輪證明。未合併或發布。
+**耐久與分工**　`1e080a1f` 的 97 份發布清單資產與量測前端逐筆雜湊相同。短測 `7763bf25-a76f-4fc8-beff-45ee12902348` 通過後，於台北時間 2026/12/13 22:20:01.542 啟動負載。依使用者 22:54 修訂，驗收改為連續 6 小時，計入已跑時間。原啟動檔保留原始 72 小時參數。沿用同一程序及起點，以牆鐘及單調時鐘均滿 21,600,000 ms 的第一個完整輪次為界，預計 12/14 04:20:01.542 後收尾。檔案 `output/health/c0a3460e-c03e-4e13-b034-1215af781949/samples.jsonl`，固定建置、同一應用程序、無視窗 Edge、獨立 PG。首輪 65.3 秒，Node CPU 859 ms，RSS 146.6 MiB，閒置後連線、等待及背景請求為 0，恢復補讀 1 次成功。原程序不接受動態改時。已綁定來源、程序啟動時間、命令、PG 資料目錄和雙埠，滿時後僅停止本次 Node，讓原包裝程式清理 PG。原退出碼與 6 小時判讀分開，實測及清理待確認。監看與收尾收據在 `output/health/soak-72h-1e080a1f/six-hour-*.json`。10 人同時登入由主控協調，尚未執行。新版 Platform 跨站、Google 往返、正式後測與容器冷暖均未以本輪證明。未合併或發布。
 
-**重跑**　在本候選的乾淨工作樹以 lockfile 安裝依賴，使用 PostgreSQL 18 bin、Edge 及 Playwright。若未安裝於本專案，以 `PROJED_PLAYWRIGHT_MODULE` 指向本機 Playwright 套件目錄。先完成建置，測試期間不重建 dist。下列命令預設只跑單工。冷開看板拆解另設 `$env:PROJED_HEALTH_TRACE_BOARD='1'` 且 growth 設 0。直接入口另設 `$env:PROJED_HEALTH_DIRECT='1'` 並將 growth 設 0。請以新 shell 分次執行，主控排定後在最後一行前設定 `$env:PROJED_HEALTH_CONCURRENT='10'` 或 `$env:PROJED_HEALTH_HOURS='72'`，耐久將 samples 設 1、growth 設 0。耐久循環為看板、Calendar、閒置 60 秒、斷線與恢復、重開 Quick，逐輪記 Node CPU、RSS、heap、連線借用與等候、查詢和請求，輸出 `output/health/<UUID>/samples.jsonl`。本機 CPU 包含測試協調成本，無正式 Cloud SQL CPU、掃描列數、暫存 I/O 或容器冷啟動資料。
+**重跑**　在本候選的乾淨工作樹以 lockfile 安裝依賴，使用 PostgreSQL 18 bin、Edge 及 Playwright。若未安裝於本專案，以 `PROJED_PLAYWRIGHT_MODULE` 指向本機 Playwright 套件目錄。先完成建置，測試期間不重建 dist。下列命令預設只跑單工。冷開看板拆解另設 `$env:PROJED_HEALTH_TRACE_BOARD='1'` 且 growth 設 0。直接入口另設 `$env:PROJED_HEALTH_DIRECT='1'` 並將 growth 設 0。請以新 shell 分次執行，主控排定後在最後一行前設定 `$env:PROJED_HEALTH_CONCURRENT='10'` 或 `$env:PROJED_HEALTH_HOURS='6'`，分開使用，單驗 10 人併發與耐久時均將 samples 設 1、growth 設 0。耐久循環為看板、Calendar、閒置 60 秒、斷線與恢復、重開 Quick，逐輪記 Node CPU、RSS、heap、連線借用與等候、查詢和請求，輸出 `output/health/<UUID>/samples.jsonl`。本機 CPU 包含測試協調成本，無正式 Cloud SQL CPU、掃描列數、暫存 I/O 或容器冷啟動資料。
 
 ```powershell
 $env:PROJED_SOURCE_REVISION = git rev-parse HEAD
