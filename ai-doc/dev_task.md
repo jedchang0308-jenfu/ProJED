@@ -26,6 +26,8 @@ Active repo：`C:\VIBE CODING\ProJED\ProJED`。不要從 `C:\VIBE CODING\ProJED`
 
 ## DEV-143 ProJED 同一裝置保持登入
 
+- **2026-12-13 現況**　[DEV-143 現行裝置規則](specs/SPEC-143-projed-remembered-device-session.md#device-health-20261213)已隨 #103、0061 發布。續期依實際資格期限。[DEV-139](specs/SPEC-139-projed-jenfu-platform-onboarding.md#board-and-quick-health) 記錄草稿 #104 的本機原生回呼、雙入口重開、離線回送與待驗範圍。
+
 - **目標**　主站和 Quick 可各自在可信裝置保留登入，新登入或前景驗證後升級的裝置可直接重開，沒有 90 天閒置登出，保留登出、撤權與本機草稿流程。
 - **本次候選**　一般登入沿用有效 Platform 身分，可明確切換帳號。新裝置 Session 保留實際資格期限與撤權。正式速度按同入口分冷、暖分別驗收，見 [SPEC-143 §6](specs/SPEC-143-projed-remembered-device-session.md#device-continuity-v4)。
 - **前版**　2026-11-26 已實作主站／Quick opt-in、v2 裝置 Session、90 天續期及停止新續期開關；本機 Session、真 PG、無視窗 Edge 與最新 main 整合 CI 均通過，尚未正式發布。契約及證據見 [SPEC-143](specs/SPEC-143-projed-remembered-device-session.md)。
@@ -107,6 +109,8 @@ Active repo：`C:\VIBE CODING\ProJED\ProJED`。不要從 `C:\VIBE CODING\ProJED`
 <a id="dev-139-jenfu-platform-onboarding"></a>
 
 ## DEV-139：ProJED 納入 Jenfu-Platform，Cloud Run／Cloud SQL 對齊並保留 Vite
+
+- **2026-12-13 · P1**　[DEV-139／143 看板與 Quick 開啟、持續登入及 503 回歸](specs/SPEC-139-projed-jenfu-platform-onboarding.md#board-and-quick-health)。以已發布 #103 為起點，分開驗本站裝置、Platform、Google 與冷暖容器。草稿 #104 已配對看板和 Quick 操作，冷開看板中位數超標 60 ms，耐久與跨站另列。
 
 ### 2026-12-03 · JENFU/DEV-021 本機接入
 

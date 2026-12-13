@@ -1,5 +1,21 @@
 # SPEC-143 ProJED 同一裝置保持登入
 
+<a id="device-health-20261213"></a>
+
+## DEV-143 · 現行裝置規則與六站回歸（2026-12-13）
+
+沿 [#103 合併版本的持續登入規格](https://github.com/jedchang0308-jenfu/ProJED/blob/ac8b4129733843b7901702d36a0679cc9f75feb0/ai-doc/specs/SPEC-143-projed-remembered-device-session.md) 與 [DEV-139 整合驗收](SPEC-139-projed-jenfu-platform-onboarding.md#board-and-quick-health)。以下 11/26 的固定 90 天和待發布狀態僅供追溯。
+
+主站與 Quick 預設勾選保持登入，未勾選仍受來源期限限制。0061 的 v4 裝置保存實際資格期限，無截止日才允許空值。前景使用更新最長 400 天的瀏覽器 Cookie，清除或遺失 Cookie 須重新登入。仍有效的 v2 裝置經前景身分及資格核對可原地升級，已過期或已撤銷者不可復活。停用、登出、撤權與任期邊界繼續生效。
+
+重用相同輸入的第 1、91、399 天驗證。變更裝置續期、來源或 schema 時補驗舊列升級、未勾選、有限管理資格、撤權競態與短暫斷線。權限無法確認時保留原使用者草稿，恢復後由同帳號重新確認。復原映像須能讀 v4 和現有帳本。
+
+**本輪驗證**　沿用 #103 的 0061、裝置表、撤權與 v2／v4 讀取，未調整 Cookie 期限。Quick 僅對同一身分、同一次驗證中的續期共用回應。登入狀態變更時拒收舊結果，短暫故障可另向本站讀回。隱藏期間不主動重連，草稿、原帳號屏障及收據沿用原路徑。
+
+- [原生回歸](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/49117523634) 包含第 1、91、399 天、v2 升級、未勾選、失效、撤權與續期競態。主站與 Quick 仍用相同 61 筆帳本。
+- 合成 HTTP 搭配實際 PWA 與 IndexedDB，無視窗 Edge 21/21。包含瀏覽器程序離線重開、另一帳號不得讀取前人草稿、同帳號重登與 503 恢復。收據 `output/playwright/dev-143/e07776ad-dc9a-451a-a768-70e9948cd3d4/result.json`。此為初版 Quick 修正後的證據，之後的排序與遷移檢查另驗。
+- 原生回呼、重開、離線草稿回送與實際收據、CI 首敗及待驗範圍見 [DEV-139 本站驗收](SPEC-139-projed-jenfu-platform-onboarding.md#board-and-quick-health)。保留於草稿 PR #104，尚未發布。
+
 - 日期 2026-11-26（Asia/Taipei）
 - 任務 [DEV-143](../dev_task.md#dev-143-projed-remembered-device-session)
 - 本次候選與驗收見 [§6 裝置持續登入與快速進入](#device-continuity-v4)。以下原始規格記錄 v2 的 90 天滾動續期。
