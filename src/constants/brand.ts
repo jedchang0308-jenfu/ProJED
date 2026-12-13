@@ -5,7 +5,7 @@
  */
 export const APP_BRAND_NAME = 'ProJet';
 export const APP_CHINESE_NAME = '破界';
-export const APP_TAGLINE = '匯流想法，推進目標';
-export const APP_DOCUMENT_TITLE = 'ProJet 破界 | 匯流想法，推進目標';
+export const APP_TAGLINE = '匯流想法，噴向目標';
+export const APP_DOCUMENT_TITLE = 'ProJet 破界 | 匯流想法，噴向目標';
 export const APP_MAIN_LABEL = 'ProJet 主程式';
 export const QUICK_APP_BRAND_NAME = 'ProJet-快記';
