@@ -2,12 +2,11 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
+import { matchesMigrationList, S3_MIGRATION_PATHS } from '../../../shared/dev139MigrationPaths.mjs';
 import {applySourceMigrations} from '../../../scripts/lib/dev139-apply-migrations.mjs';
 
 test('altered or CRLF principal expansion fails before any SQL, never falls back to individual commits', async()=>{
- const profile=JSON.parse(readFileSync('config/dev-139/s3-managed.profile.json','utf8'));
- const migrations=profile.migrations.map(({version,path})=>({version,sql:readFileSync(path,'utf8'),
-  checksum:createHash('sha256').update(readFileSync(path)).digest('hex')}));
+ const migrations=sourceMigrations();
  for(const fault of ['checksum','CRLF','version','missing-version']) {
   const altered=migrations.map(item=>({...item}));
   if(fault==='CRLF')altered[55].checksum=createHash('sha256').update(altered[55].sql.replace(/\r?\n/g,'\r\n')).digest('hex');
@@ -18,4 +17,71 @@ test('altered or CRLF principal expansion fails before any SQL, never falls back
   await assert.rejects(applySourceMigrations({query:async sql=>{queries.push(sql);return{rows:[]};}},altered,'projed_owner_disposable'),/exact source-owned/);
   assert.deepEqual(queries,[]);
  }
+});
+
+function sourceMigrations() {
+  const profile = JSON.parse(readFileSync('config/dev-139/s3-managed.profile.json', 'utf8'));
+  return profile.migrations.map(({ version, path }) => ({
+    version, sql: readFileSync(path, 'utf8'),
+    checksum: createHash('sha256').update(readFileSync(path)).digest('hex'),
+  }));
+}
+
+test('appending a migration never removes the principal or device checksum fences', async () => {
+  const original = sourceMigrations();
+  for (const index of [55, 58, 59, 60]) {
+    const altered = [...original, { version: '0062_test', sql: 'SELECT 1', checksum: '0'.repeat(64) }];
+    altered[index] = { ...altered[index], checksum: '0'.repeat(64) };
+    await assert.rejects(applySourceMigrations({ query: assert.fail }, altered, 'projed_owner_disposable'),
+      /exact source-owned/);
+  }
+});
+
+test('partial principal expansion is neither an approved target nor a resumable ledger', async () => {
+  const source = sourceMigrations();
+  for (const count of [56, 57, 58]) {
+    await assert.rejects(applySourceMigrations({ query: assert.fail }, source.slice(0, count), 'projed_owner_disposable'),
+      /exact source-owned/);
+    const client = { async query(sql) {
+      if (sql.startsWith('SELECT to_regclass')) return { rows: [{ ledger: true }] };
+      if (sql.startsWith('SELECT version')) return { rows: source.slice(0, count) };
+      assert.ok(['BEGIN', 'SET LOCAL ROLE projed_owner_disposable', 'ROLLBACK'].includes(sql));
+    } };
+    await assert.rejects(applySourceMigrations(client, source, 'projed_owner_disposable'), /prefix mismatch/);
+  }
+});
+
+test('empty, resumable and replay plans preserve the atomic group even after a new suffix', async () => {
+  const source = [...sourceMigrations(), { version: '0062_test', sql: 'SELECT 1', checksum: '0'.repeat(64) }];
+  for (const count of [0, 55, 59, 60, 61, 62]) {
+    const ledger = source.slice(0, count);
+    const writes = [];
+    let inTransaction;
+    const client = { async query(sql, values) {
+      if (sql === 'BEGIN') inTransaction = [];
+      if (sql === 'COMMIT' && inTransaction.length) writes.push(inTransaction);
+      if (sql.startsWith('SELECT to_regclass')) return { rows: [{ ledger: ledger.length > 0 }] };
+      if (sql.startsWith('SELECT version')) return { rows: ledger };
+      if (sql.startsWith('INSERT INTO projed_core.schema_migrations')) {
+        const [version, checksum] = values;
+        ledger.push({ version, checksum });
+        inTransaction.push(ledger.length);
+      }
+    } };
+    await applySourceMigrations(client, source, 'projed_owner_disposable');
+    assert.deepEqual(writes.flat(), source.slice(count).map((_, i) => i + count + 1));
+    assert.deepEqual(writes.filter(batch => batch.length > 1), count <= 55 ? [[56, 57, 58, 59]] : []);
+  }
+});
+
+test('all S3 profiles require the exact ordered paths and matching version names', () => {
+  for (const name of ['managed', 'read-disposable', 'local-shared']) {
+    const { migrations } = JSON.parse(readFileSync('config/dev-139/s3-' + name + '.profile.json', 'utf8'));
+    assert.equal(matchesMigrationList(migrations, S3_MIGRATION_PATHS), true);
+    for (const invalid of [migrations.slice(1), [...migrations, migrations[0]], migrations.toReversed(),
+      [{ ...migrations[0], version: migrations[1].version }, ...migrations.slice(1)],
+      [{ ...migrations[0], path: migrations[1].path }, ...migrations.slice(1)]]) {
+      assert.equal(matchesMigrationList(invalid, S3_MIGRATION_PATHS), false);
+    }
+  }
 });

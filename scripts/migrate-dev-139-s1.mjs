@@ -11,7 +11,7 @@ import {
   prepareManagedDatabaseSession,
   validateManagedDatabaseUrl,
 } from '../shared/dev139ManagedDatabase.mjs';
-import { S1_MIGRATION_PATHS, S3_MIGRATION_PATHS } from './lib/dev139-migration-paths.mjs';
+import { matchesMigrationList, S1_MIGRATION_PATHS, S3_MIGRATION_PATHS } from './lib/dev139-migration-paths.mjs';
 import { applySourceMigrations } from './lib/dev139-apply-migrations.mjs';
 
 const { Client } = pg;
@@ -60,7 +60,7 @@ if (profile.profileVersion !== 1 || profile.appKey !== 'projed' || profile.kerne
     || profile.roles?.migrator !== 'projed_migrator_disposable'
     || profile.roles?.importer !== 'projed_importer_disposable'
     || profile.roles?.runtime !== 'projed_runtime_disposable'
-    || profile.migrations?.map(({ path }) => path).join('|') !== expectedMigrationPaths.join('|')) {
+    || !matchesMigrationList(profile.migrations, expectedMigrationPaths)) {
   throw new Error('DEV-139 profile contract mismatch');
 }
 if (profileContract.environment === 'managed') assertManagedIamLogins(profile.database.iamLogins);
