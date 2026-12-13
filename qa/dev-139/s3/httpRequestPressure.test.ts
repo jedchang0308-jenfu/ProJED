@@ -76,3 +76,18 @@ test('a retry with a long server delay stays bounded', async () => {
   await assert.rejects(client.request('/api/v1/workspaces'), { code: 'REQUEST_THROTTLED' });
   assert.equal(attempts, 1);
 });
+
+test('Calendar shares references only within the live actor and current in-flight read', async () => {
+  let calls = 0;
+  const client = new HttpApiClient(async () => { calls++; return response(); });
+  client.bindExpectedActor(actor);
+  const path = '/api/v1/calendar-subscriptions/references';
+  await Promise.all([client.request(path), client.request(path)]);
+  assert.equal(calls, 1);
+  await client.request(path);
+  assert.equal(calls, 2);
+  const stale = client.request(path);
+  client.bindExpectedActor({ accountId: 'account-b', contextId: 'session-b' });
+  await Promise.all([assert.rejects(stale, { code: 'ACTOR_CHANGED' }), client.request(path)]);
+  assert.equal(calls, 4);
+});

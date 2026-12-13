@@ -33,7 +33,7 @@ const MEETING_AUDIO_PATH_RE = /^\/api\/v1\/meeting-audio\/([0-9a-f-]{36})$/u;
 const AUDIO_MIME_TYPES = new Set(['audio/webm', 'audio/ogg', 'audio/mp4', 'audio/mpeg', 'audio/wav']);
 const MAX_MEETING_AUDIO_BYTES = 10 * 1024 * 1024;
 const MAX_ACTIVE_JSON_REQUESTS = 2;
-const SHARED_READ_PATH = /^\/api\/v1\/(?:scope-revisions$|workspaces(?:$|\/)|preferences\/task-filters\/)/u;
+const SHARED_READ_PATH = /^\/api\/v1\/(?:scope-revisions$|calendar-subscriptions\/references$|workspaces(?:$|\/)|preferences\/task-filters\/)/u;
 
 function rateLimitDelay(response: Response): number {
   const retryAfter = response.headers.get('retry-after');

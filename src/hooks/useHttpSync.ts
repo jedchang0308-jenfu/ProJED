@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 
 import { httpCollaborationService, httpDomainReadService } from '../services/httpApi/backend';
 import { installActiveRevisionSync } from '../services/httpApi/activeRevisionSync';
@@ -203,11 +203,14 @@ export function useHttpSync(options: { enabled?: boolean } = {}) {
     if (enabled && identity && filterReadIdentity(useAuthStore.getState().user) === identity) restoreParkedRecordEditor();
   }, [enabled, identity, activeWorkspaceId, activeBoardId, recordListLoad, currentBoardAccess]);
 
-  useEffect(() => {
+  // Reserve a request slot for the revision baseline before non-critical
+  // passive effects queue preferences and workbench reads.
+  useLayoutEffect(() => {
     if (!enabled) return;
     if (!identity) return;
 
     let revisionSnapshot: RevisionSnapshot | null = null;
+    let observed: RevisionSnapshot | null = null;
     let cancelled = false;
     const epoch = readEpoch.current;
     const isCurrent = () => !cancelled && epoch === readEpoch.current
@@ -223,6 +226,12 @@ export function useHttpSync(options: { enabled?: boolean } = {}) {
         context.activeWorkspaceId,
         context.activeBoardId,
       );
+      // A failed canonical reload leaves revisionSnapshot unchanged. Only a
+      // genuinely new edit should extend the live window during the retry.
+      const activity = observed === revisionSnapshot ? decision
+        : decideRevisionRefresh(observed, nextSnapshot, context.activeWorkspaceId, context.activeBoardId);
+      if (observed && activity.refreshActiveScope) scheduler.changed();
+      observed = nextSnapshot;
       if (!decision.changed && !retrySelection.current) return;
       if (decision.refreshWorkspaces) await refreshWorkspaceIndex(isCurrent, boardSnapshots.current);
       if (!isCurrent()) return;
@@ -243,10 +252,10 @@ export function useHttpSync(options: { enabled?: boolean } = {}) {
       },
     });
 
-    const stop = installActiveRevisionSync(() => poll.request({ immediate: true }));
+    const scheduler = installActiveRevisionSync(() => poll.request({ immediate: true }));
     return () => {
       cancelled = true;
-      stop();
+      scheduler.dispose();
       poll.cancel();
     };
   }, [enabled, identity]);

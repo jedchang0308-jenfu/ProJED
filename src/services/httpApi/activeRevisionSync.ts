@@ -44,7 +44,7 @@ export function installActiveRevisionSync(
   events.addEventListener('offline', stop);
   page.addEventListener('visibilitychange', visibility);
   resume();
-  return () => {
+  const dispose = () => {
     stop();
     for (const name of activity) events.removeEventListener(name, resume, { capture: true });
     events.removeEventListener('focus', resume);
@@ -52,5 +52,13 @@ export function installActiveRevisionSync(
     events.removeEventListener('online', reconnect);
     events.removeEventListener('offline', stop);
     page.removeEventListener('visibilitychange', visibility);
+  };
+  return {
+    dispose,
+    // A remote edit is activity too. Permit recovery from a failed reload
+    // without waking a background tab or creating an endless retry loop.
+    changed() {
+      if (timer !== undefined && visible() && page.hasFocus()) lastInput = Date.now();
+    },
   };
 }

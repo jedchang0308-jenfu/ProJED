@@ -482,7 +482,13 @@ async (page) => {
       predicate: request => new URL(request.url()).pathname === '/api/v1/scope-revisions',
       timeout: 12000,
     });
-    await collaboratorContext.setOffline(true);
+    // Interrupt a real in-flight check. Once offline, the scheduler no longer
+    // starts periodic requests just to discover the known disconnection.
+    await collaborator.route(baseUrl + '/api/v1/scope-revisions', async route => {
+      await collaboratorContext.setOffline(true);
+      await route.abort('internetdisconnected');
+    }, { times: 1 });
+    await collaborator.keyboard.press('Shift');
     await offlineRead;
     assert(await collaborator.evaluate(() => navigator.onLine === false), 'collaborator browser did not enter offline mode');
     const disposableHeader = page.locator(`[data-kanban-column-header="true"][data-task-id="${disposableTask.id}"]`);

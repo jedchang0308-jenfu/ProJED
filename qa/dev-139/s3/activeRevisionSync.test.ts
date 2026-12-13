@@ -7,7 +7,7 @@ test('active board polls every five seconds, parks after inactivity and wakes on
   const events = new EventTarget();
   const page = Object.assign(new EventTarget(), { visibilityState: 'visible' as DocumentVisibilityState, hasFocus: () => true });
   let reads = 0;
-  const stop = installActiveRevisionSync(() => reads++, events, page);
+  const { dispose: stop } = installActiveRevisionSync(() => reads++, events, page);
   const fire = (event: string) => events.dispatchEvent(new Event(event));
   assert.equal(reads, 1);
   t.mock.timers.tick(5000);
@@ -39,4 +39,23 @@ test('active board polls every five seconds, parks after inactivity and wakes on
   fire('focus');
   t.mock.timers.tick(5000);
   assert.equal(reads, 6);
+});
+
+test('a new active-board revision allows a retry, identical polls cannot postpone idle indefinitely', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const events = new EventTarget();
+  const page = Object.assign(new EventTarget(), { visibilityState: 'visible' as DocumentVisibilityState, hasFocus: () => true });
+  let reads = 0;
+  const scheduler = installActiveRevisionSync(() => reads++, events, page);
+  t.mock.timers.tick(5000);
+  scheduler.changed();
+  t.mock.timers.tick(5000);
+  assert.equal(reads, 3);
+  t.mock.timers.tick(5000);
+  assert.equal(reads, 3);
+  events.dispatchEvent(new Event('offline'));
+  scheduler.changed();
+  t.mock.timers.tick(5000);
+  assert.equal(reads, 3);
+  scheduler.dispose();
 });

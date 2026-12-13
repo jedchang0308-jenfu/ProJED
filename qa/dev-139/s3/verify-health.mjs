@@ -35,6 +35,8 @@ const output = resolve('output/health', randomUUID());
 mkdirSync(output, { recursive: true });
 const record = row => appendFileSync(resolve(output, 'samples.jsonl'), JSON.stringify(row) + '\n');
 const samples = Number(process.env.PROJED_HEALTH_SAMPLES || 20);
+const growthSamples = Number(process.env.PROJED_HEALTH_GROWTH_SAMPLES || samples);
+assert.ok(Number.isInteger(growthSamples) && growthSamples >= 0 && growthSamples <= 500);
 const hours = Number(process.env.PROJED_HEALTH_HOURS || 0);
 if (hours) assert.ok(build.sourceRevision && build.sourceRevision === process.env.PROJED_SOURCE_REVISION,
   'Soak requires a matching revision-bound HTTP build');
@@ -72,7 +74,7 @@ database.checkout = async () => {
         counters.sql++;
         if (sql.includes('read_projed_application_administrators')) counters.admin++;
         if (sql.includes('read_projed_principal_state')) counters.principal++;
-        if (sql.includes('read_projed_employee_relationship')) counters.employment++;
+        if (sql.includes('FROM orgmaster_contract.read_projed_employee_relationship')) counters.employment++;
         const before = performance.now();
         try { return await target.query(...args); }
         finally {
@@ -163,18 +165,19 @@ async function measure(context, cold, quick, idle = 0) {
     if (idle) {
       const offset = requests.length;
       const cpu = process.cpuUsage();
+      const idleStart = clock() - start;
       await wait(idle);
       const settledOffset = requests.length;
       const idleMetrics = { cpu: process.cpuUsage(cpu), rss: process.memoryUsage().rss,
         heap: process.memoryUsage().heapUsed, busy, waiting, peakBusy, peakWaiting };
-      if (hours) {
-        await context.setOffline(true);
-        await wait(2000);
-        const recheck = page.waitForResponse(r => r.url() === origin + '/api/v1/scope-revisions');
-        await context.setOffline(false);
-        assert.equal((await recheck).status(), 200);
-      }
-      record({ idle, at: Date.now(), requests: requests.slice(offset, settledOffset), recovery: requests.slice(settledOffset), ...idleMetrics });
+      await context.setOffline(true);
+      await wait(2000);
+      const recheck = page.waitForResponse(r => r.url() === origin + '/api/v1/scope-revisions');
+      await context.setOffline(false);
+      assert.equal((await recheck).status(), 200);
+      const parked = requests.slice(offset, settledOffset).filter(([ms]) => ms > idleStart + 10000);
+      record({ idle, parked, at: Date.now(), requests: requests.slice(offset, settledOffset), recovery: requests.slice(settledOffset), ...idleMetrics });
+      assert.equal(parked.filter(([, path]) => path === '/api/v1/scope-revisions').length, 0);
       peakBusy = peakWaiting = 0;
     }
     assert.ok(!requests.some(([, , status]) => status >= 400));
@@ -216,7 +219,7 @@ async function growth() {
     const profiles = await population();
     const versions = Number((await admin.query('SELECT count(*) FROM projed_core.document_versions')).rows[0].count);
     record({ group, profiles, versions });
-    for (let i = 0; i < samples; i++) {
+    for (let i = 0; i < growthSamples; i++) {
       const ctx = await browser.newContext();
       const base = { ...counters };
       try {
@@ -299,7 +302,7 @@ try {
     readSessionProfile: (actor, expiresAt, remembered) => readSessionProfile(database, config, actor, undefined, expiresAt, remembered),
   });
   browser = await chromium.launch({ channel: 'msedge', headless: true });
-  record({ samples, hours, browser: browser.version(), port: address.port, databasePort: config.binding.databasePort,
+  record({ samples, growthSamples, hours, browser: browser.version(), port: address.port, databasePort: config.binding.databasePort,
     build: build.entrySha256, quick: build.quickEntrySha256, sourceRevision: build.sourceRevision, at: Date.now() });
   const options = { viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' };
   const context = await browser.newContext(options);
@@ -315,13 +318,14 @@ try {
     for (const quick of [false, true]) {
       const ctx = await browser.newContext({ ...options, storageState });
       await measure(ctx, true, quick);
-      await measure(ctx, false, quick, !i && !quick ? 16200 : 0);
+      await measure(ctx, false, quick, !i && !quick ? 26200 : 0);
       await ctx.close();
     }
     if (failures >= 4) break;
   }
   for (const [scenario, run] of [
-    ['quick-recovery', () => quickRecovery(options)], ['growth', growth],
+    ['quick-recovery', () => quickRecovery(options)],
+    ...(growthSamples || process.env.PROJED_HEALTH_CONCURRENT === '10' ? [['growth', growth]] : []),
   ]) {
     try { await run(); checks.push(scenario); }
     catch (e) {
