@@ -64,9 +64,9 @@ test('remember-device is an explicit login choice and is not inferred from a pre
       return Response.json({ data: { authorizationUrl: authorizationUrl() } });
     }));
     await session.startLogin('main', '/', undefined, true);
-    await session.startLogin('quick', '/quick-task/');
+    await session.startLogin('quick', '/quick-task/', undefined, false, true);
     assert.deepEqual(bodies, [
-      { entry: 'main', returnPath: '/', accountSelection: true, rememberDevice: true },
+      { entry: 'main', returnPath: '/', rememberDevice: true },
       { entry: 'quick', returnPath: '/quick-task/', accountSelection: true },
     ]);
   } finally { restore(); }
@@ -96,6 +96,19 @@ test('checking a workbench Session never adopts a different actor or replaces a 
   deliver(profile('a', 'a-original'));
   await assert.rejects(read, { code: 'ACTOR_CHANGED' });
   assert.deepEqual(client.snapshotExpectedActor(), next);
+});
+
+test('temporary Session failure preserves the currently bound account until a verified denial', async () => {
+  let status = 503;
+  const client = new HttpApiClient(async () => Response.json({error: {code: status === 401 ? 'ACTOR_INVALID' : 'DB_UNAVAILABLE'}}, {status}));
+  const adapter = createHttpSessionAdapter(client);
+  const actor = {accountId: 'a', contextId: 'original'};
+  client.bindExpectedActor(actor);
+  await assert.rejects(adapter.getSession());
+  assert.deepEqual(client.getExpectedActor(), actor);
+  status = 401;
+  await assert.rejects(adapter.getSession());
+  assert.equal(client.getExpectedActor(), null);
 });
 
 test('late Session success or denial cannot replace the current account binding', async () => {
@@ -205,10 +218,10 @@ test('session adapter starts same-origin login with the selected app entry and v
       ['/api/v1/session/login', 'POST'], ['/api/v1/session/login', 'POST'],
     ]);
     assert.deepEqual(JSON.parse(String(calls[0]?.init?.body)), {
-      entry: 'quick', returnPath: '/quick-task/?capture=clean', accountSelection: true,
+      entry: 'quick', returnPath: '/quick-task/?capture=clean',
     });
     assert.deepEqual(JSON.parse(String(calls[1]?.init?.body)), {
-      entry: 'main', returnPath: '/?board=one', accountSelection: true,
+      entry: 'main', returnPath: '/?board=one',
     });
     assert.equal(calls[0]?.init?.credentials, 'same-origin');
     assert.equal(calls[0]?.init?.cache, 'no-store');

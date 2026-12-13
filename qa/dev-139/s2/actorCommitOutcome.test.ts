@@ -175,7 +175,7 @@ test('callback query port blocks bare SET statements but allows UPDATE SET claus
 });
 
 
-test('bound permission snapshot bypasses the legacy horizon only for an owner-qualified local actor and matching native v3 mode',async()=>{
+test('local v3 horizon requires matching owner-qualified mode; only native v4 can have a null device deadline',async()=>{
   const local={...config,env:'disposable',host:'127.0.0.1',binding:{databaseName:'dev139_s3_'+'a'.repeat(32),connectionMode:'loopback'},profile:{...config.profile,database:{host:'127.0.0.1'}}} as unknown as RuntimeConfig;
   for(const [mode,policy,cfg,expected] of [
     ['joint','local-unbounded',local,true],['solo','local-unbounded',local,true],
@@ -189,7 +189,8 @@ test('bound permission snapshot bypasses the legacy horizon only for an owner-qu
       if(sql.includes('actor_context_valid_v1'))return {rows:[{valid:true}],rowCount:1};
       if(sql.includes("set_config('projed.session_permissions'")){
         bound++;assert.equal(values[6],expected);assert.equal(values[7],mode);
-        assert.match(sql,/local_session_policy='source-bound' AND session_version IN \(1,2\)/);
+        assert.match(sql,/local_session_policy='source-bound' AND session_version IN \(1,2,4\)/);
+        assert.match(sql,/session_version=4 AND expires_at_ms IS NULL/);
         assert.match(sql,/expires_at_ms > extract\(epoch FROM clock_timestamp\(\)\)\*1000/);
         assert.match(sql,/\$7::boolean AND session_version=3 AND local_session_policy='local-unbounded'/);
         assert.match(sql,/local_session_mode=\$8::text/);assert.match(sql,/revoked_at_ms IS NULL/);

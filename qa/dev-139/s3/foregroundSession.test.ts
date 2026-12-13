@@ -61,3 +61,22 @@ test('transient failure permits foreground retry without a timer or unhandled re
   await settle();
   assert.equal(calls, 2);
 });
+
+test('Quick can renew on interaction after initial authentication finishes', async t => {
+  const events = new EventTarget();
+  const visibility = new Visibility();
+  let ready = false;
+  let renewed = 0;
+  const stop = installForegroundSessionRenewal(async () => {
+    if (!ready) return false;
+    renewed++;
+  }, events, visibility);
+  t.after(stop);
+  await settle();
+  ready = true;
+  events.dispatchEvent(new Event('pointerdown'));
+  await settle();
+  events.dispatchEvent(new Event('keydown'));
+  await settle();
+  assert.equal(renewed, 1);
+});

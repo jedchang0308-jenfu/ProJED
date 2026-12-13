@@ -41,7 +41,9 @@ export class OriginSwitchRepository {
   private async session(port: ActorQueryPort, contextId: string, actor: ServerActorV1): Promise<SessionRow> {
     const result = await port.query<SessionRow>(`SELECT context_id::text,public_origin,entry,local_user_id::text,
       identity->>'principalId' AS principal_id,account_guard_revision::text AS guard_revision,
-      expires_at_ms::text,revoked_at_ms::text,
+      CASE WHEN session_version=4 AND expires_at_ms IS NULL
+        THEN (floor(extract(epoch FROM clock_timestamp())*1000)::bigint + 900000)::text
+        ELSE expires_at_ms::text END AS expires_at_ms,revoked_at_ms::text,
       projed_core.session_effective_permissions_v1(permission_snapshot,created_resource_permissions) AS permissions
       FROM projed_core.app_sessions WHERE context_id=$1::uuid`, [contextId]);
     const row = result.rows[0];

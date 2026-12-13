@@ -2,7 +2,7 @@ import type { PoolClient, QueryResultRow } from 'pg';
 import { randomUUID } from 'node:crypto';
 
 import { validateServerActor, type ServerActorV1 } from './actorTransaction.js';
-import { REMEMBERED_DEVICE_TTL_MS } from './appSessionStore.js';
+import { DEVICE_COOKIE_LIFETIME_MS } from './appSessionStore.js';
 import type { AppSessionStore, CompleteLoginInput, LoginIntentStatus, StoredAppSession, StoredLoginIntent } from './appSessionStore.js';
 import type { RuntimeDatabase } from './db.js';
 import { KernelError } from './errors.js';
@@ -49,7 +49,7 @@ function login(row: QueryResultRow): StoredLoginIntent {
   });
 }
 
-function session(row: QueryResultRow): StoredAppSession {
+function session(row: QueryResultRow, nowMs: number): StoredAppSession {
   hash(row.token_hash);
   if (row.entry !== 'main' && row.entry !== 'quick') unavailable();
   if (!UUID.test(string(row.local_user_id)) || !UUID.test(string(row.context_id))) unavailable();
@@ -61,19 +61,23 @@ function session(row: QueryResultRow): StoredAppSession {
     // use the local account revocation guard; never re-consume a handoff code.
     validateNormalizedIdentity(proof, timestamp(proof?.issuedAtMs));
   } catch { unavailable(); }
-  const expiresAtMs = timestamp(row.expires_at_ms);
+  const continuousDevice = row.session_version === 4;
+  const expiresAtMs = continuousDevice
+    ? Math.min(nowMs + DEVICE_COOKIE_LIFETIME_MS, row.expires_at_ms === null ? Infinity : timestamp(row.expires_at_ms))
+    : timestamp(row.expires_at_ms);
   const policy = row.local_session_policy ?? 'source-bound';
   const mode = row.local_session_mode ?? null;
   const localPersistent=policy==='local-unbounded';
   if (proof.contractVersion !== 'jenfu.sso-handoff.v4' || proof.audience !== 'projed'
-      || proof.googleSubject !== row.google_subject || (row.session_version !== 2 && !localPersistent && expiresAtMs > proof.sourceSessionExpiresAtMs)
-      || (row.session_version !== undefined && row.session_version !== 1 && row.session_version !== 2 && row.session_version !== 3)
+      || proof.googleSubject !== row.google_subject || (row.session_version !== 2 && !continuousDevice && !localPersistent && expiresAtMs > proof.sourceSessionExpiresAtMs)
+      || (row.session_version !== undefined && row.session_version !== 1 && row.session_version !== 2 && row.session_version !== 3 && !continuousDevice)
       || (policy === 'source-bound' && mode !== null)
       || (policy === 'local-unbounded' && (row.session_version !== 3 || (mode !== 'solo' && mode !== 'joint')))
       || (row.session_version===3&&policy!=='local-unbounded')
       || (policy !== 'source-bound' && policy !== 'local-unbounded')) unavailable();
   return Object.freeze({
-    ...(row.session_version === 2 ? { rememberedDevice: true as const } : {}),
+    ...(continuousDevice ? { continuousDevice: true as const } : {}),
+    ...(row.session_version === 2 || continuousDevice ? { rememberedDevice: true as const } : {}),
     ...(policy === 'local-unbounded' ? { localSessionPolicy: 'local-unbounded' as const, localSessionMode: mode as 'solo'|'joint' } : {}),
     tokenHash: row.token_hash, publicOrigin: string(row.public_origin), entry: row.entry,
     localUserId: row.local_user_id, contextId: row.context_id, accountGuardRevision: revision,
@@ -141,7 +145,7 @@ export class PostgresAppSessionStore implements AppSessionStore {
         const old = await client.query(`SELECT ${SESSION_COLUMNS} FROM projed_core.app_sessions
           WHERE token_hash=$1 FOR UPDATE`,[intent.oldSessionHash]);
         if (old.rows.length !== 1) conflict();
-        const previous = session(old.rows[0]!);
+        const previous = session(old.rows[0]!, this.#now());
         if (previous.revokedAtMs !== null || previous.expiresAtMs <= this.#now()
             || previous.publicOrigin !== intent.publicOrigin || previous.entry !== intent.entry) {
           throw new KernelError('ACTOR_CHANGED','Original Session changed before login started',409);
@@ -233,7 +237,7 @@ export class PostgresAppSessionStore implements AppSessionStore {
         const old = await client.query(`SELECT ${SESSION_COLUMNS} FROM projed_core.app_sessions
           WHERE token_hash=$1 FOR UPDATE`,[first.oldSessionHash]);
         if (old.rows.length !== 1) conflict();
-        const previous = session(old.rows[0]!);
+        const previous = session(old.rows[0]!, this.#now());
         if (previous.revokedAtMs !== null || previous.expiresAtMs <= this.#now()
             || previous.publicOrigin !== first.publicOrigin || previous.entry !== first.entry) {
           throw new KernelError('ACTOR_CHANGED','Original Session changed before login completed',409);
@@ -311,10 +315,11 @@ export class PostgresAppSessionStore implements AppSessionStore {
       await client.query("SELECT set_config('projed.session_token_hash',$1,true)",[input.sessionTokenHash]);
       const administration = await this.#readApplicationAdministrator?.(client,proof);
       const permissions = await captureSessionPermissions(client,proof,administration);
-      const expiresAtMs = Math.min(intent.rememberDevice ? this.#now() + REMEMBERED_DEVICE_TTL_MS : proof.sourceSessionExpiresAtMs,
-        administration?.expiresAtMs ?? Number.MAX_SAFE_INTEGER,
-        permissions.employeeLink?.validUntilMs ?? Number.MAX_SAFE_INTEGER);
-      if (expiresAtMs <= this.#now()) throw new KernelError('IDENTITY_INVALID','Employee relationship expired before login completed',401);
+      const qualificationDeadline = Math.min(administration?.expiresAtMs ?? Infinity,
+        permissions.employeeLink?.validUntilMs ?? Infinity);
+      const deadline = intent.rememberDevice ? qualificationDeadline : Math.min(proof.sourceSessionExpiresAtMs, qualificationDeadline);
+      if (deadline <= this.#now()) throw new KernelError('IDENTITY_INVALID','Employee relationship expired before login completed',401);
+      const expiresAtMs = intent.rememberDevice && (!Number.isFinite(deadline) || deadline === Number.MAX_SAFE_INTEGER) ? null : deadline;
       const localPersistent=input.localSessionMode!==undefined;
       if(localPersistent){
         if(input.localSessionMode!=='joint'||intent.rememberDevice)conflict();
@@ -325,7 +330,7 @@ export class PostgresAppSessionStore implements AppSessionStore {
         (token_hash,public_origin,entry,local_user_id,google_subject,context_id,account_guard_revision,identity,expires_at_ms,permission_snapshot,session_version,local_session_policy,local_session_mode)
         VALUES($1,$2,$3,$4::uuid,$5,$6::uuid,$7::bigint,$8::jsonb,$9::bigint,$10::jsonb,$11::smallint,$12,$13) RETURNING ${SESSION_COLUMNS}`,
       [input.sessionTokenHash,intent.publicOrigin,intent.entry,mapped.localUserId,proof.googleSubject,input.contextId,
-        mapped.accountGuardRevision,JSON.stringify(proof),expiresAtMs,JSON.stringify(permissions),localPersistent?3:intent.rememberDevice ? 2 : 1,
+        mapped.accountGuardRevision,JSON.stringify(proof),expiresAtMs,JSON.stringify(permissions),localPersistent ? 3 : intent.rememberDevice ? 4 : 1,
         localPersistent?'local-unbounded':'source-bound',localPersistent?input.localSessionMode:null]);
       const consumed = await client.query(`UPDATE projed_core.app_login_intents
         SET status='consumed',claim_hash=NULL,code_verifier=NULL,completed_session_hash=$2
@@ -333,7 +338,7 @@ export class PostgresAppSessionStore implements AppSessionStore {
       if (consumed.rowCount !== 1 || result.rows.length !== 1 || intent.expiresAtMs <= this.#now()) conflict();
       validateNormalizedIdentity(proof,this.#now());
       validateServerActor(actor,this.#now());
-      return session(result.rows[0]!);
+      return session(result.rows[0]!, this.#now());
     });
   }
 
@@ -343,7 +348,7 @@ export class PostgresAppSessionStore implements AppSessionStore {
         AND permission_snapshot IS NOT NULL`,[tokenHash]);
       if (result.rows.length > 1) unavailable();
       if(!result.rows[0])return null;
-      const stored=session(result.rows[0]);
+      const stored=session(result.rows[0], this.#now());
       if(stored.localSessionPolicy==='local-unbounded'){
         const employeeLink=stored.permissionSnapshot?.employeeLink;
         if(employeeLink&&typeof employeeLink==='object'&&'validUntilMs' in employeeLink){
@@ -372,9 +377,9 @@ export class PostgresAppSessionStore implements AppSessionStore {
         WHERE run.id=$1::uuid AND run.state IN ('queued','running','awaiting_budget','failed_retryable')
           AND run.deadline_at>clock_timestamp() AND session.entry='main'
           AND session.revoked_at_ms IS NULL AND session.permission_snapshot IS NOT NULL
-          AND (session.local_session_policy='local-unbounded' OR session.expires_at_ms>extract(epoch FROM clock_timestamp())*1000)`,[runId]);
+          AND (session.local_session_policy='local-unbounded' OR (session.session_version=4 AND session.expires_at_ms IS NULL) OR session.expires_at_ms>extract(epoch FROM clock_timestamp())*1000)`,[runId]);
       if(result.rows.length>1)unavailable();
-      return result.rows[0]?session(result.rows[0]):null;
+      return result.rows[0]?session(result.rows[0], this.#now()):null;
     });
   }
 
@@ -389,7 +394,7 @@ export class PostgresAppSessionStore implements AppSessionStore {
       await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('projed:account:' || $1, 0))",[expected.localUserId]);
       const result = await client.query(`SELECT ${SESSION_COLUMNS} FROM projed_core.app_sessions WHERE token_hash=$1 FOR UPDATE`,[expected.tokenHash]);
       if (result.rows.length !== 1) throw new KernelError('IDENTITY_INVALID','Device Session is unavailable',401);
-      const stored = session(result.rows[0]!);
+      const stored = session(result.rows[0]!, this.#now());
       if (!stored.rememberedDevice || stored.revokedAtMs !== null || stored.expiresAtMs <= this.#now()
           || stored.publicOrigin !== expected.publicOrigin || stored.entry !== expected.entry
           || stored.contextId !== expected.contextId || stored.localUserId !== expected.localUserId
@@ -438,12 +443,19 @@ export class PostgresAppSessionStore implements AppSessionStore {
         }
         authorityExpiresAt = Math.min(currentAdministration.expiresAtMs,storedAdministration.expiresAtMs);
       }
-      const renewed = await client.query(`UPDATE projed_core.app_sessions SET expires_at_ms=GREATEST(expires_at_ms,$2::bigint)
+      if (storedAdministration && authorityExpiresAt < storedAdministration.expiresAtMs) {
+        throw new KernelError('IDENTITY_INVALID','Application administration deadline changed',401);
+      }
+      if (stored.continuousDevice) return session(result.rows[0]!, renewedAtMs);
+
+      // A still-active v2 device already opted in. Promote only after all live
+      // checks, keeping the same token, context, qualifications and revocation guard.
+      const deadline = Math.min(authorityExpiresAt, employmentDeadline ?? Number.MAX_SAFE_INTEGER);
+      const upgraded = await client.query(`UPDATE projed_core.app_sessions SET session_version=4,expires_at_ms=$2::bigint
         WHERE token_hash=$1 AND session_version=2 AND revoked_at_ms IS NULL AND expires_at_ms>$3::bigint
-        RETURNING ${SESSION_COLUMNS}`,[stored.tokenHash,Math.min(renewedAtMs+REMEMBERED_DEVICE_TTL_MS,authorityExpiresAt,
-          employmentDeadline ?? Number.MAX_SAFE_INTEGER),renewedAtMs]);
-      if (renewed.rows.length !== 1) throw new KernelError('IDENTITY_INVALID','Device Session expired before renewal',401);
-      return session(renewed.rows[0]!);
+        RETURNING ${SESSION_COLUMNS}`,[stored.tokenHash,deadline === Number.MAX_SAFE_INTEGER ? null : deadline,renewedAtMs]);
+      if (upgraded.rows.length !== 1) throw new KernelError('IDENTITY_INVALID','Device Session expired before renewal',401);
+      return session(upgraded.rows[0]!, this.#now());
     });
   }
 

@@ -9,13 +9,13 @@ import { runtimeMigrationPolicy } from '../../../server/migrationCompatibility.j
  * Never delete ledger rows to simulate an older schema. The setup runner must
  * call the 52 probe before applying 0053, then the 53 probe afterwards. */
 export async function verifyOriginMigrationBridgePostgres(
-  database: RuntimeDatabase, config: RuntimeConfig, expectedCount: 52 | 53 | 54 | 55,
+  database: RuntimeDatabase, config: RuntimeConfig, expectedCount: 52 | 53 | 54 | 55 | 59,
 ): Promise<void> {
   assert.equal(config.env, 'disposable', 'Bridge probe must never run against managed data');
   const expected: ExpectedMigration[] = config.profile.migrations.map(({ version, path }) => ({
     version, checksum: sha256(readFileSync(path)),
   }));
-  assert.ok([53, 54, 55, 56, 57, 58, 59, 60].includes(expected.length));
+  assert.ok([53, 54, 55, 56, 57, 58, 59, 60, 61].includes(expected.length));
   const lease = await database.checkout();
   try {
     const ledger = await lease.client.query<ExpectedMigration>(
@@ -57,11 +57,11 @@ export async function verifyOriginMigrationBridgePostgres(
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const count = process.argv[2];
-  assert.ok(['52', '53', '54', '55'].includes(count ?? ''), 'Pass the actual expected schema count: 52 through 55');
+  assert.ok(['52', '53', '54', '55', '59'].includes(count ?? ''), 'Pass the actual expected schema count: 52, 53, 54, 55 or 59');
   const config = loadRuntimeConfig();
   const database = new RuntimeDatabase(config);
   try {
-    await verifyOriginMigrationBridgePostgres(database, config, Number(count) as 52 | 53 | 54 | 55);
+    await verifyOriginMigrationBridgePostgres(database, config, Number(count) as 52 | 53 | 54 | 55 | 59);
     console.log(JSON.stringify({ check: 'origin-migration-bridge', ledgerCount: Number(count), status: 'PASS' }));
   } finally { await database.end(); }
 }

@@ -10,14 +10,18 @@ const LOCAL_SESSION_POLICY = Object.freeze(['0060_local_persistent_session_polic
 
 export async function applySourceMigrations(client, migrations, ownerRole) {
   if (ownerRole !== 'projed_owner_disposable') throw new Error('Unexpected migration owner');
-  const hasPrincipalTail = (migrations.length === 59 || migrations.length === 60) && PRINCIPAL_TAIL.every(([version, checksum], i) =>
+  const hasPrincipalTail = [59, 60, 61].includes(migrations.length) && PRINCIPAL_TAIL.every(([version, checksum], i) =>
     migrations[55 + i]?.version === version && migrations[55 + i]?.checksum === checksum);
-  if ((migrations.length === 59 || migrations.length === 60) && !hasPrincipalTail) {
+  if ([59, 60, 61].includes(migrations.length) && !hasPrincipalTail) {
     throw new Error('Principal expansion requires the exact source-owned migration checksums');
   }
-  if (migrations.length === 60 && (migrations[59]?.version !== LOCAL_SESSION_POLICY[0]
+  if (migrations.length >= 60 && (migrations[59]?.version !== LOCAL_SESSION_POLICY[0]
       || migrations[59]?.checksum !== LOCAL_SESSION_POLICY[1])) {
     throw new Error('Local session policy requires the exact source-owned migration checksum');
+  }
+  if (migrations.length === 61 && (migrations[60]?.version !== '0061_remembered_device_continuity_v1'
+      || migrations[60]?.checksum !== 'bf0587b0d43491f9485a5424816b025d339aa16026c44058cba4b198b194ddf0')) {
+    throw new Error('Remembered device continuity requires the exact source-owned migration checksum');
   }
   for (let index = 0; index < migrations.length;) {
     // A failed expansion remains the original 55 schema. Never leave a

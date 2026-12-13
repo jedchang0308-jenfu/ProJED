@@ -697,12 +697,13 @@ export interface FirestoreUser {
 export interface AuthState {
   user: FirestoreUser | null;
   loading: boolean;
+  sessionCheckUnavailable?: boolean;
   signingIn: boolean;
   error: string | null;
 }
 
 export interface AuthActions {
-  signInWithGoogle: (rememberDevice?: boolean) => Promise<void>;
+  signInWithGoogle: (rememberDevice?: boolean, accountSelection?: boolean) => Promise<void>;
   signOut: () => Promise<void>;
   updateDisplayName: (displayName: string) => Promise<void>;
 }

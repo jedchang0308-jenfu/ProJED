@@ -309,3 +309,17 @@ test('activation CLI is render-only and accepts the current v2 candidate readbac
   assert.equal(plan.target.etag, 'AAZhKGjgMj0');
   assert.equal(plan.activation.requiresHumanAuthorization, true);
 });
+
+test('origin-only cutovers preserve the active startup timings and their rollback', () => {
+  for (const timing of [
+    { timeoutSeconds: 2, periodSeconds: 5, failureThreshold: 36 },
+    { timeoutSeconds: 1, periodSeconds: 2, failureThreshold: 90 },
+  ]) {
+    const fixture = input();
+    const probe = { ...timing, httpGet: { path: '/health/ready', port: 8080 } };
+    fixture.readback.template.containers[0].startupProbe = probe;
+    const plan = renderOriginCutoverPlan(fixture);
+    assert.deepEqual(plan.stages.privateCandidate.request.body.template.containers[0].startupProbe, probe);
+    assert.deepEqual(plan.rollback.bodyWithoutEtag.template.containers[0].startupProbe, probe);
+  }
+});

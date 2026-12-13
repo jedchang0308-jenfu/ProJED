@@ -20,8 +20,12 @@ export interface StoredLoginIntent {
 
 export const REMEMBERED_DEVICE_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 
+// Maximum browser cookie lifetime. The database stores only actual qualification deadlines.
+export const DEVICE_COOKIE_LIFETIME_MS = 400 * 24 * 60 * 60 * 1000;
+
 export interface StoredAppSession {
-  /** Present only for version 2 device Sessions; original proof remains immutable. */
+  /** Original proof remains immutable for both generations of remembered devices. */
+  readonly continuousDevice?: true;
   readonly rememberedDevice?: true;
   readonly localSessionPolicy?: 'local-unbounded';
   readonly localSessionMode?: 'solo' | 'joint';

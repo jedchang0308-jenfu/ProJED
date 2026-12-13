@@ -327,24 +327,23 @@ const signInWithLocalSupabasePassword = async (): Promise<FirestoreUser> => {
 };
 
 export const authService = {
-  signInWithGoogle: async (signal?: AbortSignal, rememberDevice = false): Promise<FirestoreUser | null> => {
+  signInWithGoogle: async (signal?: AbortSignal, rememberDevice = false, accountSelection = false): Promise<FirestoreUser | null> => {
     if (isLocalTestAuth()) {
       return signInWithLocalTestUser();
     }
 
     if (isHttpBackend) {
-      try {
-        return await httpSessionService.getSession(signal);
-      } catch (error) {
-        if (error instanceof HttpApiError && shouldStartFreshLogin(error.status, error.code)) {
-          const returnPath = `${window.location.pathname}${window.location.search}`;
-          const authorizationUrl = await httpSessionService.startLogin('main', returnPath, signal, rememberDevice);
-          signal?.throwIfAborted();
-          window.location.assign(authorizationUrl);
-          return null;
+      if (!accountSelection) {
+        try { return await httpSessionService.getSession(signal); }
+        catch (error) {
+          if (!(error instanceof HttpApiError && shouldStartFreshLogin(error.status, error.code))) throw error;
         }
-        throw error;
       }
+      const returnPath = window.location.pathname + window.location.search;
+      const authorizationUrl = await httpSessionService.startLogin('main', returnPath, signal, rememberDevice, accountSelection);
+      signal?.throwIfAborted();
+      window.location.assign(authorizationUrl);
+      return null;
     }
 
     if (isEmbeddedAuthBlocked()) {

@@ -53,7 +53,8 @@ try {
       const loginUrl = new URL('/login', origin);
       loginUrl.searchParams.set('reason', 'account-selection');
       loginUrl.searchParams.set('returnTo', '/api/sso/authorize?' + query);
-      return json(200, { data: { authorizationUrl: loginUrl.toString() } });
+      return json(200, { data: { authorizationUrl: route.request().postDataJSON().accountSelection === true
+        ? loginUrl.toString() : origin + '/api/sso/authorize?' + query } });
     }
     if (url.pathname === '/login') {
       ++authorizes;
@@ -63,7 +64,7 @@ try {
     return json(401, { error: { code: 'IDENTITY_INVALID', retryable: false } });
   });
   await page.goto(origin);
-  const login = page.getByRole('button', { name: '使用 Google 帳號登入' });
+  const login = page.getByRole('button', { name: '透過 Platform 登入' });
   await login.waitFor();
   await page.screenshot({ path: path.join(output, 'idle.png') });
   await page.clock.install();
@@ -78,7 +79,7 @@ try {
   for (let i = 0; i < 5; ++i) await page.keyboard.press('Enter');
   await pending.evaluate(button => { for (let i = 0; i < 5; ++i) button.click(); });
   check('keyboard and repeated clicks send only one login request', logins === 1);
-  check('login reaches the shared Google account-selection entry', (await page.evaluate(() => window.__LOGIN_DESTINATION__)).startsWith(origin + '/login?reason=account-selection&returnTo='));
+  check('ordinary login reaches direct authorization', (await page.evaluate(() => window.__LOGIN_DESTINATION__)).startsWith(origin + '/api/sso/authorize?'));
   await page.screenshot({ path: path.join(output, 'pending.png') });
   await page.clock.fastForward(60_001);
   await login.waitFor();
@@ -115,7 +116,7 @@ try {
   await page.screenshot({ path: path.join(output, 'recovery.png') });
   mode = 'redirect';
   await page.evaluate(() => { window.__LOGIN_TEST_NAVIGATE__ = true; });
-  await login.click();
+  await page.getByRole('button', {name: '使用其他帳號登入'}).click();
   await page.waitForURL('**/login?reason=account-selection&returnTo=**');
   check('explicit retry navigates to the synthetic Google account selection', authorizes === 1 && await page.title() === 'Synthetic Google account selection');
   fs.writeFileSync(path.join(output, 'result.json'), JSON.stringify({ status: 'PASS', scope: 'isolated browser with synthetic HTTP responses; no production identity or data', checks }, null, 2));

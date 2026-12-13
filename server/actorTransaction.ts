@@ -406,8 +406,8 @@ export async function runActorTransaction<T>(
          WHERE token_hash=$1 AND context_id=$2::uuid AND local_user_id=$3::uuid
            AND identity->>'principalId'=$4 AND entry=$5 AND account_guard_revision=$6::bigint
            AND revoked_at_ms IS NULL
-           AND ((local_session_policy='source-bound' AND session_version IN (1,2)
-             AND expires_at_ms > extract(epoch FROM clock_timestamp())*1000) OR (
+           AND ((local_session_policy='source-bound' AND session_version IN (1,2,4)
+             AND ((session_version=4 AND expires_at_ms IS NULL) OR expires_at_ms > extract(epoch FROM clock_timestamp())*1000)) OR (
              $7::boolean AND session_version=3 AND local_session_policy='local-unbounded'
              AND local_session_mode=$8::text))
            AND permission_snapshot IS NOT NULL

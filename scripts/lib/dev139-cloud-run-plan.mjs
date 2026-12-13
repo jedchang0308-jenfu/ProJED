@@ -122,7 +122,7 @@ export function renderProjedCloudRun(input) {
             env('PROJED_PUBLIC_APP_URL', entryOrigins.main),
             ...sessionEnvironment],
           resources: { limits: { cpu: '1', memory: '512Mi' }, cpuIdle: true, startupCpuBoost: true },
-          startupProbe: { initialDelaySeconds: 0, timeoutSeconds: 2, periodSeconds: 5, failureThreshold: 36,
+          startupProbe: { initialDelaySeconds: 0, timeoutSeconds: 1, periodSeconds: 2, failureThreshold: 90,
             httpGet: { path: '/health/ready', port: 8080 } },
         },
         {

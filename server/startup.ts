@@ -55,7 +55,7 @@ export async function awaitDatabaseStartup(
   check: () => Promise<void>,
   {
     timeoutMs = MAX_STARTUP_TIMEOUT_MS,
-    delayMs = 5_000,
+    delayMs = 250,
     now = Date.now,
     sleep = timersPromiseSetTimeout,
     onWait,
@@ -72,6 +72,7 @@ export async function awaitDatabaseStartup(
   if (!Number.isFinite(startedAt)) throw new TypeError('now must return a finite timestamp');
   const deadline = startedAt + timeoutMs;
   let attempt = 0;
+  let nextDelayMs = delayMs;
   let firstRetryableError: KernelError | undefined;
 
   while (true) {
@@ -90,7 +91,8 @@ export async function awaitDatabaseStartup(
       const remainingMs = deadline - currentTime;
       if (remainingMs <= 0) throw firstRetryableError;
 
-      const waitMs = Math.min(delayMs, remainingMs);
+      const waitMs = Math.min(nextDelayMs, remainingMs);
+      nextDelayMs = Math.min(nextDelayMs * 2, Math.max(delayMs, 5_000));
       onWait?.({ attempt, delayMs: waitMs, remainingMs });
       await sleep(waitMs);
     }

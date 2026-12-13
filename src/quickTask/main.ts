@@ -164,15 +164,23 @@ const setAuthStatus = (text: string, showLogin: boolean, showLogout = false) => 
     loginButton.type = 'button';
     loginButton.textContent = '登入';
     loginButton.setAttribute('aria-label', '登入快速建任務');
-    loginButton.addEventListener('click', () => {
+    const startLogin = (accountSelection: boolean) => {
       const callback = new URL(window.location.href);
       callback.searchParams.delete('capture');
       callback.searchParams.delete('claim');
       callback.hash = '';
-      void getAuthApi().then(auth => auth.startQuickGoogleSignIn(callback.toString(), rememberDeviceOnLogin))
+      void getAuthApi().then(auth => auth.startQuickGoogleSignIn(callback.toString(), rememberDeviceOnLogin, accountSelection))
         .catch(() => setAuthStatus('目前無法登入，任務仍可先記在本機。', true));
-    });
+    };
+    loginButton.addEventListener('click', () => startLogin(false));
     authStatus.append(loginButton);
+    if (isHttpBackend) {
+      const chooseAccount = document.createElement('button');
+      chooseAccount.type = 'button';
+      chooseAccount.textContent = '使用其他帳號登入';
+      chooseAccount.addEventListener('click', () => startLogin(true));
+      authStatus.append(chooseAccount);
+    }
   }
   if (showLogout) {
     const logoutButton = document.createElement('button');
@@ -722,7 +730,7 @@ const renderRecoveryFailure = (record: QuickCaptureRecord) => {
   recoveryDetails.open = true;
   if (record.state === 'failed_auth' && isHttpBackend) recoveryContent.append(createRememberDeviceChoice());
   recoveryContent.querySelector<HTMLButtonElement>('[data-recovery-login]')?.addEventListener('click', () => {
-    void getAuthApi().then(auth => auth.startQuickGoogleSignIn(new URL('/quick-task/', window.location.origin).toString(), rememberDeviceOnLogin))
+    void getAuthApi().then(auth => auth.startQuickGoogleSignIn(new URL('/quick-task/', window.location.origin).toString(), rememberDeviceOnLogin, true))
       .catch(() => setMessage('目前無法登入，待辦仍保留在本機。'));
   });
   recoveryContent.querySelector<HTMLButtonElement>('[data-workbench]')?.addEventListener('click', () => {

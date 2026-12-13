@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { PoolClient, QueryResult, QueryResultRow } from 'pg';
 
+import { DEVICE_COOKIE_LIFETIME_MS } from '../../../server/appSessionStore.js';
 import type { CompleteLoginInput, StoredLoginIntent } from '../../../server/appSessionStore.js';
 import type { RuntimeDatabase } from '../../../server/db.js';
 import { KernelError } from '../../../server/errors.js';
@@ -114,7 +115,8 @@ function harness(options: HarnessOptions = {}) {
   let guardCreated = false;
   let createdLocalUserId: string | null = null;
   let commitFailurePending = options.failCommit === true;
-  let insertedExpiry: number | undefined;
+  let insertedExpiry: string | null | undefined;
+  let insertedVersion: number | undefined;
   const oldSessionRow = {
     permission_snapshot: options.employmentDeadlineMs === undefined ? {} : {employeeLink:{validUntilMs:options.employmentDeadlineMs}},
     session_version: options.rememberedDevice ? 2 : 1,
@@ -126,11 +128,11 @@ function harness(options: HarnessOptions = {}) {
     context_id: CONTEXT_ID,
     account_guard_revision: options.guardRevision ?? '3',
     identity: previousProof,
-    expires_at_ms: String(options.oldSessionExpiresAtMs ?? previousProof.sourceSessionExpiresAtMs),
+    expires_at_ms: String(options.oldSessionExpiresAtMs ?? previousProof.sourceSessionExpiresAtMs) as string | null,
     revoked_at_ms: options.oldSessionRevokedAtMs == null ? null : String(options.oldSessionRevokedAtMs),
   };
   const sessionRow = () => ({
-    session_version: storedIntent.rememberDevice ? 2 : 1,
+    session_version: insertedVersion ?? (storedIntent.rememberDevice ? 2 : 1),
     token_hash: SESSION_HASH,
     public_origin: storedIntent.publicOrigin,
     entry: storedIntent.entry,
@@ -139,7 +141,7 @@ function harness(options: HarnessOptions = {}) {
     context_id: CONTEXT_ID,
     account_guard_revision: guardCreated ? '1' : options.guardRevision ?? '3',
     identity: proof,
-    expires_at_ms: String(insertedExpiry ?? (storedIntent.rememberDevice ? NOW+90*24*60*60*1000 : proof.sourceSessionExpiresAtMs)),
+    expires_at_ms: insertedExpiry === undefined ? String(proof.sourceSessionExpiresAtMs) : insertedExpiry,
     revoked_at_ms: null,
   });
 
@@ -220,9 +222,14 @@ function harness(options: HarnessOptions = {}) {
         guardCreated = true;
         return result([]);
       }
-      if (/INSERT INTO projed_core\.app_sessions/u.test(normalized)) { insertedExpiry=Number(values[8]);return result([sessionRow()] as unknown as R[]); }
-      if (/UPDATE projed_core\.app_sessions SET expires_at_ms/u.test(normalized)) {
-        oldSessionRow.expires_at_ms=String(Math.max(Number(oldSessionRow.expires_at_ms),Number(values[1])));
+      if (/INSERT INTO projed_core\.app_sessions/u.test(normalized)) {
+        insertedExpiry=values[8] === null ? null : String(values[8]);
+        insertedVersion=Number(values[10]);
+        return result([sessionRow()] as unknown as R[]);
+      }
+      if (/UPDATE projed_core\.app_sessions SET session_version=4,expires_at_ms/u.test(normalized)) {
+        oldSessionRow.session_version=4;
+        oldSessionRow.expires_at_ms=values[1] === null ? null : String(values[1]);
         return result([oldSessionRow] as unknown as R[]);
       }
       if (/UPDATE projed_core\.app_sessions/u.test(normalized)) return result([], options.revokeRowCount ?? 1);
@@ -550,21 +557,21 @@ for (const drift of [{authEpoch:5},{mappingRevision:'13'},{googleSubject:'differ
 }
 
 
-test('remembered login mints v2 90-day expiry without modifying the original source proof',async()=>{
+test('remembered login stores a v4 device with no idle deadline and preserves the source proof',async()=>{
   const db=harness({intent:intent({rememberDevice:true})});const input=completeInput();const created=await db.store.complete(input);
-  assert.equal(created.rememberedDevice,true);assert.equal(created.expiresAtMs,NOW+90*24*60*60*1000);
+  assert.equal(created.rememberedDevice,true);assert.equal(created.expiresAtMs,NOW+DEVICE_COOKIE_LIFETIME_MS);
   assert.deepEqual(created.identity,input.identity);
   const insert=db.queries.find(q=>q.sql.startsWith('INSERT INTO projed_core.app_sessions'))!;
-  assert.equal(insert.values[10],2);assert.equal(insert.values[8],created.expiresAtMs);
+  assert.equal(insert.values[10],4);assert.equal(insert.values[8],null);assert.equal(created.continuousDevice,true);
 });
 test('renewal reads principal state after original source expiry and preserves identity/context',async()=>{
   const proof=identity({issuedAtMs:NOW-20000,expiresAtMs:NOW-10000,currentStateExpiresAtMs:NOW-10000,sourceSessionExpiresAtMs:NOW-1000,authenticatedAtMs:NOW-30000});
   const db=harness({rememberedDevice:true,oldSessionIdentity:proof,identity:proof,oldSessionExpiresAtMs:NOW+10000});
   const stored=(await db.store.readSession(OLD_SESSION_HASH))!;const renewed=await db.store.renewSession(stored,NOW);
-  assert.equal(renewed.expiresAtMs,NOW+90*24*60*60*1000);assert.deepEqual(renewed.identity,proof);assert.equal(renewed.contextId,stored.contextId);
+  assert.equal(renewed.expiresAtMs,NOW+DEVICE_COOKIE_LIFETIME_MS);assert.deepEqual(renewed.identity,proof);assert.equal(renewed.contextId,stored.contextId);
   const sql=db.queries.map(q=>q.sql);const runtimeLock=sql.findIndex(q=>q.includes('projed:runtime-transaction:v1'));
   assert.ok(runtimeLock<sql.findIndex(q=>q.includes('platform_contract.read_projed_principal_state_v1')));
-  assert.match(sql.find(q=>q.startsWith('UPDATE projed_core.app_sessions SET expires_at_ms'))!,/GREATEST.*session_version=2.*revoked_at_ms IS NULL.*expires_at_ms>\$3/u);
+  assert.match(sql.find(q=>q.startsWith('UPDATE projed_core.app_sessions SET session_version=4,expires_at_ms'))!,/WHERE token_hash=.*session_version=2.*revoked_at_ms IS NULL.*expires_at_ms>\$3/u);
 });
 for(const remembered of [false,true])test('central employment deadline caps new '+(remembered?'remembered':'ordinary')+' personal Session',async()=>{
  const deadline=NOW+30*60*1000,db=harness({centralEmployment:true,employmentDeadlineMs:deadline,intent:intent({rememberDevice:remembered})});
@@ -578,7 +585,7 @@ test('remembered renewal cannot outlive captured central employment or revive an
   const deadline=expired?NOW:NOW+30*60*1000;
   const db=harness({rememberedDevice:true,oldSessionExpiresAtMs:NOW+10000,employmentDeadlineMs:deadline});
   const stored=(await db.store.readSession(OLD_SESSION_HASH))!;
-  if(expired){await assert.rejects(db.store.renewSession(stored,NOW),{code:'IDENTITY_INVALID'});assert.equal(db.queries.some(q=>q.sql.startsWith('UPDATE projed_core.app_sessions SET expires_at_ms')),false);}
+  if(expired){await assert.rejects(db.store.renewSession(stored,NOW),{code:'IDENTITY_INVALID'});assert.equal(db.queries.some(q=>q.sql.startsWith('UPDATE projed_core.app_sessions SET session_version=4,expires_at_ms')),false);}
   else assert.equal((await db.store.renewSession(stored,NOW)).expiresAtMs,deadline);
  }
 });
@@ -588,5 +595,5 @@ for(const reason of ['revoked','expired','guard','epoch','mapping','unavailable'
     oldSessionRevokedAtMs:reason==='revoked'?NOW:null,sourceState:reason==='epoch'?{authEpoch:99}:reason==='mapping'?{mappingRevision:'99'}:reason==='unavailable'?'unavailable':undefined});
   const stored=(await db.store.readSession(OLD_SESSION_HASH))!;
   const expected=reason==='guard'?{...stored,accountGuardRevision:'999'}:stored;
-  await assert.rejects(db.store.renewSession(expected,NOW));assert.equal(db.queries.some(q=>q.sql.startsWith('UPDATE projed_core.app_sessions SET expires_at_ms')),false);
+  await assert.rejects(db.store.renewSession(expected,NOW));assert.equal(db.queries.some(q=>q.sql.startsWith('UPDATE projed_core.app_sessions SET session_version=4,expires_at_ms')),false);
 });

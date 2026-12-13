@@ -94,7 +94,8 @@ test('invitation lifetime requires both an explicitly qualified actor and the sa
     let calls=0;
     const port={query:async(sql:string,values:unknown[])=>{
       calls++;assert.equal(values[5],qualified);assert.equal(values[6],mode??null);
-      assert.match(sql,/local_session_policy='source-bound' AND session_version IN \(1,2\)/);
+      assert.match(sql,/local_session_policy='source-bound' AND session_version IN \(1,2,4\)/);
+      assert.match(sql,/session_version=4 AND expires_at_ms IS NULL/);
       assert.match(sql,/expires_at_ms>extract\(epoch FROM clock_timestamp\(\)\)\*1000/);
       assert.match(sql,/\$6::boolean AND session_version=3 AND local_session_policy='local-unbounded'/);
       assert.match(sql,/local_session_mode=\$7::text/);

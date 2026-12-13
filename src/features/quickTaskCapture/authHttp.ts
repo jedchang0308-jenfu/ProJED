@@ -28,7 +28,7 @@ let rememberedDevice = false;
 
 const projectRef = typeof window === 'undefined' ? 'projed-http' : `http:${window.location.origin}`;
 const sessionIdentity = (contextId: string) => `http:${contextId}`;
-const isAuthFailure = (error: unknown) => error instanceof HttpApiError && (error.status === 401 || error.status === 403 || error.status === 404);
+const isAuthFailure = (error: unknown) => error instanceof HttpApiError && (error.status === 401 || error.status === 403 || (error.status === 409 && error.code === 'IDENTITY_MAPPING_CONFLICT'));
 const validContext = (context: QuickAuthContext | undefined) => !context || (
   context.projectRef === projectRef
   && Number.isSafeInteger(context.revision)
@@ -269,13 +269,13 @@ export const signOutQuickSession = async () => {
   await httpSessionService.logout();
 };
 
-export const startQuickGoogleSignIn = async (redirectTo: string, rememberDevice = false) => {
+export const startQuickGoogleSignIn = async (redirectTo: string, rememberDevice = false, accountSelection = false) => {
   const origin = window.location.origin;
   const target = new URL(redirectTo, origin);
   if (target.origin !== origin || target.hash) throw new Error('LOGIN_RETURN_PATH_INVALID');
   const returnPath = `${target.pathname}${target.search}`;
   const entry = isQuickProductionOrigin(origin) ? 'quick' : 'main';
-  const authorizationUrl = await httpSessionService.startLogin(entry, returnPath, undefined, rememberDevice);
+  const authorizationUrl = await httpSessionService.startLogin(entry, returnPath, undefined, rememberDevice, accountSelection);
   window.location.assign(authorizationUrl);
 };
 export const completeQuickOAuthCallback = async () => undefined;
@@ -298,7 +298,7 @@ export const subscribeQuickAuth = async (onChange: (snapshot: QuickAuthSnapshot 
   });
   const stop = installForegroundSessionRenewal(async signal => {
     const expected = getQuickAuthSnapshot();
-    if (!rememberedDevice || !expected) return;
+    if (!rememberedDevice || !expected) return false;
     const revision = sessionLoadRevision;
     const isCurrent = () => getQuickAuthSnapshot() === expected && sessionLoadRevision === revision;
     const observed = await getQuickAuthContext();

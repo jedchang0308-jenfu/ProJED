@@ -43,6 +43,7 @@ export async function startExternalHost(envFile: string, origin: string, port: n
     cleanupHttp = http.shutdown;
     const address = http.address;
     process.env.VITE_DATA_BACKEND = 'http';
+    process.env.VITE_PROJED_LOCAL_HOST = 'true';
     const vite = await createViteServer({server:{host:'127.0.0.1',port,strictPort:true,open:false,
       proxy:{'/api':{target:`http://127.0.0.1:${address.port}`,changeOrigin:false},
         '/health':{target:`http://127.0.0.1:${address.port}`,changeOrigin:false}}}});

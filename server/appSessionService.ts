@@ -228,6 +228,7 @@ function validStoredSessionShape(value: unknown, binding: PlatformHandoffBinding
     'identity', 'expiresAtMs', 'revokedAtMs',
   ];
   const optional=[...(value.rememberedDevice===true?['rememberedDevice']:[]),
+    ...(value.continuousDevice===true && value.rememberedDevice===true?['continuousDevice']:[]),
     ...(value.localSessionPolicy==='local-unbounded'?['localSessionPolicy','localSessionMode']:[]),
     ...(Object.hasOwn(value,'permissionSnapshot')?['permissionSnapshot']:[])];
   if (!exactKeys(value,[...sessionKeys,...optional])
@@ -1232,11 +1233,11 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
     let renewed: StoredAppSession;
     try { renewed = await options.store.renewSession(resolved.session, nowFrom(now)); }
     catch (error) {
-      if (!(error instanceof KernelError) || error.code !== 'DB_COMMIT_UNKNOWN') throw error;
+      if (!(error instanceof KernelError) || error.code !== 'DB_COMMIT_UNKNOWN' || resolved.session.continuousDevice) throw error;
       // Read back the same credential before a caller retries an unknown commit.
       const readback = await readSessionMetadata(resolved.sessionToken, resolved.publicOrigin);
       if (!readback || readback.revokedAtMs !== null || readback.contextId !== resolved.session.contextId
-          || readback.expiresAtMs <= resolved.session.expiresAtMs) throw error;
+          || (!readback.continuousDevice && readback.expiresAtMs <= resolved.session.expiresAtMs)) throw error;
       renewed = readback;
     }
     if (!renewed.rememberedDevice || renewed.tokenHash !== resolved.session.tokenHash
