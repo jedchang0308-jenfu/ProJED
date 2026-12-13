@@ -64,6 +64,10 @@
 | 100／10000 | 110／131 | +9.2% | 94.5／114.4 | 0.5／0.7 |
 | 500／1000 | 107.5／127 | +5.8% | 93.35／109.6 | 0.5／0.6 |
 
+**2026-12-14 · 10 人同時登入**　主控 Luna 在 `a481b22e` 的獨立副本沿用依賴，以 Vite `--configLoader runner` 臨時建置，未修改產品。使用[原量測腳本](../../qa/dev-139/s3/verify-health.mjs)的 concurrent 分組。10 個合成帳號各用獨立瀏覽器 context 的 `request` 並行登入，從發出 `POST /api/v1/session/login` 計至 callback 回傳 303。10/10 成功，503、逾時均為 0。計時結束後逐一讀取 `GET /api/v1/session`，10 個 `localUserId` 皆符合對應帳號。此組只驗 HTTP，不含真人 Google 往返或十個畫面渲染。
+
+依紀錄順序為 268、358、185、182、429、432、437、439、482、490 ms，中位數 430.5 ms。僅一批 10 筆，不推估 p95。主控交接原始檔 `d7e37819-de8a-4251-a411-7f501b1d7ec5/samples.jsonl`，SHA-256 `9DF8E73EE562FCD873891F59C775B4D5D031D954F6E2BF5CA8A781DDCBF2AC0A`。沙箱暫存目錄、Vite EPERM、PSDrive 及 loopback 10013 均在負載開始前失敗。改用上述 loader、在同一 PowerShell 執行並取得 localhost 許可後完成，前置失敗與登入分母分列。
+
 **首敗和資料位置**　工作樹下的 `output/health/<UUID>/samples.jsonl` 保留逐筆資料。計時初版未關閉詳情即切換設定，4 次測試逾時（`51afcf09-dd47-474c-b330-b8b148328867`），修正操作後才開始配對。基底 `5bce37d3-2787-44f2-acd6-4cb29160416e`。初版 `e50e7974`（`2742682f-9a61-4553-b4fb-61ab1d71893d`）Quick 冷 p95 升至 496，暖 367。中間版 `1951a92c` 的 40 筆組（`745e5e3b-21a7-43db-bbb6-515307768c87`）歷史組 p95 從 118 到 138（+16.9%）超標，慢樣本的上游 SQL 各在 1 ms 以內。後續增加樣本及資料庫統計，未能歸因於歷史掃描，保留該組波動。最終複合與成長 `d45dac39-b91c-4c6a-b055-d9cc90d6df94`，直接進入 `eecf6cee-6215-4f02-a870-637e90fdf87f`。上列量測使用 `fad2b31b` 前端、`283a65cb` 工具和相同工作階段及領域實作，後續僅整併啟動前的遷移清單與驗證。第一批基底未嵌入 SHA，以同工作樹修改前的建置紀錄追溯。中間版另有直接重開 120/120（`7500afbf-db4b-430e-a2f7-e79e81eabcb8`），看板冷開 1106／1673、暖開 1027.5／1392 ms。
 
 **回呼歷史與相容性**　12/11 的 11 次管理員投影與 1 次 Principal 狀態查詢逾時分列下節。已比對 `39373604` 到本候選的 `applicationAdministration.ts`、`platformPrincipalState.ts`、`collaborationRead.ts` 無差異。沿用 243 看板、36 次修訂比對及 9/9 三方回呼的來源與限制。當次管理員 9 次、Principal 18 次、版本 6 次，最大分別 79.882、80.347、39.354 ms，維持 statement timeout 2000 ms。本輪單站合成換碼不含真正 Platform verifier 的第 1 次身分查詢。未改已套用 SQL、IAM、正式資料或流量。59 筆 runtime 不能在 61 筆環境當作回復映像，ProJED 維護 0061、v2 升級、v4 讀取及現有復原路徑，待存量裝置與回復版本均無依賴、代表性背景週期舊呼叫為 0 才退役。
@@ -73,6 +77,8 @@
 **回歸與待驗**　[首次 CI](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/49116873569) 離線後仍等待新輪詢而逾時，另有 Calendar 選項未出現。[第二輪](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/49117523634) 原生和 OCI 均通過。再補入原版 Quick 升級的 [第三輪](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/49119060509) 遇到 DEV-145 更名導致舊版 manifest 位元比較失敗。`1d443387` 只對固定前版的跨後端測試比對已核准的文字變更，其餘欄位、圖示仍嚴格比對。一般版逐位元比較不變。[第四輪](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/49119973680) 仍有相同舊版更名差異。[第五輪](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/49120718542) 舊版 Quick 已通過，主站還原標題卻未等到 PATCH。失敗截圖呈現視窗已關閉而標題未改，無法單憑此圖判定原因。
 
 `4ff57170` 指定看板內的任務，聚焦後檢查受控欄位值和待存狀態，保留 PATCH 及額外 API 讀回。[第六輪](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/49123131978) `4ff57170` Windows 原生、Linux OCI 均通過。S2 622/622、S3 252/252、遷移 24/24、發布工具 87/87。含標題還原後讀回、裝置續期與撤權、舊版 Quick 兩種復原、錯帳號隔離、Calendar 與 PWA 更新。
+
+**CI 適用範圍**　[比對 `4ff57170` 至 `a481b22e`](https://github.com/jedchang0308-jenfu/ProJED/compare/4ff57170...a481b22e)，除三份文件外只有 `verify-health.mjs` 開頭新增兩行 ESLint 全域宣告註解。產品、遷移、依賴鎖檔、CI 步驟和受測邏輯均相同，可沿用上述產品回歸。該次 CI 仍綁定 `4ff57170`，未對後續提交簽發結果。[隔離工作流程](../../.github/workflows/dev139-native.yml) 不呼叫 `-HealthOnly`，10 人併發及 6 小時耐久另列本機證據。
 
 **來源自查**　前端 TypeScript 通過。量測腳本 ESLint 首次沒有辨識 Node 與頁面回呼的全域名稱，依執行環境局部宣告後，本次變更檔 0 錯誤。3 個警告逐一比對 `ac8b4129` 仍為原規則。全庫 `npm run lint` 未通過，148 個錯誤分布在產出目錄 dist-server／dist-jobs（103）與未改的來源（45），見 `output/health/lint-full.log`、`lint-files.json`。未修改全庫規則。
 
@@ -84,7 +90,7 @@
 
 **收尾**　原程序不接受動態改時。複核來源、程序啟動時間、命令、PG 資料目錄和雙埠後，在滿時完整輪次寫入後 57 ms 僅停止 Node 35948。Node 退出碼 −1，原包裝程序 33200 退出碼 1，`finished.json` 保留 FAIL，無原 72 小時完成紀錄。6 小時樣本另計。PG 21188、Edge 41680 和收尾程序 26960 均已退出。04:22:20 確認本機兩個埠 49457、64711 已釋放，PG 資料目錄已移除，僅清除已核對歸屬且無程序使用的專屬無視窗設定檔。收據在 `output/health/soak-72h-1e080a1f/six-hour-{armed,boundary,exit,cleanup}.json`。
 
-10 人同時登入與獨立複核由主控協調，本站未另啟動。新版 Platform 跨站、Google 往返、正式後測與容器冷暖均未以本輪證明。未合併或發布。
+主控另驗 10 人同時登入及[同一員工的 OrgMaster 管理資格變更](SPEC-143-projed-remembered-device-session.md#device-health-20261213)。後者涵蓋原有 ProJED 工作階段及工作區讀取。新版 Platform 點入至首個業務操作、Google 往返、正式後測與容器冷暖仍未以這兩組證明。未合併或發布。
 
 **重跑**　在本候選的乾淨工作樹以 lockfile 安裝依賴，使用 PostgreSQL 18 bin、Edge 及 Playwright。若未安裝於本專案，以 `PROJED_PLAYWRIGHT_MODULE` 指向本機 Playwright 套件目錄。先完成建置，測試期間不重建 dist。下列命令預設只跑單工。冷開看板拆解另設 `$env:PROJED_HEALTH_TRACE_BOARD='1'` 且 growth 設 0。直接入口另設 `$env:PROJED_HEALTH_DIRECT='1'` 並將 growth 設 0。請以新 shell 分次執行，主控排定後在最後一行前設定 `$env:PROJED_HEALTH_CONCURRENT='10'` 或 `$env:PROJED_HEALTH_HOURS='6'`，分開使用，單驗 10 人併發與耐久時均將 samples 設 1、growth 設 0。耐久循環為看板、Calendar、閒置 60 秒、斷線與恢復、重開 Quick，逐輪記 Node CPU、RSS、heap、連線借用與等候、查詢和請求，輸出 `output/health/<UUID>/samples.jsonl`。本機 CPU 包含測試協調成本，無正式 Cloud SQL CPU、掃描列數、暫存 I/O 或容器冷啟動資料。
 

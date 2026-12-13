@@ -16,6 +16,8 @@
 - [原生裝置案例](../../qa/dev-139/s3/verify-remembered-device-only-pg.ts) 移除合成 Principal 投影後續期拒絕且原 Session 仍在。另驗 auth epoch 改變、主站登出與續期競態不復活、Quick 獨立性、中央撤銷、本站撤權後兩入口舊操作與舊登入意圖失效、個人管理員撤權及有限資格到期。未連正式身分來源。
 - 第五輪 CI 的 A06 以舊 Quick 實際建置及隔離 PG 驗證離線未送出、已提交但回應遺失兩種情境。錯帳號無法承接，同人恢復後讀回唯一結果。該輪主站標題還原另有失敗。[第六輪 CI](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/49123131978) 兩項與裝置驗證均通過。
 - 合成 HTTP 搭配實際 PWA 與 IndexedDB，無視窗 Edge 21/21。包含瀏覽器程序離線重開、另一帳號不得讀取前人草稿、同帳號重登與 503 恢復。收據 `output/playwright/dev-143/e07776ad-dc9a-451a-a768-70e9948cd3d4/result.json`。此為初版 Quick 修正後的證據，之後的排序與遷移檢查另驗。
+- 2026-12-14 主控使用本機合成員工，分別在取得 OrgMaster 管理資格前、取得後、撤回後，以同一份原始登入憑證讀取 ProJED 主站。三次 `GET /api/v1/session` 均為 200，`localUserId` 與 `authContextId` 維持原值。三次 `GET /api/v1/workspaces` 也均為 200，[HTTP 測試端](../../qa/dev-139/s2/ownerSessionHttpConsumer.ts)記錄直接上游授權查詢 `ownerAuthorizationQueries` 為 0，原 JF-FMS 登入仍有效。該案例在隔離 PG 預置主站 Session，使用真實 HTTP 讀取，驗證其他系統改權不誤登出。未在此例操作 v4 裝置續期、Quick 或真人 SSO。本站撤權仍依前列裝置案例判定。
+- 跨站來源為 Jenfu-Platform `61e61b72`、OrgMaster `97581c5`（另含當時四個驗證工具檔的修改）、AI-PDM `96b257f6`、JF-FMS `0994e837`、ProJED `a481b22e`。主控工作樹 `output/dev-015/six-health/projed-scoped-45/` 下的 `before.txt`、`after.txt` 記錄相同來源及差異清單，`exit.txt` 為 0，`run.log` 的 SHA-256 為 `3995467F15724009E8603DB12DF3F8E68987AF41A9235F990CDA6B3A793990D7`。
 - 原生回呼、重開、離線草稿回送與實際收據、CI 首敗及待驗範圍見 [DEV-139 本站驗收](SPEC-139-projed-jenfu-platform-onboarding.md#board-and-quick-health)。保留於草稿 PR #104，尚未發布。
 
 - 日期 2026-11-26（Asia/Taipei）
