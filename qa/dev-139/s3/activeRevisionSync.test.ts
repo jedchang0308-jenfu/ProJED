@@ -54,8 +54,12 @@ test('a new active-board revision allows a retry, identical polls cannot postpon
   t.mock.timers.tick(5000);
   assert.equal(reads, 3);
   events.dispatchEvent(new Event('offline'));
+  events.dispatchEvent(new Event('pointerdown'));
+  events.dispatchEvent(new Event('focus'));
   scheduler.changed();
   t.mock.timers.tick(5000);
   assert.equal(reads, 3);
+  events.dispatchEvent(new Event('online'));
+  assert.equal(reads, 4);
   scheduler.dispose();
 });

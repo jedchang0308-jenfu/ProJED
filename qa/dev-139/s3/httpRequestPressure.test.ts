@@ -91,3 +91,23 @@ test('Calendar shares references only within the live actor and current in-fligh
   await Promise.all([assert.rejects(stale, { code: 'ACTOR_CHANGED' }), client.request(path)]);
   assert.equal(calls, 4);
 });
+
+test('queued board reads pass only trailing display preferences and never cross a write', async () => {
+  const started: string[] = [];
+  const pending: Array<() => void> = [];
+  const client = new HttpApiClient(input => {
+    started.push(String(input).slice('/api/v1/'.length));
+    return new Promise(resolve => pending.push(() => resolve(response())));
+  });
+  client.bindExpectedActor(actor);
+  const reads = ['first', 'second', 'preferences/layout', 'workspaces', 'change',
+    'origin-switch/config', 'workspaces/ws/boards/board/tasks'];
+  const done = Promise.all(reads.map(path => client.request('/api/v1/' + path, path === 'change' ? { method: 'POST' } : {})));
+  assert.equal(started.length, 2);
+  while (pending.length) {
+    pending.shift()!();
+    await yieldToTasks();
+  }
+  await done;
+  assert.deepEqual(started, [reads[0], reads[1], reads[3], reads[2], reads[4], reads[6], reads[5]]);
+});

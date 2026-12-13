@@ -93,6 +93,8 @@ async (page) => {
     const builder = page.locator('[data-calendar-subscription-builder="true"]');
     await builder.locator('[data-calendar-subscription-filter-toggle="true"]').click();
     const boardSelect = builder.locator('[data-calendar-subscription-board-select="true"]');
+    // The preview mounts before its authorized board references can arrive.
+    await boardSelect.locator('option[value="board-shared"]').waitFor({ state: 'attached' });
     const boardIds = await boardSelect.locator('option').evaluateAll(options => options.map(option => option.value));
     assert(boardIds.includes('board-shared'), 'normal Calendar builder has no shared-board option');
     for (const boardId of boardIds) {

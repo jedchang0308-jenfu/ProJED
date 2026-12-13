@@ -206,7 +206,7 @@ export class HttpApiClient {
   private readonly actorListeners = new Set<() => void>();
   private readonly sessionFailureListeners = new Set<(actor: Readonly<HttpExpectedActor>) => void>();
   private activeJsonRequests = 0;
-  private readonly queuedJsonRequests: Array<() => void> = [];
+  private readonly queuedJsonRequests: Array<{ start: () => void; secondary: boolean }> = [];
   private readonly sharedReads = new Map<string, Promise<unknown>>();
 
   constructor(private readonly fetcher: HttpApiFetch = globalThis.fetch.bind(globalThis)) {}
@@ -245,7 +245,7 @@ export class HttpApiClient {
     }
   }
 
-  private scheduleJsonRequest<T>(run: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  private scheduleJsonRequest<T>(run: () => Promise<T>, priority: 'primary' | 'secondary' | 'normal', signal?: AbortSignal): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       signal?.throwIfAborted();
       const start = () => {
@@ -253,17 +253,23 @@ export class HttpApiClient {
         this.activeJsonRequests++;
         void run().then(resolve, reject).finally(() => {
           this.activeJsonRequests--;
-          this.queuedJsonRequests.shift()?.();
+          this.queuedJsonRequests.shift()?.start();
         });
       };
       const abort = () => {
-        const index = this.queuedJsonRequests.indexOf(start);
+        const index = this.queuedJsonRequests.findIndex(entry => entry.start === start);
         if (index >= 0) this.queuedJsonRequests.splice(index, 1);
         reject(signal?.reason);
       };
       if (this.activeJsonRequests < MAX_ACTIVE_JSON_REQUESTS) start();
       else {
-        this.queuedJsonRequests.push(start);
+        // Allow the board to render before optional configuration. A write
+        // stays behind all earlier reads and is never overtaken by later ones.
+        let index = this.queuedJsonRequests.length;
+        if (priority === 'primary') {
+          while (index && this.queuedJsonRequests[index - 1].secondary) index--;
+        }
+        this.queuedJsonRequests.splice(index, 0, { start, secondary: priority === 'secondary' });
         signal?.addEventListener('abort', abort, { once: true });
       }
     });
@@ -469,7 +475,11 @@ export class HttpApiClient {
       const existing = this.sharedReads.get(shareKey);
       if (existing) return existing as Promise<T>;
     }
-    const result = this.scheduleJsonRequest(execute, options.signal);
+    const secondary = method === 'GET' && (url === '/api/v1/preferences/layout'
+      || url === '/api/v1/origin-switch/config' || url.startsWith('/api/v1/preferences/task-filters/'));
+    const primary = method === 'GET' && (url === '/api/v1/workspaces'
+      || /^\/api\/v1\/workspaces\/[^/]+\/boards\/[^/]+\/(?:tasks|dependencies|access)$/u.test(url));
+    const result = this.scheduleJsonRequest(execute, primary ? 'primary' : secondary ? 'secondary' : 'normal', options.signal);
     if (shareKey !== null) {
       this.sharedReads.set(shareKey, result);
       const release = () => {

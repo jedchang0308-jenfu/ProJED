@@ -10,6 +10,7 @@ export function installActiveRevisionSync(
 ) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let lastInput = 0;
+  let offline = globalThis.navigator?.onLine === false;
   const visible = () => page.visibilityState === 'visible';
   const stop = () => {
     clearTimeout(timer);
@@ -22,7 +23,7 @@ export function installActiveRevisionSync(
     timer = setTimeout(tick, interval);
   };
   const resume = () => {
-    if (!visible()) return;
+    if (offline || !visible()) return;
     lastInput = Date.now();
     if (timer !== undefined) return;
     refresh();
@@ -32,7 +33,12 @@ export function installActiveRevisionSync(
     if (!visible()) stop();
     else if (page.hasFocus()) resume();
   };
+  const disconnect = () => {
+    offline = true;
+    stop();
+  };
   const reconnect = () => {
+    offline = false;
     stop();
     if (page.hasFocus()) resume();
   };
@@ -41,7 +47,7 @@ export function installActiveRevisionSync(
   for (const name of activity) events.addEventListener(name, resume, { passive: true, capture: true });
   events.addEventListener('blur', stop);
   events.addEventListener('online', reconnect);
-  events.addEventListener('offline', stop);
+  events.addEventListener('offline', disconnect);
   page.addEventListener('visibilitychange', visibility);
   resume();
   const dispose = () => {
@@ -50,7 +56,7 @@ export function installActiveRevisionSync(
     events.removeEventListener('focus', resume);
     events.removeEventListener('blur', stop);
     events.removeEventListener('online', reconnect);
-    events.removeEventListener('offline', stop);
+    events.removeEventListener('offline', disconnect);
     page.removeEventListener('visibilitychange', visibility);
   };
   return {
