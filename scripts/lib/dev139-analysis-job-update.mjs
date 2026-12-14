@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { MANAGED_DATABASE, assertManagedIamLogins } from '../../shared/dev139ManagedDatabase.mjs';
 import { MANAGED_MEETING_AUDIO_BUCKET } from '../../shared/dev139MeetingAudio.mjs';
 import { CLOUD_RUN_TARGET, renderProjedCloudRun } from './dev139-cloud-run-plan.mjs';
+import { LEGACY_ENTRY_ORIGINS, LEGACY_ENTRY_TARGET } from './dev139-legacy-entry-plan.mjs';
 import { S3_MIGRATION_PATHS } from './dev139-migration-paths.mjs';
 
 const SHA256 = /^[a-f0-9]{64}$/;
@@ -76,7 +77,41 @@ function renderDesired({ analysisImage, binding, releaseId, sourceRevision }) {
   } catch { invalid(); }
 }
 
-function validateBaseline(baseline, desired) {
+// Only the fixed, already deployed direct + legacy pair may be carried to the
+// background Session resolver. Never copy arbitrary origins or Web-only flags.
+function pairWithWeb(web, desired, binding) {
+  const service = `projects/${CLOUD_RUN_TARGET.project}/locations/${CLOUD_RUN_TARGET.region}/services/${CLOUD_RUN_TARGET.service}`;
+  const template = web?.template;
+  const container = template?.containers?.[0];
+  const prefix = `${CLOUD_RUN_TARGET.repository}/projed-prod@sha256:`;
+  if (web?.name !== service || web.reconciling || !web.generation || web.observedGeneration !== web.generation
+      || web.terminalCondition?.type !== 'Ready' || web.terminalCondition?.state !== 'CONDITION_SUCCEEDED'
+      || !web.latestReadyRevision?.startsWith(service + '/revisions/' + CLOUD_RUN_TARGET.service + '-')
+      || web.latestReadyRevision !== web.latestCreatedRevision || template?.scaling?.maxInstanceCount !== 1
+      || template.labels?.['projed-source'] !== desired.labels['projed-source']
+      || template.labels?.['projed-release'] !== desired.labels['projed-release']
+      || template.serviceAccount !== desired.template.template.serviceAccount
+      || container?.name !== 'projed' || !container.image?.startsWith(prefix)
+      || !SHA256.test(container.image.slice(prefix.length))) invalid();
+  const env = envMap(container);
+  const worker = desired.template.template.containers[0];
+  const common = envMap(worker);
+  if (!isDeepStrictEqual(parseBinding(env.PROJED_RUNTIME_BINDING_JSON), binding)
+      || env.PROJED_MEETING_AUDIO_BUCKET !== common.PROJED_MEETING_AUDIO_BUCKET
+      || env.PROJED_SSO_BROKER_ORIGIN !== common.PROJED_SSO_BROKER_ORIGIN
+      || env.PROJED_PUBLIC_APP_URL !== CLOUD_RUN_TARGET.publicOrigin) invalid();
+  for (const [entry, direct] of [['main', CLOUD_RUN_TARGET.publicOrigin], ['quick', LEGACY_ENTRY_TARGET.upstream]]) {
+    const primary = `PROJED_${entry.toUpperCase()}_PUBLIC_ORIGIN`;
+    const secondary = `PROJED_${entry.toUpperCase()}_ADDITIONAL_PUBLIC_ORIGINS`;
+    const alias = JSON.stringify([LEGACY_ENTRY_ORIGINS[entry]]);
+    if (env[primary] !== direct || env[secondary] !== alias) invalid();
+    worker.env.find(row => row.name === primary).value = direct;
+    worker.env.push({ name: secondary, value: alias });
+  }
+  return { revision: web.latestReadyRevision, image: container.image };
+}
+
+function validateBaseline(baseline, desired, paired) {
   if (!baseline || typeof baseline !== 'object' || Array.isArray(baseline)
       || baseline.name !== JOB_NAME || !UUID_V4.test(baseline.uid ?? '')
       || !/^[1-9][0-9]*$/.test(baseline.generation ?? '')
@@ -116,6 +151,15 @@ function validateBaseline(baseline, desired) {
   const bindingVariable = expectedTemplate.template.containers[0].env.find(({ name }) => name === 'PROJED_RUNTIME_BINDING_JSON');
   if (!bindingVariable) invalid();
   bindingVariable.value = JSON.stringify(baselineBinding);
+  if (paired && !isDeepStrictEqual(baselineTemplate, expectedTemplate)) {
+    // First transition from the original Job. Validate the entire legacy
+    // template too, so a partial transition or an extra origin cannot pass.
+    const container = expectedTemplate.template.containers[0];
+    container.env = container.env.filter(row => !row.name.endsWith('_ADDITIONAL_PUBLIC_ORIGINS'));
+    for (const entry of ['main', 'quick']) {
+      container.env.find(row => row.name === `PROJED_${entry.toUpperCase()}_PUBLIC_ORIGIN`).value = LEGACY_ENTRY_ORIGINS[entry];
+    }
+  }
   if (!isDeepStrictEqual(baselineTemplate, expectedTemplate)) invalid();
   return { baselineTemplate, baselineBinding, migrationCount, image: baselineContainer.image };
 }
@@ -126,17 +170,20 @@ function validateBaseline(baseline, desired) {
  * allowMissing=false prevents a stale plan from creating a replacement Job.
  */
 export function renderAnalysisJobUpdate(input) {
-  exactKeys(input, INPUT_KEYS);
+  const paired = Object.hasOwn(input ?? {}, 'pairedWeb');
+  exactKeys(input, paired ? [...INPUT_KEYS, 'pairedWeb'] : INPUT_KEYS);
   const { analysisImage, baseline, binding, releaseId, sourceRevision } = input;
   if (!RELEASE_ID.test(releaseId ?? '') || !SOURCE_REVISION.test(sourceRevision ?? '')) invalid();
   immutableAnalysisImage(analysisImage);
   const desired = renderDesired({ analysisImage, binding, releaseId, sourceRevision });
-  const validated = validateBaseline(baseline, desired);
+  const web = paired ? pairWithWeb(input.pairedWeb, desired, binding) : null;
+  const validated = validateBaseline(baseline, desired, paired);
 
   const body = { name: JOB_NAME, labels: desired.labels, template: desired.template, etag: baseline.etag };
   return {
     renderOnly: true,
     action: 'update-existing-analysis-job',
+    ...(web ? { pairedWeb: web } : {}),
     target: { name: JOB_NAME, uid: baseline.uid, generation: baseline.generation, etag: baseline.etag },
     baseline: {
       releaseId: baseline.labels['projed-release'], sourceRevision: baseline.labels['projed-source'],

@@ -23,7 +23,7 @@ Web 及分析 Job 均綁定 [managed profile](../../config/dev-139/s3-managed.pr
 
 - `e926e2a0` 在 [RuntimeDatabase](../../server/db.ts) 將 [Web 主程序](../../server/index.ts) 上限設為 4。主站、Quick、身分、啟動檢查及 readiness 共用。原 profile 與代理各保留上限 5。應用池最小 0、30 秒閒置釋放、3 秒取用逾時與最多 32 筆等待。超出站額度的 profile 拒絕啟動。沒有另開初始化池。
 - [會議 Job](../../server/meetingAsrJob.ts) 的 ASR、討論、LLM、復原及音訊清理共用上限 1。僅靠 PostgreSQL advisory lock 需先連線，程序內鎖也無法約束不同執行。因此在取得任何 PG 連線之前，沿用私有音訊 bucket，以 [generation 條件](https://docs.cloud.google.com/storage/docs/request-preconditions) 建立獨立的 `_runtime/meeting-analysis-slot-v1` 標記。只存 execution 名稱。重複觸發沿用既有持久佇列，關池並等到所有已建立的 Job 連線發出 `end` 後才刪除自己持有的 generation。
-- [接手條件](../../server/meetingAudioStorage.ts) 以儲存服務時間滿 720 秒（工作期限 600 秒加 120 秒）才檢查舊標記。必須是不同的執行，並從 [Cloud Run execution](https://docs.cloud.google.com/run/docs/reference/rest/v2/projects.locations.jobs.executions) 確認原名稱、結束時間、無執行中 task 且調和結束，才能比對原 generation 取代。舊工作仍在、同次重試、狀態未知、儲存失敗或讀取被拒時都不開第二池。若現有執行身分缺少 [run.executions.get](https://docs.cloud.google.com/run/docs/reference/rest/v2/projects.locations.jobs.executions/get)，遺留標記會阻擋後續 Job。需由維運查證原工作已結束及同一 generation，才可依既有授權處理。未變更 IAM，未實測雲端物件或該讀取權限。
+- [接手條件](../../server/meetingAudioStorage.ts) 以儲存服務時間滿 720 秒（工作期限 600 秒加 120 秒）才檢查舊標記。必須是不同的執行，並從 [Cloud Run execution](https://docs.cloud.google.com/run/docs/reference/rest/v2/projects.locations.jobs.executions) 確認原名稱、結束時間、無執行中 task 且調和結束，才能比對原 generation 取代。舊工作仍在、同次重試、狀態未知、儲存失敗或讀取被拒時都不開第二池。若現有執行身分缺少 [run.executions.get](https://docs.cloud.google.com/run/docs/reference/rest/v2/projects.locations.jobs.executions/get)，遺留標記會阻擋後續 Job。需由維運查證原工作已結束及同一 generation，才可依既有授權處理。未變更 IAM。[權限唯讀查核與維運復原](#analysis-admission-recovery)列出已查明的範圍。
 - [遷移](../../scripts/migrate-dev-139-s1.mjs) 單一 Client。另有[快照工具](../../scripts/dev139-data-migration.ts)同時開來源和目標各 1 條，結束各自關閉，不屬常駐服務。依中央維運額度另排，禁止與其他移轉／驗證重疊占額，准入時不得有未完成工作。未改 SQL、啟用快照或執行雲端作業。
 
 ### 程序與隔離測試
@@ -40,7 +40,7 @@ Web 及分析 Job 均綁定 [managed profile](../../config/dev-139/s3-managed.pr
 
 使用由 `-HealthOnly` 衍生的局部測具及無視窗 Edge 159，保留真實 PG、HTTP 與合成身分。暫緩預覽讀取，按下「條件」後才送出請求，預覽完成再放開。舊前端 `fe7619e1` 至 `55d783aa` 的 `src` 無異動。實測舊版按鈕上緣從 543 移到 515 px，放開時過濾器關閉。`f72d5e72` 保留提示列高度，相同時序為 543 → 543 px，一次按下放開就能選共用看板。已把該時序納入[原 CI 案例](../../qa/dev-139/s3/calendar-ui-smoke.pw.js)，保留訂閱建立、跨帳號隔離、讀回和撤銷。局部測具只驗點擊，修正後以前端臨時建置驗證，未替代完整 CI。紀錄在 `output/health/capacity-1214/` 的 `cal-before.log`、`cal-after.log`、`cal-cleanup.json`、`ci-calendar/dev-139-calendar-ui/failure.png`。兩次程序、埠與暫存已清理。前端型別及 DEV-045 builder 契約通過，變更檔 lint 為 0 錯誤、1 個既有 Hook 依賴警告。
 
-[第三版隔離 CI 49207166069](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/49207166069) 綁定 `f72d5e72853e0310b40fdff8782a49cabf782644`，啟用 `browser_smoke` 與 `quick_upgrade`，主控接手追蹤。交接時尚未確認最後結果。後續文件提交僅補規格與索引，未對應新的 CI 執行。
+[第三版隔離 CI 49207166069](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/49207166069) 綁定 `f72d5e72853e0310b40fdff8782a49cabf782644`，啟用 `browser_smoke` 與 `quick_upgrade`，Windows isolated 與 OCI 均成功。此結果未覆蓋後續維運與配對工具。
 
 ### 本機開發證據
 
@@ -52,6 +52,8 @@ Windows、Node 24.12.0、PostgreSQL 18.4，純 loopback 合成資料。第一輪
 | 24 | 10 | 240/240 | 31.77／34.26 | 329 | 0／0 |
 
 限制角色 4＋1 同時持有時，`pg_stat_activity` 讀到 5，另有獨立測試觀察連線，不列入應用池。兩池再借均等候至釋放。5 條各觸發一次預期 SQL 錯誤後回滾，重借 5 個不同 backend 均無前次交易標記。死鎖增量 0、閒置交易 0、關池後殘留 0。兩輪測試埠與 nonce 目錄已清理，收據 `output/health/capacity-1214/cleanup.json`。CPU 包含同程序的請求端，未量正式 Cloud SQL CPU 或長時間洩漏。此處透過可拋驗證身分模擬 Job 容量，互斥與受管連線另以測試覆蓋。保留[原 CPU 證據](#board-and-quick-health)，原 10 人登入、渲染與 6 小時結果均在調整前，未重跑整套驗收。
+
+另沿用 `812716dd` 的獨立驗證，`output/health/47e5737c-2918-4735-aeac-23792a2202d5/samples.jsonl`（SHA-256 `514247f3562a7dd536e695a401d40bf41cc1511aa7cd214f5958dac7352d0727`）記錄 10 個合成 HTTP context 的回呼均為 303。中位數 279 ms，p95／p99 以最近秩取值均為 410 ms。未同時渲染 10 個畫面，未重跑耐久。
 
 **重現與交接**　以 `f72d5e72853e0310b40fdff8782a49cabf782644` 建獨立工作樹，Node 24 執行 `npm.cmd ci`，確定 PostgreSQL 18 bin 在 PATH。從專案根目錄分開執行下列兩組。第二組供主控 Luna 以無視窗 Edge、Playwright 做各入口一輪短測及 10 個獨立 context 的合成 HTTP 登入，逐人核對 Session。結果在 `output/health/<UUID>/samples.jsonl` 的 `concurrent`。未模擬 10 個畫面同時繪製。若 Playwright 在專案外，先設定 `PROJED_PLAYWRIGHT_MODULE` 指向該套件目錄。
 
@@ -73,6 +75,43 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File qa/dev-139/s3/verify-iso
 ```
 
 **回復邊界**　尚未合併或部署。應用及 Job 需成對驗明映像與配額，先阻止新工作並排空舊執行，依中央流程以無 DB 維護修訂隔開可連線版本，核對標籤和未退役修訂。回復亦同。舊 Web 若可用到 5，分析 Job 須保持停止，不能把兩個舊映像同時啟用當成七站相容回復。未驗雲端切換、配額回復演練或正式負載。
+
+<a id="analysis-admission-recovery"></a>
+
+### 分析 Job 的權限、殘留標記與配對更新（2026-12-14）
+
+台北時間 12:24～12:35，正式唯讀查核 `projed-meeting-analysis` 第 11 代。Web 與 Job 來源均為 `ac8b4129733843b7901702d36a0679cc9f75feb0`，使用同一個既有 runtime 身分、bucket、broker 與 61 份 migration binding。上傳後派送與每 15 分鐘的復原排程指向同一 Job。排程當時為 **PAUSED**。9 筆執行均已結束，固定標記讀取回 404。此時沒有待清標記，未執行分析、上傳或刪除。
+
+| 查核對象 | 結果及邊界 |
+|---|---|
+| runtime 在 `jenfu-platform-prod-projed-meeting-audio` 的物件權限 | 無條件的既有 `projedMeetingAudio` 角色含 `storage.objects.create/get/delete`。精確物件的 Troubleshooter 查詢不支援，桶層三項均為 `GRANTED`。未冒用 runtime 實寫。標記只用 `_runtime/meeting-analysis-slot-v1`，音訊清理的 key 規則不匹配。 |
+| runtime 對分析執行的 `run.executions.get` | Job 上的 `roles/run.invoker` 不含此權限，Job 與專案層均未授予。上層無法讀取，整體為 `UNKNOWN_INFO_DENIED`。不能用 migration Job 的權限或維運讀取成功推論自動接手可用。無法查證就不取用 PG。 |
+| 既有維運身分 | 已讀到分析 Job、實際執行明細與含刪除狀態的清單。桶上 testPermissions 回傳 get、delete。可在事故獲授權後做精確復原，無需新增 IAM。 |
+
+**維運復原**　Job 異常退出、釋放失敗或遇到舊標記且無法自動確認時，先停止新派送與排程。使用既有維運身分且不啟用 impersonation，以 Node 24.12 以上執行下列[唯讀檢查](../../scripts/inspect-dev139-analysis-slot.mjs)。認證只經管線，禁止單獨輸出或存檔。
+
+```powershell
+gcloud.cmd auth print-access-token --quiet | node scripts/inspect-dev139-analysis-slot.mjs
+```
+
+- `absent` 無需處理，`recent` 不釋放。滿 720 秒也只允許查證。讀取內容及複查 metadata 都綁定原 generation，核對原執行完整名稱、所屬 Job、完成時間、Completed 終態、無執行中 task 且未調和中。
+- 只有確認已封鎖兩個來源、無手動派送且原執行紀錄已過期回 404，才可在上列命令尾端加 `--drained-maintenance`。需有前後一致的 Ready Job、UID、etag、最新已完成執行，且[逐頁含已刪除的清單](https://docs.cloud.google.com/run/docs/reference/rest/v2/projects.locations.jobs.executions/list)全部終止並包含最新一筆。讀取拒絕、清單不全、尚有執行或版本改變一律停止。工具不會停流，須由維運先確認停流。
+- `review-required` 只產生一份[附 ifGenerationMatch 的刪除請求](https://docs.cloud.google.com/storage/docs/json_api/v1/objects/delete)，不會送出。由事故授權的維運人員複核後僅處理該 generation。412 或結果不明先重新讀取，不移除條件、不循環刪除。確認無標記及未結束執行，才依當次授權恢復派送。排程原為暫停，不假設會自行清理佇列。
+
+**部署與回復順序，僅供日後獲准時執行**
+
+1. 原 Web 更新不會連帶更新 Job。[建置計畫](../../scripts/lib/dev139-cloud-run-plan.mjs)的建立請求不適合取代既有資源。[入口切換](../../scripts/lib/dev139-origin-cutover-plan.mjs)只更新服務。實際兩映像來源雖一致，Job 仍只認舊入口。Web 已用直連網址並保留舊別名，[分析工作會核對原工作階段的主站網址](../../server/appSessionService.ts)，有拒絕直連來源的風險。未讀取真人資料。
+2. 綁定同一核准 SHA 的 Web 與 `projed-prod-asr-job` 兩個不可變 digest，保留原映像、template、labels 與排程狀態。先確認排程停用，封鎖上傳、重試、手動啟動與標籤入口。以無 DB 維護修訂隔開，排空舊 Web、分析及遷移工作，核對連線歸零與標記。僅百分比為 0 不足以證明舊版停止。
+3. 維持無 DB 維護流量，舊版不能再連 DB 後，才建立無公開流量的 Web 候選，保護所有候選入口。以新 Web 的 v2 Service、原 Job 的最新 v2 讀回及映像內 binding 交給[更新工具](../../scripts/create-dev139-analysis-job-update.mjs)。CLI 必須提供 `--paired-web`，缺漏即拒絕。只在受控目錄保留必要輸入與計畫。
+
+```powershell
+npm.cmd run create:dev-139:analysis-job-update -- --paired-web=web.json --baseline=job.json --binding=binding.json --analysis-image=$analysisDigestRef --release-id=$release --source-revision=$sha --output=plan.json
+```
+
+4. [配對檢查](../../scripts/lib/dev139-analysis-job-update.mjs)核對 Web 最新 Ready 修訂、來源、release、固定主站／Quick 新舊網址、身分、桶、broker、binding、映像格式與單一實例上限。另須逐一比對兩個核准 digest 及建置來源。計畫只產生帶 etag 的既有 Job 更新，不會套用或執行。日後更新後核對 Job UID 不變、generation 推進且調和完成、映像與設定完全相符、執行數未增加，並重讀 Web 修訂及路由未漂移。確認 4＋1、兩邊來源和可回復條件才開放入口，排程維持原狀。
+5. 回復先再次封鎖兩路並排空，經無 DB 維護修訂隔離。使用最新 etag 和原 Job template／labels，核對兩個原映像。舊 Web 可占 5 條，兩個舊映像不可同時啟用。若不能阻止舊 Web 自動派送，留在維護狀態，不能只暫停排程就開放舊站。
+
+**證據範圍**　`output/health/capacity-1214/analysis-*.json` 依序保留初次身分比對錯誤（核對實際 runtime 名稱後修正）、物件層查詢不支援、桶與分析執行權限、維運查證、執行所屬欄位短名稱修正、清單及標記。以正式設定在記憶體試算，`analysis-pair-dry.json` 顯示只有四個入口環境欄位改變，`executeJob=false`。既有映像不代表本次候選。現場只驗到無標記，殘留、競爭與過期復原使用[合成回應](../../qa/dev-139/release/analysisSlotRecovery.test.mjs)。[更新工具測試](../../qa/dev-139/release/analysisJobUpdate.test.mjs)含 CLI 缺件拒絕、首次配對、後續更新與回復。首輪 11 項，增修後只驗受影響 6 項，共 12 個不同案例均通過。測試檔全域名稱 lint 首敗及修正保留於 `analysis-release-*.log`。未新增雲端寫入、正式演練或 IAM，未重跑 PG、六小時或完整 CI。
 
 <a id="board-and-quick-health"></a>
 
