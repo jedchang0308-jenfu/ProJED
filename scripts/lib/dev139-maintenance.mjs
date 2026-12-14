@@ -2,7 +2,7 @@ import { isDeepStrictEqual as equal } from 'node:util';
 import { CLOUD_RUN_TARGET as c, renderProjedCloudRun } from './dev139-cloud-run-plan.mjs';
 import { MANAGED_DATABASE } from '../../shared/dev139ManagedDatabase.mjs';
 import { MANAGED_MEETING_AUDIO_BUCKET } from '../../shared/dev139MeetingAudio.mjs';
-import { renderAnalysisJobUpdate } from './dev139-analysis-job-update.mjs';
+import { readyTemplateRevision, renderAnalysisJobUpdate } from './dev139-analysis-job-update.mjs';
 
 const root = `projects/${c.project}/locations/${c.region}`;
 export const service = root + '/services/' + c.service;
@@ -125,8 +125,8 @@ export function planMaintenance(action, input, now = Date.now()) {
   const { web, analysis, revisions, release, base } = input;
   ready(web, service);
   ready(analysis, job);
-  guard(web.uid === base.serviceUid && analysis.uid === base.jobUid
-    && web.latestReadyRevision === web.latestCreatedRevision
+  const target = readyTemplateRevision(web, input.createdRevision);
+  guard(web.uid === base.serviceUid && analysis.uid === base.jobUid && target
     && input.schedule?.name === scheduler && input.schedule.state === 'PAUSED', 'identity or scheduler drift');
   const { original, next, hold, originalJob, binding } = buildPair(input);
   const current = normalized(web.template);
@@ -134,7 +134,7 @@ export function planMaintenance(action, input, now = Date.now()) {
   const nextServing = routes(web, next.revision, true);
   const holding = routes(web, hold.revision, false);
   guard(oldServing || nextServing || holding, 'unexpected tag or traffic');
-  const latest = value => web.latestReadyRevision === prefix + value.revision && equal(current, value);
+  const latest = value => target === prefix + value.revision && equal(current, value);
   guard(latest(original) || latest(next) || latest(hold), 'template drift');
   const jobTemplate = normalized(analysis.template);
   const oldJob = equal(analysis.labels, originalJob.labels) && equal(jobTemplate, originalJob.template);
@@ -142,7 +142,7 @@ export function planMaintenance(action, input, now = Date.now()) {
   const desired = latest(next) ? renderAnalysisJobUpdate({
     baseline: { ...analysis, labels: originalJob.labels, template: originalJob.template },
     binding, sourceRevision: release.sourceRevision, releaseId: release.releaseId,
-    analysisImage: release.analysisImage, pairedWeb: web,
+    analysisImage: release.analysisImage, pairedWeb: web, createdRevision: input.createdRevision,
   }).request.body : null;
   const newJob = desired && equal(analysis.labels, desired.labels) && equal(jobTemplate, desired.template);
   const newParked = desired && equal(analysis.labels, desired.labels) && equal(jobTemplate, parked(desired.template));

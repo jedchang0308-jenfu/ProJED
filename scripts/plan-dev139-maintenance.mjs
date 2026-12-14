@@ -34,6 +34,11 @@ export async function collectMaintenance(action, approved, get, probe) {
   const schedule = await get(cron);
   const oldRevision = await get(api + service + '/revisions/' + base.revision);
   const input = { base, release, web, analysis, schedule, oldRevision };
+  if (web.latestCreatedRevision !== web.latestReadyRevision) {
+    check(web.latestCreatedRevision === service + '/revisions/' + web.template.revision
+      && /^projed-prod-[a-z0-9-]+$/.test(web.template.revision));
+    input.createdRevision = await get(api + web.latestCreatedRevision);
+  }
   const list = async (resource, key, fields) => {
     const rows = [], seen = new Set();
     let token = '';
