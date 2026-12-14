@@ -79,7 +79,28 @@ function renderDesired({ analysisImage, binding, releaseId, sourceRevision }) {
 
 // Only the fixed, already deployed direct + legacy pair may be carried to the
 // background Session resolver. Never copy arbitrary origins or Web-only flags.
-function pairWithWeb(web, desired, binding) {
+export function readyTemplateRevision(web, revision) {
+  if (web.latestReadyRevision === web.latestCreatedRevision) return web.latestReadyRevision;
+  // A zero-traffic revision can be Ready but RETIRED. Keep the actual serving
+  // pointer and independently bind the created revision to its provider GET.
+  const prefix = web.name + '/revisions/';
+  const only = web.traffic?.filter(t => t.percent === 100);
+  const ready = type => revision?.conditions?.some(c => c.type === type && c.state === 'CONDITION_SUCCEEDED');
+  if (only?.length !== 1 || web.latestReadyRevision !== prefix + only[0].revision
+      || web.traffic.some(t => t.revision !== only[0].revision)
+      || !web.trafficStatuses?.some(t => t.percent === 100 && prefix + t.revision === web.latestReadyRevision)
+      || web.trafficStatuses.some(t => prefix + t.revision !== web.latestReadyRevision)
+      || revision?.name !== web.latestCreatedRevision || revision.name !== prefix + web.template.revision
+      || !revision.uid || !revision.generation || revision.generation !== revision.observedGeneration
+      || revision.reconciling || revision.deleteTime || !ready('Ready') || !ready('ContainerReady')
+      || !revision.conditions.some(c => c.type === 'Active' && c.state === 'CONDITION_FAILED' && c.revisionReason === 'RETIRED')
+      || revision.scaling?.maxInstanceCount !== 1 || revision.scaling.minInstanceCount
+      || revision.serviceAccount !== web.template.serviceAccount
+      || !isDeepStrictEqual(revision.containers, web.template.containers)) return null;
+  return revision.name;
+}
+
+function pairWithWeb(web, desired, binding, revision) {
   const service = `projects/${CLOUD_RUN_TARGET.project}/locations/${CLOUD_RUN_TARGET.region}/services/${CLOUD_RUN_TARGET.service}`;
   const template = web?.template;
   const container = template?.containers?.[0];
@@ -87,7 +108,7 @@ function pairWithWeb(web, desired, binding) {
   if (web?.name !== service || web.reconciling || !web.generation || web.observedGeneration !== web.generation
       || web.terminalCondition?.type !== 'Ready' || web.terminalCondition?.state !== 'CONDITION_SUCCEEDED'
       || !web.latestReadyRevision?.startsWith(service + '/revisions/' + CLOUD_RUN_TARGET.service + '-')
-      || web.latestReadyRevision !== web.latestCreatedRevision || template?.scaling?.maxInstanceCount !== 1
+      || !readyTemplateRevision(web, revision) || template?.scaling?.maxInstanceCount !== 1
       || template.labels?.['projed-source'] !== desired.labels['projed-source']
       || template.labels?.['projed-release'] !== desired.labels['projed-release']
       || template.serviceAccount !== desired.template.template.serviceAccount
@@ -108,7 +129,7 @@ function pairWithWeb(web, desired, binding) {
     worker.env.find(row => row.name === primary).value = direct;
     worker.env.push({ name: secondary, value: alias });
   }
-  return { revision: web.latestReadyRevision, image: container.image };
+  return { revision: web.latestCreatedRevision, image: container.image };
 }
 
 function validateBaseline(baseline, desired, paired) {
@@ -171,12 +192,12 @@ function validateBaseline(baseline, desired, paired) {
  */
 export function renderAnalysisJobUpdate(input) {
   const paired = Object.hasOwn(input ?? {}, 'pairedWeb');
-  exactKeys(input, paired ? [...INPUT_KEYS, 'pairedWeb'] : INPUT_KEYS);
+  exactKeys(input, paired ? [...INPUT_KEYS, 'pairedWeb', ...(Object.hasOwn(input, 'createdRevision') ? ['createdRevision'] : [])] : INPUT_KEYS);
   const { analysisImage, baseline, binding, releaseId, sourceRevision } = input;
   if (!RELEASE_ID.test(releaseId ?? '') || !SOURCE_REVISION.test(sourceRevision ?? '')) invalid();
   immutableAnalysisImage(analysisImage);
   const desired = renderDesired({ analysisImage, binding, releaseId, sourceRevision });
-  const web = paired ? pairWithWeb(input.pairedWeb, desired, binding) : null;
+  const web = paired ? pairWithWeb(input.pairedWeb, desired, binding, input.createdRevision) : null;
   const validated = validateBaseline(baseline, desired, paired);
 
   const body = { name: JOB_NAME, labels: desired.labels, template: desired.template, etag: baseline.etag };

@@ -216,3 +216,24 @@ test('pinned Job command exits before any pool, storage or network call even on 
   assert.equal(JSON.parse(r.stdout).runtime, 'NOT_CONNECTED');
   assert.equal(JSON.parse(r.stdout).provider, 'NOT_RUN');
 });
+
+test('pinned serving pointer requires independent Ready retired revision evidence', () => {
+  for (const action of ['hold', 'pair', 'activate']) {
+    const f = action === 'hold' ? through('pause', 'prepare')
+      : action === 'pair' ? through(...hold, 'stage') : through(...hold, 'stage', 'pair');
+    f.web.latestReadyRevision = service + '/revisions/' + f.web.traffic[0].revision;
+    assert.throws(() => step(f, action));
+    f.createdRevision = { ...clone(f.revisions.at(-1)), uid: 'fixture', generation: '1', observedGeneration: '1' };
+    f.createdRevision.conditions.push(...['Ready', 'ContainerReady'].map(type => ({ type, state: 'CONDITION_SUCCEEDED' })));
+    for (const mutate of [
+      r => { r.conditions.pop(); }, r => { r.name += '-other'; }, r => { r.reconciling = true; },
+      r => { r.observedGeneration = '0'; }, r => { r.containers[0].image += 'x'; },
+      r => { r.conditions[0].revisionReason = 'UNKNOWN'; }, r => { r.scaling.maxInstanceCount = 2; },
+    ]) {
+      const bad = clone(f);
+      mutate(bad.createdRevision);
+      assert.throws(() => step(bad, action));
+    }
+    step(f, action);
+  }
+});
