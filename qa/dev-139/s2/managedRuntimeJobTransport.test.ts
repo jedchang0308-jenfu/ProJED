@@ -183,6 +183,31 @@ test('RuntimeDatabase uses fresh password callbacks on the Job socket and retain
   }
 });
 
+test('Job shutdown waits for the client socket to end even after pg-pool has drained', async t => {
+  const fixture = managedConfigFixture();
+  const socket = new EventEmitter();
+  // Simulate an established client being removed after a transport error.
+  // pg-pool can resolve end() before the underlying socket emits end.
+  t.mock.method(Pool.prototype, 'connect', async function(this: Pool) {
+    this.emit('connect', socket);
+    throw new Error('connection interrupted');
+  });
+  try {
+    const config = loadRuntimeConfig(fixture.env(managedJobUrl()), { managedJob: true });
+    const db = new RuntimeDatabase(config);
+    await assert.rejects(db.checkout(), { code: 'DB_UNAVAILABLE' });
+    let closed = false;
+    const closing = db.end().then(() => { closed = true; });
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(closed, false);
+    socket.emit('end');
+    await closing;
+    assert.equal(closed, true);
+  } finally {
+    rmSync(fixture.root, { recursive: true, force: true });
+  }
+});
+
 test('managed Job auth failures retain the helper error code without exposing token-provider text', async () => {
   const fixture = managedConfigFixture();
   const originalConnect = Object.getOwnPropertyDescriptor(Pool.prototype, 'connect');

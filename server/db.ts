@@ -35,6 +35,7 @@ export const WEB_CONNECTION_LIMIT = SITE_CONNECTION_LIMIT - MEETING_CONNECTION_L
 export class RuntimeDatabase {
   readonly #pool: Pool;
   readonly #config: RuntimeConfig;
+  readonly #jobConnections = new Set<Promise<void>>();
   #closed = false;
 
   constructor(config: RuntimeConfig, options: RuntimeDatabaseOptions = {}) {
@@ -71,6 +72,15 @@ export class RuntimeDatabase {
       idle_in_transaction_session_timeout: config.profile.runtime.timeouts.idleInTransactionMillis,
       application_name: `projed-dev139-s1-${config.entry}`,
     });
+    if (config.managedJobTransport) {
+      // pg-pool can resolve end() while removed clients are still closing.
+      // Keep the Job slot until every established socket has actually ended.
+      this.#pool.on('connect', client => {
+        const ended = new Promise<void>(resolve => client.once('end', resolve));
+        this.#jobConnections.add(ended);
+        void ended.then(() => this.#jobConnections.delete(ended));
+      });
+    }
     this.#pool.on('error', (error) => {
       console.error(JSON.stringify({ event: 'db_idle_client_error', code: (error as NodeJS.ErrnoException).code ?? 'UNKNOWN' }));
     });
@@ -229,5 +239,6 @@ export class RuntimeDatabase {
   async end(): Promise<void> {
     this.#closed = true;
     await this.#pool.end();
+    if (this.#jobConnections.size) await Promise.all(this.#jobConnections);
   }
 }
