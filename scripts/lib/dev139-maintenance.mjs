@@ -1,0 +1,222 @@
+import { isDeepStrictEqual as equal } from 'node:util';
+import { CLOUD_RUN_TARGET as c, renderProjedCloudRun } from './dev139-cloud-run-plan.mjs';
+import { MANAGED_DATABASE } from '../../shared/dev139ManagedDatabase.mjs';
+import { MANAGED_MEETING_AUDIO_BUCKET } from '../../shared/dev139MeetingAudio.mjs';
+import { renderAnalysisJobUpdate } from './dev139-analysis-job-update.mjs';
+
+const root = `projects/${c.project}/locations/${c.region}`;
+export const service = root + '/services/' + c.service;
+export const job = root + '/jobs/' + c.analysisJob;
+export const migration = root + '/jobs/projed-prod-migration';
+export const scheduler = root + '/jobs/' + c.recoveryScheduler;
+const prefix = service + '/revisions/';
+const tag = 'dev139-origin-cutover';
+const type = 'TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION';
+const check = ['node', 'dist-server/server/meetingAsrJob.js', '--check-only'];
+const copy = globalThis.structuredClone;
+const traffic = (revision, tagged) => [{ type, revision, percent: 100 }, ...(tagged ? [{ type, revision, tag }] : [])];
+
+// This entrypoint never imports the app, a driver, or an upstream relay.
+// Keep the startup probe separate from public readiness.
+const responder = `require("node:http").createServer((req,res)=>{
+  const probe=req.url==="/_projed_hold" && req.method==="GET";
+  res.writeHead(probe?200:503,{"Cache-Control":"no-store","Retry-After":"60","Content-Type":"text/plain"});
+  res.end("ProJED maintenance");
+}).listen(Number(process.env.PORT),"0.0.0.0")`;
+
+function guard(ok, reason) {
+  if (!ok) throw new Error('ProJED maintenance blocked: ' + reason);
+}
+function ready(r, name) {
+  guard(r?.name === name && r.uid && r.etag && r.generation && r.generation === r.observedGeneration
+    && !r.reconciling && !r.deleteTime && r.terminalCondition?.type === 'Ready'
+    && r.terminalCondition.state === 'CONDITION_SUCCEEDED', 'unsettled resource');
+}
+function normalized(template) {
+  const result = copy(template);
+  delete result.client;
+  delete result.clientVersion;
+  return result;
+}
+function env(container, name) {
+  const found = container.env.filter(row => row.name === name);
+  guard(found.length === 1 && typeof found[0].value === 'string', 'environment drift');
+  return found[0];
+}
+function parked(template) {
+  const value = copy(template);
+  // Pin the flag in command. RunJob overrides can replace args, not command.
+  value.template.containers[0].command = [...check];
+  return value;
+}
+
+function buildPair(input) {
+  const { base, release } = input;
+  const { sourceRevision, releaseId, webImage, analysisImage, staticFixtureSha256 } = release;
+  guard(/^projed-prod-[a-z0-9-]+$/.test(base.revision) && base.revision.length <= 63
+    && /^[a-z][a-z0-9-]{0,33}$/.test(releaseId) && /^[a-f0-9]{64}$/.test(staticFixtureSha256)
+    && base.webImage !== webImage && base.analysisImage !== analysisImage
+    && webImage.startsWith(c.repository + '/projed-prod@sha256:') && /^[a-f0-9]{64}$/.test(webImage.split(':').at(-1))
+    && analysisImage.startsWith(c.repository + '/projed-prod-asr-job@sha256:') && /^[a-f0-9]{64}$/.test(analysisImage.split(':').at(-1)), 'release identity');
+  const old = input.oldRevision;
+  guard(old.name === prefix + base.revision && old.labels['projed-source'] === base.sourceRevision
+    && old.labels['projed-release'] === base.releaseId && old.containers.length === 2
+    && old.containers[0].image === base.webImage && old.scaling.maxInstanceCount === 1
+    && !old.scaling.minInstanceCount && old.containers[1].name === 'cloud-sql-proxy'
+    && old.containers[1].args.includes('--max-connections=5'), 'original revision');
+  const original = Object.fromEntries(['labels', 'scaling', 'vpcAccess', 'timeout', 'serviceAccount',
+    'containers', 'executionEnvironment', 'maxInstanceRequestConcurrency'].map(k => [k, copy(old[k])]));
+  original.revision = base.revision;
+  const next = copy(original);
+  next.revision = c.service + '-' + releaseId;
+  next.labels = { ...next.labels, 'projed-source': sourceRevision, 'projed-release': releaseId };
+  const app = next.containers[0];
+  app.image = webImage;
+  const row = env(app, 'PROJED_RUNTIME_BINDING_JSON');
+  const oldBinding = JSON.parse(row.value);
+  const binding = { ...oldBinding, staticFixtureSha256 };
+  row.value = JSON.stringify(binding);
+  const originalJob = renderProjedCloudRun({ deploymentScope: 'candidate',
+    sourceRevision: base.sourceRevision, releaseId: base.releaseId, binding: oldBinding,
+    runtimeImage: base.webImage, analysisImage: base.analysisImage, audioBucket: MANAGED_MEETING_AUDIO_BUCKET,
+    jobsImage: c.repository + '/projed-prod-jobs@sha256:' + '0'.repeat(64) }).jobs.analysis;
+  guard(originalJob.template.template.serviceAccount === old.serviceAccount, 'service account');
+  const hold = { revision: c.service + '-hold-' + releaseId, serviceAccount: old.serviceAccount,
+    executionEnvironment: old.executionEnvironment, scaling: { maxInstanceCount: 1 },
+    timeout: old.timeout, maxInstanceRequestConcurrency: old.maxInstanceRequestConcurrency,
+    containers: [{ name: 'projed', image: base.webImage, command: ['node', '-e', responder],
+      ports: app.ports, resources: app.resources,
+      startupProbe: { ...app.startupProbe, httpGet: { path: '/_projed_hold', port: 8080 } } }] };
+  return { original, next, hold, originalJob, binding };
+}
+
+function routes(web, revision, tagged) {
+  const wanted = traffic(revision, tagged);
+  const actual = web.trafficStatuses?.map(t => {
+    const r = { ...t };
+    delete r.uri;
+    return r;
+  });
+  const merged = [{ ...wanted[0], ...(tagged ? { tag } : {}) }];
+  return equal(web.traffic, wanted) && (equal(actual, wanted) || equal(actual, merged));
+}
+
+function executions(rows, parent) {
+  guard(Array.isArray(rows) && rows.every(r => r.name.startsWith(parent + '/executions/')
+    && Number.isFinite(Date.parse(r.completionTime)) && !r.runningCount && !r.reconciling
+    && r.conditions.some(x => x.type === 'Completed' && ['CONDITION_SUCCEEDED', 'CONDITION_FAILED'].includes(x.state))),
+  'unfinished execution');
+}
+
+// The DB observer is separate from both app pools. Require a fresh observation
+// made after the control-plane transition, not a historical or missing count.
+function zeroConnections(input, now) {
+  const z = input.connections;
+  const { web, analysis } = input;
+  const time = Date.parse(z?.observedAt);
+  guard(z?.instance === MANAGED_DATABASE.cloudSqlInstance && z.database === MANAGED_DATABASE.databaseName
+    && z.runtimeConnections === 0 && z.serviceUid === web.uid && z.serviceGeneration === web.generation
+    && z.jobUid === analysis.uid && z.jobGeneration === analysis.generation
+    && time >= Date.parse(web.updateTime) && time >= Date.parse(analysis.updateTime)
+    && time <= now && now - time <= 60_000, 'fresh zero runtime connections required');
+}
+
+export function planMaintenance(action, input, now = Date.now()) {
+  const { web, analysis, revisions, release, base } = input;
+  ready(web, service);
+  ready(analysis, job);
+  guard(web.uid === base.serviceUid && analysis.uid === base.jobUid
+    && web.latestReadyRevision === web.latestCreatedRevision
+    && input.schedule?.name === scheduler && input.schedule.state === 'PAUSED', 'identity or scheduler drift');
+  const { original, next, hold, originalJob, binding } = buildPair(input);
+  const current = normalized(web.template);
+  const oldServing = routes(web, original.revision, true);
+  const nextServing = routes(web, next.revision, true);
+  const holding = routes(web, hold.revision, false);
+  guard(oldServing || nextServing || holding, 'unexpected tag or traffic');
+  const latest = value => web.latestReadyRevision === prefix + value.revision && equal(current, value);
+  guard(latest(original) || latest(next) || latest(hold), 'template drift');
+  const jobTemplate = normalized(analysis.template);
+  const oldJob = equal(analysis.labels, originalJob.labels) && equal(jobTemplate, originalJob.template);
+  const oldParked = equal(analysis.labels, originalJob.labels) && equal(jobTemplate, parked(originalJob.template));
+  const desired = latest(next) ? renderAnalysisJobUpdate({
+    baseline: { ...analysis, labels: originalJob.labels, template: originalJob.template },
+    binding, sourceRevision: release.sourceRevision, releaseId: release.releaseId,
+    analysisImage: release.analysisImage, pairedWeb: web,
+  }).request.body : null;
+  const newJob = desired && equal(analysis.labels, desired.labels) && equal(jobTemplate, desired.template);
+  const newParked = desired && equal(analysis.labels, desired.labels) && equal(jobTemplate, parked(desired.template));
+  guard((oldJob || oldParked || newJob || newParked) && !analysis.startExecutionToken
+    && !analysis.runExecutionToken && !analysis.binaryAuthorization, 'analysis template drift');
+  const result = { action, renderOnly: true, executeJob: false, serviceEtag: web.etag, jobEtag: analysis.etag };
+  const patch = (resource, changes) => ({ ...result, request: { method: 'PATCH',
+    url: 'https://run.googleapis.com/v2/' + resource.name + '?allowMissing=false'
+      + (resource === web ? '&updateMask=' + Object.keys(changes).join(',') : ''),
+    body: { name: resource.name, etag: resource.etag, ...changes } } });
+  if (action === 'pause') {
+    guard((oldJob && oldServing && latest(original)) || (newJob && (holding || nextServing)), 'pause order');
+    return patch(analysis, { labels: analysis.labels, template: parked(jobTemplate) });
+  }
+  executions(input.executions, job);
+  executions(input.migrations, migration);
+  guard(input.slotAbsent === true && input.complete === true && revisions.length > 0, 'incomplete drain');
+  const allowed = [oldServing ? original : nextServing ? next : hold];
+  if (latest(hold)) allowed.push(hold);
+  if (latest(next) && holding && !['restore', 'rollback-job'].includes(action)) allowed.push(next);
+  const active = new Set();
+  for (const r of revisions) {
+    const condition = r.conditions.find(x => x.type === 'Active');
+    guard(r.name.startsWith(prefix) && !r.reconciling && condition, 'revision state');
+    if (condition.state === 'CONDITION_FAILED' && condition.revisionReason === 'RETIRED') continue;
+    const known = allowed.find(t => r.name === prefix + t.revision);
+    guard(condition.state === 'CONDITION_SUCCEEDED' && known && r.scaling?.maxInstanceCount === 1
+      && equal(r.containers, known.containers), 'other connectable revision');
+    active.add(r.name);
+  }
+  guard(active.has(prefix + allowed[0].revision)
+    && revisions.some(r => r.name === input.oldRevision.name), 'missing serving or previous revision');
+  if (action === 'verify-paused') {
+    guard(oldParked && oldServing, 'old worker is not parked');
+    return result;
+  }
+  if (action === 'prepare') {
+    guard(oldServing && oldParked && latest(original), 'prepare order');
+    return patch(web, { template: hold, traffic: web.traffic });
+  }
+  if (action === 'hold') {
+    guard((latest(hold) && oldServing && oldParked) || (latest(next) && nextServing && newParked), 'hold order');
+    guard(revisions.some(r => r.name === prefix + hold.revision && equal(r.containers, hold.containers)),
+      'unverified holding revision');
+    return patch(web, { traffic: traffic(hold.revision, false) });
+  }
+  if (action === 'verify-live') {
+    guard(nextServing && latest(next) && newJob, 'pair not live');
+    return result;
+  }
+  guard(holding && input.maintenanceObserved === true, 'maintenance required');
+  if (action === 'stage') {
+    guard(latest(hold) && oldParked, 'stage order');
+    zeroConnections(input, now);
+    return patch(web, { template: next, labels: next.labels, traffic: web.traffic });
+  }
+  if (action === 'pair' || action === 'activate') {
+    guard(revisions.some(r => r.name === prefix + next.revision && equal(r.containers, next.containers)
+      && r.scaling?.maxInstanceCount === 1), 'candidate readback drift');
+  }
+  if (action === 'pair') {
+    guard(latest(next) && oldParked, 'pair order');
+    return patch(analysis, { labels: desired.labels, template: desired.template });
+  }
+  if (action === 'activate') {
+    guard(latest(next) && newJob, 'pair required');
+    return patch(web, { traffic: traffic(next.revision, true) });
+  }
+  if (action === 'rollback-job') {
+    guard(newParked, 'park new worker first');
+    zeroConnections(input, now);
+    return patch(analysis, { labels: originalJob.labels, template: parked(originalJob.template) });
+  }
+  guard(action === 'restore' && oldParked, 'restore requires parked old worker');
+  zeroConnections(input, now);
+  return patch(web, { traffic: traffic(original.revision, true) });
+}

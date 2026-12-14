@@ -1,0 +1,218 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { once } from 'node:events';
+import { spawnSync } from 'node:child_process';
+import { execPath } from 'node:process';
+import { createRequire } from 'node:module';
+import http from 'node:http';
+import { MANAGED_DATABASE as db } from '../../../shared/dev139ManagedDatabase.mjs';
+import { MANAGED_MEETING_AUDIO_BUCKET } from '../../../shared/dev139MeetingAudio.mjs';
+import { S3_MIGRATION_PATHS } from '../../../scripts/lib/dev139-migration-paths.mjs';
+import { CLOUD_RUN_TARGET as c, renderProjedCloudRun } from '../../../scripts/lib/dev139-cloud-run-plan.mjs';
+import { LEGACY_ENTRY_ORIGINS } from '../../../scripts/lib/dev139-legacy-entry-plan.mjs';
+import { planMaintenance, service, job, scheduler, migration } from '../../../scripts/lib/dev139-maintenance.mjs';
+import { collectMaintenance, countQuery } from '../../../scripts/plan-dev139-maintenance.mjs';
+
+const clone = globalThis.structuredClone;
+const at = '2026-12-14T04:00:00Z';
+const now = Date.parse(at);
+const type = 'TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION';
+const image = (suffix, ch) => c.repository + '/projed-prod' + suffix + '@sha256:' + ch.repeat(64);
+const ids = ['e60f9573-a375-4d52-999f-8d451cb4c14c', 'c8457710-58b3-467e-bf70-aa69e59e7757'];
+const meta = uid => ({ uid, etag: 'fixture-etag', generation: '1', observedGeneration: '1', updateTime: at,
+  terminalCondition: { type: 'Ready', state: 'CONDITION_SUCCEEDED' } });
+
+function fixture() {
+  const base = { serviceUid: ids[0], jobUid: ids[1], webImage: image('', '1'), analysisImage: image('-asr-job', '2'),
+    releaseId: 'before', revision: 'projed-prod-before', sourceRevision: '1'.repeat(40) };
+  const release = { webImage: image('', '3'), analysisImage: image('-asr-job', '4'),
+    releaseId: 'after', sourceRevision: '2'.repeat(40), staticFixtureSha256: '5'.repeat(64) };
+  const binding = { databaseName: db.databaseName, databasePort: db.databasePort, runtimeRole: db.roles.runtime,
+    connectionMode: db.host, cloudSqlInstance: db.cloudSqlInstance, iamLogins: { ...db.iamLogins },
+    profileSha256: 'a'.repeat(64), staticFixtureSha256: 'b'.repeat(64),
+    migrationSha256: Object.fromEntries(S3_MIGRATION_PATHS.map(p => [p, 'c'.repeat(64)])) };
+  const render = entryStage => renderProjedCloudRun({ deploymentScope: 'candidate', entryStage,
+    sourceRevision: base.sourceRevision, releaseId: base.releaseId, binding,
+    runtimeImage: base.webImage, analysisImage: base.analysisImage, jobsImage: image('-jobs', '6'),
+    audioBucket: MANAGED_MEETING_AUDIO_BUCKET });
+  const web = { ...render('direct').service, ...meta(ids[0]) };
+  const analysis = { ...render('legacy').jobs.analysis, ...meta(ids[1]) };
+  const env = web.template.containers[0].env;
+  for (const entry of ['main', 'quick']) env.push({ name: 'PROJED_' + entry.toUpperCase() + '_ADDITIONAL_PUBLIC_ORIGINS',
+    value: JSON.stringify([LEGACY_ENTRY_ORIGINS[entry]]) });
+  web.template.labels = web.labels;
+  web.template.revision = base.revision;
+  web.traffic = [{ type, revision: base.revision, percent: 100 }, { type, revision: base.revision, tag: 'dev139-origin-cutover' }];
+  const f = { base, release, web, analysis, schedule: { name: scheduler, state: 'PAUSED' }, slotAbsent: true,
+    complete: true, maintenanceObserved: true, revisions: [], executions: [], migrations: [] };
+  apply(f, { name: service, template: web.template });
+  f.oldRevision = clone(f.revisions[0]);
+  return f;
+}
+
+function apply(f, body) {
+  const r = body.name === service ? f.web : f.analysis;
+  if (body.etag) {
+    assert.equal(r.etag, body.etag);
+    r.generation = r.observedGeneration = String(Number(r.generation) + 1);
+    r.etag = 'fixture-' + r.generation;
+  }
+  for (const k of ['labels', 'template', 'traffic']) if (body[k]) r[k] = clone(body[k]);
+  if (r === f.web) {
+    if (body.template) {
+      r.latestReadyRevision = r.latestCreatedRevision = service + '/revisions/' + r.template.revision;
+      f.revisions.push({ name: r.latestReadyRevision, ...clone(r.template) });
+    }
+    r.trafficStatuses = clone(r.traffic);
+    for (const rev of f.revisions) {
+      rev.conditions = [{ type: 'Active', ...(rev.revision === r.traffic[0].revision ? { state: 'CONDITION_SUCCEEDED' }
+        : { state: 'CONDITION_FAILED', revisionReason: 'RETIRED' }) }];
+    }
+  }
+  f.connections = { instance: db.cloudSqlInstance, database: db.databaseName, observedAt: at, runtimeConnections: 0,
+    serviceUid: f.web.uid, serviceGeneration: f.web.generation, jobUid: f.analysis.uid, jobGeneration: f.analysis.generation };
+}
+function step(f, action) {
+  const result = planMaintenance(action, f, now);
+  assert.equal(result.renderOnly, true);
+  assert.equal(result.executeJob, false);
+  if (result.request) {
+    assert.equal(result.request.method, 'PATCH');
+    assert.ok(result.request.url.startsWith('https://run.googleapis.com/v2/'));
+    apply(f, result.request.body);
+  }
+  return result;
+}
+function through(...actions) {
+  const f = fixture();
+  for (const action of actions) step(f, action);
+  return f;
+}
+const hold = ['pause', 'verify-paused', 'prepare', 'hold'];
+const forward = [...hold, 'stage', 'pair', 'activate'];
+
+test('park, isolate, stage matching pair, activate, then return through maintenance to parked legacy', () => {
+  const f = through(...forward, 'verify-live');
+  assert.equal(f.analysis.template.template.containers[0].image, f.release.analysisImage);
+  assert.equal(f.web.template.containers[0].image, f.release.webImage);
+  assert.throws(() => step(f, 'restore'));
+  for (const action of ['pause', 'hold', 'rollback-job', 'restore', 'verify-paused']) step(f, action);
+  assert.equal(f.web.traffic[0].revision, f.base.revision);
+  assert.deepEqual(f.analysis.template.template.containers[0].command, ['node', 'dist-server/server/meetingAsrJob.js', '--check-only']);
+  assert.equal(f.analysis.template.template.containers[0].image, f.base.analysisImage);
+  assert.equal(f.schedule.state, 'PAUSED');
+  const abort = through(...hold, 'restore');
+  assert.equal(abort.web.traffic[0].revision, abort.base.revision);
+});
+
+test('failed admission leaves all provider inputs unchanged', () => {
+  for (const change of [
+    f => { f.web.trafficStatuses.push({ revision: f.base.revision, tag: 'unsafe' }); },
+    f => { f.analysis.template.template.containers[0].command.pop(); },
+    f => { f.web.uid = ids[1]; }, f => { f.analysis.observedGeneration = '0'; },
+    f => { f.web.template.containers.push(f.oldRevision.containers[1]); },
+    f => { f.web.template.scaling.maxInstanceCount = 2; },
+    f => { f.revisions[0].conditions[0].state = 'CONDITION_SUCCEEDED'; },
+    f => { delete f.revisions[0].conditions[0].revisionReason; },
+    f => { f.complete = false; }, f => { f.slotAbsent = false; }, f => { f.schedule.state = 'ENABLED'; },
+    f => { f.maintenanceObserved = false; }, f => { f.executions.push({ name: job + '/executions/running', runningCount: 1 }); },
+    f => { f.migrations.push({ name: migration + '/executions/unsettled' }); },
+    f => { f.connections.runtimeConnections = 1; }, f => { f.connections.serviceGeneration = '9'; },
+    f => { f.connections.observedAt = '2026-12-13T23:00:00Z'; }, f => { delete f.connections; },
+  ]) {
+    const f = through(...hold);
+    change(f);
+    const before = clone(f);
+    assert.throws(() => planMaintenance('stage', f, now));
+    assert.deepEqual(f, before);
+  }
+  const staged = through(...hold, 'stage');
+  assert.throws(() => step(staged, 'activate'));
+  staged.revisions.at(-1).containers[0].image = staged.base.webImage;
+  assert.throws(() => step(staged, 'pair'), /candidate readback/);
+  const paired = through(...hold, 'stage', 'pair');
+  paired.analysis.template.template.containers[0].image = paired.base.analysisImage;
+  assert.throws(() => step(paired, 'activate'));
+});
+
+test('actual maintenance command listens only on test loopback, returns no-store 503 except its startup probe', async t => {
+  const f = through('pause', 'prepare');
+  const [app] = f.web.template.containers;
+  assert.equal(f.web.template.containers.length, 1);
+  assert.equal(app.env, undefined);
+  assert.equal(app.dependsOn, undefined);
+  assert.equal(f.web.template.vpcAccess, undefined);
+  const require = createRequire(import.meta.url);
+  let server;
+  const restricted = name => {
+    assert.equal(name, 'node:http');
+    return { createServer(fn) { server = require(name).createServer(fn);
+      return { listen() { server.listen(0, '127.0.0.1'); } }; } };
+  };
+  const { runInNewContext } = await import('node:vm');
+  runInNewContext(app.command[2], { require: restricted, process: { env: { PORT: '8080' } } });
+  t.after(() => server.close());
+  await once(server, 'listening');
+  for (const [path, method, status] of [['/_projed_hold', 'GET', 200], ['/', 'GET', 503],
+    ['/health/ready', 'GET', 503], ['/api/v1/meeting', 'POST', 503], ['/_projed_hold', 'POST', 503]]) {
+    await new Promise((resolve, reject) => {
+      const req = http.request({ host: '127.0.0.1', port: server.address().port, path, method }, res => {
+        try { assert.equal(res.statusCode, status); assert.equal(res.headers['cache-control'], 'no-store'); }
+        catch (error) { reject(error); }
+        res.resume(); res.on('end', resolve);
+      });
+      req.on('error', reject); req.end();
+    });
+  }
+});
+
+test('reader examines every page, rejects new executions or altered etag and emits read-only SQL', async () => {
+  const f = through('pause');
+  let jobReads = 0;
+  const get = async url => {
+    if (url.endsWith(job)) { jobReads++; return f.analysis; }
+    if (url.endsWith(migration)) return { name: migration, etag: 'unchanged' };
+    if (url.endsWith(scheduler)) return f.schedule;
+    if (url.endsWith(service)) return f.web;
+    if (url.endsWith(f.oldRevision.name)) return f.oldRevision;
+    if (url.includes('/revisions?')) return { revisions: f.revisions };
+    if (url.includes(job + '/executions?')) return url.includes('pageToken=')
+      ? { executions: [{ name: job + '/executions/still-running' }] } : { executions: [], nextPageToken: 'next' };
+    if (url.includes(migration + '/executions?')) return { executions: [] };
+    if (url.startsWith('https://storage.googleapis.com/')) return null;
+    throw Error('unexpected endpoint');
+  };
+  const result = await collectMaintenance('verify-paused', f, get);
+  assert.throws(() => planMaintenance('verify-paused', result), /unfinished execution/);
+  assert.match(countQuery(f), /FROM pg_catalog.pg_stat_activity/);
+  jobReads = 0;
+  await assert.rejects(collectMaintenance('verify-paused', f, async url => {
+    const r = await get(url);
+    return url.endsWith(job) && jobReads === 2 ? { ...r, etag: 'changed' } : r;
+  }));
+});
+
+test('pinned Job command exits before any pool, storage or network call even on an unexpected argument', () => {
+  const f = through('pause');
+  const [node, file, flag] = f.analysis.template.template.containers[0].command;
+  assert.equal(node, 'node');
+  assert.equal(file, 'dist-server/server/meetingAsrJob.js');
+  assert.equal(flag, '--check-only');
+  const script = `
+    import net from 'node:net';
+    import pg from 'pg';
+    import assert from 'node:assert/strict';
+    const blocked = () => { process.exitCode=2; throw Error('unexpected access'); };
+    globalThis.fetch = net.Socket.prototype.connect = pg.Pool.prototype.connect =
+      pg.Client.prototype.connect = pg.Client.prototype.query = blocked;
+    process.env.PROJED_DATABASE_URL = 'forbidden-fixture';
+    const { meetingAsrJobMain } = await import('./server/meetingAsrJob.ts');
+    await meetingAsrJobMain(['--check-only']);
+    await assert.rejects(meetingAsrJobMain(['--check-only','override']), {code:'CONFIG_INVALID'});
+  `;
+  const r = spawnSync(execPath, ['--import', 'tsx', '--input-type=module', '-e', script],
+    { windowsHide: true, encoding: 'utf8', timeout: 20000 });
+  assert.equal(r.status, 0);
+  assert.equal(JSON.parse(r.stdout).runtime, 'NOT_CONNECTED');
+  assert.equal(JSON.parse(r.stdout).provider, 'NOT_RUN');
+});

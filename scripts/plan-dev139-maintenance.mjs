@@ -1,0 +1,138 @@
+import { createHash } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { MANAGED_DATABASE } from '../shared/dev139ManagedDatabase.mjs';
+import { MANAGED_MEETING_AUDIO_BUCKET } from '../shared/dev139MeetingAudio.mjs';
+import { CLOUD_RUN_TARGET } from './lib/dev139-cloud-run-plan.mjs';
+import { planMaintenance, job, migration, scheduler, service } from './lib/dev139-maintenance.mjs';
+
+function check(condition) {
+  if (!condition) throw new Error('Incomplete or changing provider evidence');
+}
+const api = 'https://run.googleapis.com/v2/';
+const cron = 'https://cloudscheduler.googleapis.com/v1/' + scheduler;
+const json = path => JSON.parse(readFileSync(path, 'utf8'));
+
+function artifact(pinPath, evidencePath) {
+  const pin = json(pinPath);
+  const bytes = readFileSync(evidencePath);
+  check(createHash('sha256').update(bytes).digest('hex') === pin.evidenceSha256);
+  const evidence = JSON.parse(bytes);
+  const p = evidence.provider;
+  check(p.status === 'SUCCESS' && pin.buildId === p.build && pin.sourceRevision === evidence.sourceRevision
+    && pin.imageDigest === evidence.imageDigest && pin.bucket === p.storage.bucket
+    && pin.object === p.storage.object && pin.generation === p.storage.generation);
+  const images = p.buildImages.map(r => r.name.split(':')[0] + '@' + r.digest);
+  const analysisImage = images.find(i => i.startsWith(CLOUD_RUN_TARGET.repository + '/projed-prod-asr-job@'));
+  check(images.includes(pin.imageDigest) && analysisImage);
+  return { evidence, images: { webImage: pin.imageDigest, analysisImage, sourceRevision: pin.sourceRevision } };
+}
+
+export async function collectMaintenance(action, approved, get, probe) {
+  const { base, release } = approved;
+  const web = await get(api + service);
+  const analysis = await get(api + job);
+  const schedule = await get(cron);
+  const oldRevision = await get(api + service + '/revisions/' + base.revision);
+  const input = { base, release, web, analysis, schedule, oldRevision };
+  const list = async (resource, key, fields) => {
+    const rows = [], seen = new Set();
+    let token = '';
+    do {
+      check(typeof token === 'string' && !seen.has(token) && seen.size < 100);
+      seen.add(token);
+      const url = new URL(api + resource + '/' + key);
+      url.searchParams.set('fields', `nextPageToken,${key}(${fields})`);
+      if (key === 'executions') url.searchParams.set('showDeleted', 'true');
+      if (token) url.searchParams.set('pageToken', token);
+      const page = await get(url.href);
+      check(Array.isArray(page[key]));
+      rows.push(...page[key]);
+      token = page.nextPageToken ?? '';
+    } while (token);
+    return rows;
+  };
+  if (action !== 'pause') {
+    const fields = 'name,completionTime,runningCount,reconciling,conditions(type,state)';
+    input.executions = await list(job, 'executions', fields);
+    const migrator = await get(api + migration);
+    input.migrations = await list(migration, 'executions', fields);
+    for (const [resource, rows] of [[analysis, input.executions], [migrator, input.migrations]]) {
+      const latest = resource.latestCreatedExecution?.name;
+      if (resource.executionCount || latest) check(latest && rows.some(r => r.name === resource.name + '/executions/' + latest));
+    }
+    const after = await get(api + migration);
+    check(migrator.etag && after.etag === migrator.etag && after.executionCount === migrator.executionCount
+      && after.latestCreatedExecution?.name === migrator.latestCreatedExecution?.name);
+    input.revisions = await list(service, 'revisions', 'name,scaling,containers,reconciling,conditions(type,state,revisionReason)');
+    input.slotAbsent = await get(`https://storage.googleapis.com/storage/v1/b/${MANAGED_MEETING_AUDIO_BUCKET}/o/_runtime%2Fmeeting-analysis-slot-v1?fields=generation`, true) === null;
+    input.complete = true;
+    if (['stage', 'pair', 'activate', 'rollback-job', 'restore'].includes(action)) {
+      input.maintenanceObserved = await probe(CLOUD_RUN_TARGET.publicOrigin);
+    }
+  }
+  const fresh = await get(api + job);
+  check(analysis.etag && fresh.etag === analysis.etag && fresh.executionCount === analysis.executionCount
+    && fresh.latestCreatedExecution?.name === analysis.latestCreatedExecution?.name
+    && (await get(api + service)).etag === web.etag && (await get(cron)).state === 'PAUSED');
+  return input;
+}
+
+// Run through the existing independent, authorized SQL observer, never the app
+// pool. Count only runtime sessions, no session text or business records.
+export function countQuery({ web, analysis }) {
+  const values = [web.uid, web.generation, analysis.uid, analysis.generation];
+  check(values.every(v => typeof v === 'string' && /^[0-9a-f-]+$/.test(v)));
+  return `SELECT json_build_object('observedAt',clock_timestamp(),
+'database',current_database(),'serviceUid','${web.uid}','serviceGeneration','${web.generation}',
+'jobUid','${analysis.uid}','jobGeneration','${analysis.generation}','runtimeConnections',count(*))
+FROM pg_catalog.pg_stat_activity WHERE usename='${MANAGED_DATABASE.iamLogins.runtime}';`;
+}
+
+if (import.meta.main) {
+  try {
+    const [action, configPath, output, counts] = process.argv.slice(2);
+    check(configPath && output && !process.stdin.isTTY);
+    const cfg = json(configPath);
+    const old = artifact(cfg.active, cfg.activeEvidence);
+    const next = artifact(cfg.candidate, cfg.candidateEvidence);
+    const p = old.evidence.provider;
+    const proofs = next.evidence.buildProof;
+    check(proofs.length === 2 && proofs.every(x => x.web === 4 && x.analysis === 1
+      && x.sourceRevision === next.images.sourceRevision && x.releaseId === proofs[0].releaseId
+      && x.staticFixtureSha256 === proofs[0].staticFixtureSha256));
+    const approved = {
+      base: { ...old.images, revision: p.traffic.revision, releaseId: p.traffic.revision.slice(CLOUD_RUN_TARGET.service.length + 1),
+        serviceUid: cfg.serviceUid, jobUid: cfg.jobUid },
+      release: { ...next.images, releaseId: proofs[0].releaseId, staticFixtureSha256: proofs[0].staticFixtureSha256 },
+    };
+    const token = readFileSync(0, 'utf8').trim();
+    check(token.length > 0 && token.length < 8192 && !/\s/.test(token));
+    const get = async (url, allowMissing = false) => {
+      const response = await fetch(url, { method: 'GET', redirect: 'error', signal: AbortSignal.timeout(15000),
+        headers: { Authorization: 'Bearer ' + token, 'Cache-Control': 'no-cache' } });
+      if (allowMissing && response.status === 404) return null;
+      check(response.status === 200);
+      return response.json();
+    };
+    const probe = async origin => {
+      const r = await fetch(origin + '/', { redirect: 'error', signal: AbortSignal.timeout(10000), cache: 'no-store' });
+      return r.status === 503 && await r.text() === 'ProJED maintenance';
+    };
+    const input = await collectMaintenance(action, approved, get, probe);
+    if (counts) {
+      const receipt = json(counts);
+      // The instance identity must come from the independent observer's
+      // connection target, not a SQL literal or an assumed server GUC.
+      check(receipt.instance === MANAGED_DATABASE.cloudSqlInstance);
+      input.connections = { ...receipt.result, instance: receipt.instance };
+    }
+    const result = action === 'count-query' ? { renderOnly: true, target: MANAGED_DATABASE.cloudSqlInstance, sql: countQuery(input) } : planMaintenance(action, input);
+    writeFileSync(output, JSON.stringify(result, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+    console.log(JSON.stringify({ action, renderOnly: true, serviceGeneration: input.web.generation,
+      jobGeneration: input.analysis.generation, revision: input.web.latestReadyRevision, scheduler: input.schedule.state,
+      executionCount: input.executions?.length, revisionCount: input.revisions?.length, mutationSent: false }));
+  } catch (error) {
+    console.error(error?.message?.startsWith('ProJED maintenance blocked:') ? error.message : 'Cannot verify ProJED maintenance inputs');
+    process.exitCode = 1;
+  }
+}
