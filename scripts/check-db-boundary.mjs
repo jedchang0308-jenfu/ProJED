@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { resolve, relative, sep } from 'node:path';
-import { S1_MIGRATION_PATHS, S3_MIGRATION_PATHS } from './lib/dev139-migration-paths.mjs';
+import { matchesMigrationList, S1_MIGRATION_PATHS, S3_MIGRATION_PATHS } from './lib/dev139-migration-paths.mjs';
 import { MANAGED_DATABASE, assertManagedIamLogins } from '../shared/dev139ManagedDatabase.mjs';
 
 const root = process.cwd();
@@ -88,9 +88,7 @@ if (profile) {
   if (new Set([profile.roles?.owner, profile.roles?.migrator, profile.roles?.importer, profile.roles?.runtime]).size !== 4) {
     fail('owner, migrator, importer and runtime roles must be distinct');
   }
-  if (!Array.isArray(profile.migrations)
-      || !expectedMigrationPaths
-      || profile.migrations.map(({ path }) => path).join('|') !== expectedMigrationPaths.join('|')) {
+  if (!expectedMigrationPaths || !matchesMigrationList(profile.migrations, expectedMigrationPaths)) {
     fail('profile ordered migrations do not match its DEV-139 contract');
   }
   if (!Array.isArray(profile.objectAllowlist) || profile.objectAllowlist.length === 0) {

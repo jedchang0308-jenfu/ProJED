@@ -184,6 +184,8 @@ type CalendarSubscriptionSubmitBarProps = {
   onCancel?: () => void;
 };
 
+const PREVIEW_LOADING_REASON = '正在讀取所有看板的預覽資料，完成後才能建立訂閱。';
+
 const CalendarSubscriptionSubmitBar: React.FC<CalendarSubscriptionSubmitBarProps> = ({
   name,
   nameInputId,
@@ -237,7 +239,13 @@ const CalendarSubscriptionSubmitBar: React.FC<CalendarSubscriptionSubmitBarProps
         <ShieldAlert size={14} className="mt-0.5 shrink-0 text-amber-600" />
         <span>{blockedReason}</span>
       </div>
-    ) : null}
+    ) : (
+      // Keep the filter toggle stationary if preview reads finish during a click.
+      <div aria-hidden="true" className="invisible mt-2 flex items-start gap-2 text-xs leading-5">
+        <span className="w-3.5 shrink-0" />
+        <span>{PREVIEW_LOADING_REASON}</span>
+      </div>
+    )}
   </div>
 );
 
@@ -787,7 +795,7 @@ const CalendarSubscriptionsView: React.FC = () => {
   const submitBlockedReason = !name.trim()
     ? '請先輸入訂閱名稱。'
     : builderValidation.loading
-      ? '正在讀取所有看板的預覽資料，完成後才能建立訂閱。'
+      ? PREVIEW_LOADING_REASON
       : builderValidation.failedBoardIds.length > 0
         ? '部分看板預覽讀取失敗，請重新整理後再建立訂閱。'
         : builderValidation.includedBoardCount === 0

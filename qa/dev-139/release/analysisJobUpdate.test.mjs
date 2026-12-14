@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { execPath } from 'node:process';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import { MANAGED_DATABASE } from '../../../shared/dev139ManagedDatabase.mjs';
 import { CLOUD_RUN_TARGET, renderProjedCloudRun } from '../../../scripts/lib/dev139-cloud-run-plan.mjs';
@@ -171,3 +177,76 @@ test('rejects non-prefix baseline bindings and every incomplete or caller-expand
   assertInvalid({ ...makeInput(), project: 'other-project' });
 });
 
+
+function pairedInput() {
+  const input = makeInput();
+  const web = renderProjedCloudRun({
+    deploymentScope: 'candidate', entryStage: 'direct', releaseId: input.releaseId,
+    sourceRevision: input.sourceRevision, binding: input.binding, analysisImage: input.analysisImage,
+    runtimeImage: `${REPOSITORY}/projed-prod@sha256:${NEW_DIGEST}`,
+    jobsImage: `${REPOSITORY}/projed-prod-jobs@sha256:${NEW_DIGEST}`,
+    audioBucket: 'jenfu-platform-prod-projed-meeting-audio',
+  }).service;
+  const env = web.template.containers[0].env;
+  env.push({ name: 'PROJED_MAIN_ADDITIONAL_PUBLIC_ORIGINS', value: '["https://projed-cc78d.web.app"]' },
+    { name: 'PROJED_QUICK_ADDITIONAL_PUBLIC_ORIGINS', value: '["https://projed-cc78d.firebaseapp.com"]' });
+  const revision = web.name + '/revisions/projed-prod-r2';
+  web.template.labels = { ...web.labels };
+  return { ...input, pairedWeb: { ...web, latestReadyRevision: revision, latestCreatedRevision: revision,
+    generation: '22', observedGeneration: '22', terminalCondition: { type: 'Ready', state: 'CONDITION_SUCCEEDED' } } };
+}
+
+test('pairs Web and worker entry origins, preserves original rollback and supports the next update', () => {
+  const input = pairedInput();
+  const plan = renderAnalysisJobUpdate(input);
+  const container = input.pairedWeb.template.containers[0];
+  assert.deepEqual(plan.pairedWeb, { revision: input.pairedWeb.latestReadyRevision, image: container.image });
+  const expected = container.env.filter(row => /_PUBLIC_ORIGINS?$/.test(row.name));
+  assert.equal(expected.length, 4);
+  const actual = plan.request.body.template.template.containers[0].env;
+  assert.deepEqual(actual.filter(row => /_PUBLIC_ORIGINS?$/.test(row.name)), expected);
+  assert.deepEqual(plan.rollback.bodyWithoutEtag.template.template, input.baseline.template.template);
+  const next = { ...input, baseline: { ...input.baseline, ...plan.request.body } };
+  assert.deepEqual(renderAnalysisJobUpdate(next).request.body, plan.request.body);
+  const unpaired = { ...next };
+  delete unpaired.pairedWeb;
+  assertInvalid(unpaired);
+  const partial = clone(next);
+  partial.baseline.template.template.containers[0].env.pop();
+  assertInvalid(partial);
+});
+
+test('blocks stale Web, unpinned images, origin drift, different releases, runtime or database', () => {
+  for (const change of [
+    w => { w.name += '-other'; }, w => { w.reconciling = true; }, w => { w.observedGeneration = '21'; },
+    w => { w.latestCreatedRevision += '-new'; }, w => { w.template.scaling.maxInstanceCount = 2; },
+    w => { w.template.serviceAccount += '-other'; }, w => { w.template.labels['projed-source'] = OLD_SOURCE; },
+    w => { w.template.labels['projed-release'] += '-other'; }, w => { w.template.containers[0].image = 'latest'; },
+    ...['MAIN_PUBLIC_ORIGIN', 'QUICK_PUBLIC_ORIGIN', 'MAIN_ADDITIONAL_PUBLIC_ORIGINS', 'QUICK_ADDITIONAL_PUBLIC_ORIGINS',
+      'RUNTIME_BINDING_JSON', 'MEETING_AUDIO_BUCKET', 'SSO_BROKER_ORIGIN'].map(key =>
+      w => { w.template.containers[0].env.find(row => row.name === 'PROJED_' + key).value = 'unknown'; }),
+  ]) {
+    const input = pairedInput();
+    change(input.pairedWeb);
+    assertInvalid(input);
+  }
+});
+
+test('release CLI requires a matching Web snapshot before rendering the Job update', t => {
+  const input = pairedInput();
+  const directory = mkdtempSync(join(tmpdir(), 'projed-analysis-plan-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  for (const key of ['baseline', 'binding', 'pairedWeb']) {
+    writeFileSync(join(directory, key), JSON.stringify(input[key]), { flag: 'wx' });
+  }
+  const script = fileURLToPath(new globalThis.URL('../../../scripts/create-dev139-analysis-job-update.mjs', import.meta.url));
+  const args = [script, '--baseline=baseline', '--binding=binding', '--release-id=' + input.releaseId,
+    '--source-revision=' + input.sourceRevision, '--analysis-image=' + input.analysisImage];
+  const run = extra => spawnSync(execPath, [...args, ...extra], { cwd: directory, encoding: 'utf8', windowsHide: true });
+  const missing = run([]);
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /--paired-web is required/);
+  const result = run(['--paired-web=pairedWeb']);
+  assert.equal(result.status, 0);
+  assert.deepEqual(JSON.parse(result.stdout), renderAnalysisJobUpdate(input));
+});

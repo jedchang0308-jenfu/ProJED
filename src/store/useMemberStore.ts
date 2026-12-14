@@ -100,14 +100,13 @@ export const useMemberStore = create<MemberStore>((set, get) => ({
         : null;
       const workspaceAccess = currentBoardAccess?.capabilities ??
         useBoardStore.getState().workspaces.find(workspace => workspace.id === workspaceId)?.sessionCapabilities;
-      const workspaceMembers = !isHttpBackend || workspaceAccess?.includes('manage_workspace_members')
-        ? await memberService.listWorkspaceMembers(workspaceId) : [];
-      const boardMembers = boardId
-        ? await memberService.listBoardMembers(workspaceId, boardId)
-        : [];
-      const boardRolePermissions = boardId
-        ? await memberService.getBoardRolePermissions(workspaceId, boardId)
-        : createDefaultBoardRolePermissionMatrix();
+      if (generation !== memberLoadGeneration) return;
+      const [workspaceMembers, boardMembers, boardRolePermissions] = await Promise.all([
+        !isHttpBackend || workspaceAccess?.includes('manage_workspace_members')
+          ? memberService.listWorkspaceMembers(workspaceId) : [],
+        boardId ? memberService.listBoardMembers(workspaceId, boardId) : [],
+        boardId ? memberService.getBoardRolePermissions(workspaceId, boardId) : createDefaultBoardRolePermissionMatrix(),
+      ]);
       if (generation !== memberLoadGeneration || currentUserId !== useAuthStore.getState().user?.uid) return;
       set({
         workspaceMembers,

@@ -1,5 +1,25 @@
 # SPEC-143 ProJED 同一裝置保持登入
 
+<a id="device-health-20261213"></a>
+
+## DEV-143 · 現行裝置規則與六站回歸（2026-12-13）
+
+沿 [#103 合併版本的持續登入規格](https://github.com/jedchang0308-jenfu/ProJED/blob/ac8b4129733843b7901702d36a0679cc9f75feb0/ai-doc/specs/SPEC-143-projed-remembered-device-session.md) 與 [DEV-139 整合驗收](SPEC-139-projed-jenfu-platform-onboarding.md#board-and-quick-health)。以下 11/26 的固定 90 天和待發布狀態僅供追溯。
+
+主站與 Quick 預設勾選保持登入，未勾選仍受來源期限限制。0061 的 v4 裝置保存實際資格期限，無截止日才允許空值。前景使用更新最長 400 天的瀏覽器 Cookie，清除或遺失 Cookie 須重新登入。仍有效的 v2 裝置經前景身分及資格核對可原地升級，已過期或已撤銷者不可復活。停用、登出、撤權與任期邊界繼續生效。
+
+重用相同輸入的第 1、91、399 天驗證。變更裝置續期、來源或 schema 時補驗舊列升級、未勾選、有限管理資格、撤權競態與短暫斷線。權限無法確認時保留原使用者草稿，恢復後由同帳號重新確認。復原映像須能讀 v4 和現有帳本。
+
+**本輪驗證**　沿用 #103 的 0061、裝置表、撤權與 v2／v4 讀取，未調整 Cookie 期限。Quick 僅對同一身分、同一次驗證中的續期共用回應。登入狀態變更時拒收舊結果，短暫故障可另向本站讀回。隱藏期間不主動重連，草稿、原帳號屏障及收據沿用原路徑。
+
+- [原生回歸](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/49117523634) 及[擴充回歸的裝置步驟](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/49120718542) 使用隔離 PG 與合成身分。實查主站及 Quick 的 v4 無限期列、來源逾期後同身分續期、未勾選者禁止續期、v2 有效原地升級及過期拒絕。第 1、91、399 天僅在主站 store 注入時間讀回，未實等數百天。兩入口使用同一 61 筆帳本。
+- [原生裝置案例](../../qa/dev-139/s3/verify-remembered-device-only-pg.ts) 移除合成 Principal 投影後續期拒絕且原 Session 仍在。另驗 auth epoch 改變、主站登出與續期競態不復活、Quick 獨立性、中央撤銷、本站撤權後兩入口舊操作與舊登入意圖失效、個人管理員撤權及有限資格到期。未連正式身分來源。
+- 第五輪 CI 的 A06 以舊 Quick 實際建置及隔離 PG 驗證離線未送出、已提交但回應遺失兩種情境。錯帳號無法承接，同人恢復後讀回唯一結果。該輪主站標題還原另有失敗。[第六輪 CI](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/49123131978) 兩項與裝置驗證均通過。
+- 合成 HTTP 搭配實際 PWA 與 IndexedDB，無視窗 Edge 21/21。包含瀏覽器程序離線重開、另一帳號不得讀取前人草稿、同帳號重登與 503 恢復。收據 `output/playwright/dev-143/e07776ad-dc9a-451a-a768-70e9948cd3d4/result.json`。此為初版 Quick 修正後的證據，之後的排序與遷移檢查另驗。
+- 2026-12-14 主控使用本機合成員工，分別在取得 OrgMaster 管理資格前、取得後、撤回後，以同一份原始登入憑證讀取 ProJED 主站。三次 `GET /api/v1/session` 均為 200，`localUserId` 與 `authContextId` 維持原值。三次 `GET /api/v1/workspaces` 也均為 200，[HTTP 測試端](../../qa/dev-139/s2/ownerSessionHttpConsumer.ts)記錄直接上游授權查詢 `ownerAuthorizationQueries` 為 0，原 JF-FMS 登入仍有效。該案例在隔離 PG 預置主站 Session，使用真實 HTTP 讀取，驗證其他系統改權不誤登出。未在此例操作 v4 裝置續期、Quick 或真人 SSO。本站撤權仍依前列裝置案例判定。
+- 跨站來源為 Jenfu-Platform `61e61b72`、OrgMaster `97581c5`（另含當時四個驗證工具檔的修改）、AI-PDM `96b257f6`、JF-FMS `0994e837`、ProJED `a481b22e`。主控工作樹 `output/dev-015/six-health/projed-scoped-45/` 下的 `before.txt`、`after.txt` 記錄相同來源及差異清單，`exit.txt` 為 0，`run.log` 的 SHA-256 為 `3995467F15724009E8603DB12DF3F8E68987AF41A9235F990CDA6B3A793990D7`。
+- 原生回呼、重開、離線草稿回送與實際收據、CI 首敗及待驗範圍見 [DEV-139 本站驗收](SPEC-139-projed-jenfu-platform-onboarding.md#board-and-quick-health)。保留於草稿 PR #104，尚未發布。
+
 - 日期 2026-11-26（Asia/Taipei）
 - 任務 [DEV-143](../dev_task.md#dev-143-projed-remembered-device-session)
 - 本次候選與驗收見 [§6 裝置持續登入與快速進入](#device-continuity-v4)。以下原始規格記錄 v2 的 90 天滾動續期。

@@ -25,9 +25,17 @@ export type ScopedQuery = <R extends QueryResultRow = QueryResultRow>(
   values?: readonly unknown[],
 ) => Promise<QueryResult<R>>;
 
+// One serving revision (main and Quick share its pool) and one admitted
+// meeting Job share the site's five runtime connections. The managed profile
+// and its signed checksum describe the site ceiling, not a per-process grant.
+export const SITE_CONNECTION_LIMIT = 5;
+export const MEETING_CONNECTION_LIMIT = 1;
+export const WEB_CONNECTION_LIMIT = SITE_CONNECTION_LIMIT - MEETING_CONNECTION_LIMIT;
+
 export class RuntimeDatabase {
   readonly #pool: Pool;
   readonly #config: RuntimeConfig;
+  readonly #jobConnections = new Set<Promise<void>>();
   #closed = false;
 
   constructor(config: RuntimeConfig, options: RuntimeDatabaseOptions = {}) {
@@ -47,10 +55,16 @@ export class RuntimeDatabase {
     const connectionOptions = config.managedJobTransport === true
       ? managedRuntimeJobConnectionOptions(config.databaseUrl, config.binding, options.managedJobTokenProvider)
       : { connectionString: config.databaseUrl };
+    const { max, min } = config.profile.runtime.pool;
+    const limit = config.managedJobTransport ? MEETING_CONNECTION_LIMIT : WEB_CONNECTION_LIMIT;
+    if (!Number.isSafeInteger(max) || max < 1 || max > SITE_CONNECTION_LIMIT
+        || !Number.isSafeInteger(min) || min < 0 || min > Math.min(max, limit)) {
+      throw new KernelError('CONFIG_INVALID', 'Database pool exceeds the site allocation');
+    }
     this.#pool = new Pool({
       ...connectionOptions,
-      max: config.profile.runtime.pool.max,
-      min: config.profile.runtime.pool.min,
+      max: Math.min(max, limit),
+      min,
       idleTimeoutMillis: config.profile.runtime.pool.idleTimeoutMillis,
       connectionTimeoutMillis: config.profile.runtime.pool.connectionTimeoutMillis,
       statement_timeout: config.profile.runtime.timeouts.statementMillis,
@@ -58,6 +72,15 @@ export class RuntimeDatabase {
       idle_in_transaction_session_timeout: config.profile.runtime.timeouts.idleInTransactionMillis,
       application_name: `projed-dev139-s1-${config.entry}`,
     });
+    if (config.managedJobTransport) {
+      // pg-pool can resolve end() while removed clients are still closing.
+      // Keep the Job slot until every established socket has actually ended.
+      this.#pool.on('connect', client => {
+        const ended = new Promise<void>(resolve => client.once('end', resolve));
+        this.#jobConnections.add(ended);
+        void ended.then(() => this.#jobConnections.delete(ended));
+      });
+    }
     this.#pool.on('error', (error) => {
       console.error(JSON.stringify({ event: 'db_idle_client_error', code: (error as NodeJS.ErrnoException).code ?? 'UNKNOWN' }));
     });
@@ -216,5 +239,6 @@ export class RuntimeDatabase {
   async end(): Promise<void> {
     this.#closed = true;
     await this.#pool.end();
+    if (this.#jobConnections.size) await Promise.all(this.#jobConnections);
   }
 }

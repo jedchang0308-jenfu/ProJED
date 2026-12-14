@@ -300,11 +300,19 @@ async (page) => {
     await waitForProduct();
 
     step = 'edit a task through its details dialog';
-    const taskTitle = page.locator('[data-task-title-slot="true"][data-task-id="shared-parent"]').first();
+    const taskTitle = page.locator('[data-kanban-mouse-pan-surface="true"]')
+      .locator('[data-task-title-slot="true"][data-task-id="shared-parent"]').first();
     const modal = page.locator('[data-task-details-modal="true"]');
     const editTitle = async title => {
       await taskTitle.click();
-      await modal.getByRole('textbox', { name: '編輯任務名稱' }).fill(title);
+      // A visible dialog alone does not show that the controlled input accepted
+      // the edit after a reload. Check this before looking for its PATCH.
+      const input = modal.getByRole('textbox', { name: '編輯任務名稱' });
+      await input.click();
+      assert(await input.inputValue() !== title, 'task already has the requested title before editing');
+      await input.fill(title);
+      assert(await input.inputValue() === title && await modal.getAttribute('data-pwa-task-details-state') === 'dirty',
+        'task details did not retain the new title as a pending edit');
       const [saved] = await Promise.all([
         page.waitForResponse(response => new URL(response.url()).pathname === taskPath + '/shared-parent'
           && response.request().method() === 'PATCH'),
@@ -391,6 +399,9 @@ async (page) => {
     await verifyOwnerBoardScope();
     step = 'restore the shared fixture through the same dialog';
     await editTitle('Shared parent');
+    const restored = await readAsOwner(taskPath);
+    assert(restored.some(task => task.id === 'shared-parent' && task.title === 'Shared parent'),
+      'the restored title did not reach the shared board');
 
     step = 'verify collaborator read-only controls and reject forged permission/task writes';
     const otherModal = collaborator.locator('[data-task-details-modal="true"]');
@@ -482,7 +493,13 @@ async (page) => {
       predicate: request => new URL(request.url()).pathname === '/api/v1/scope-revisions',
       timeout: 12000,
     });
-    await collaboratorContext.setOffline(true);
+    // Interrupt a real in-flight check. Once offline, the scheduler no longer
+    // starts periodic requests just to discover the known disconnection.
+    await collaborator.route(baseUrl + '/api/v1/scope-revisions', async route => {
+      await collaboratorContext.setOffline(true);
+      await route.abort('internetdisconnected');
+    }, { times: 1 });
+    await collaborator.keyboard.press('Shift');
     await offlineRead;
     assert(await collaborator.evaluate(() => navigator.onLine === false), 'collaborator browser did not enter offline mode');
     const disposableHeader = page.locator(`[data-kanban-column-header="true"][data-task-id="${disposableTask.id}"]`);

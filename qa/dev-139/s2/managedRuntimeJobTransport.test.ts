@@ -8,6 +8,8 @@ import { join, resolve } from 'node:path';
 import { Pool, type PoolClient } from 'pg';
 
 import { loadRuntimeConfig, sha256, type RuntimeConfig } from '../../../server/config.js';
+import { meetingAsrJobMain } from '../../../server/meetingAsrJob.js';
+import { MANAGED_MEETING_AUDIO_BUCKET } from '../../../shared/dev139MeetingAudio.mjs';
 import { RuntimeDatabase } from '../../../server/db.js';
 import { MANAGED_DATABASE } from '../../../shared/dev139ManagedDatabase.mjs';
 
@@ -159,6 +161,7 @@ test('RuntimeDatabase uses fresh password callbacks on the Job socket and retain
     assert.equal(tokenIndex, 2);
     assert.deepEqual(observedConnections.map(connection => connection.token), tokens);
     for (const connection of observedConnections) {
+      assert.equal(connection.max, 1);
       assert.equal(connection.host, `/cloudsql/${MANAGED_DATABASE.cloudSqlInstance}`);
       assert.equal(connection.port, MANAGED_DATABASE.databasePort);
       assert.equal(connection.database, MANAGED_DATABASE.databaseName);
@@ -177,6 +180,31 @@ test('RuntimeDatabase uses fresh password callbacks on the Job socket and retain
       else Reflect.deleteProperty(Pool.prototype, 'connect');
       rmSync(fixture.root, { recursive: true, force: true });
     }
+  }
+});
+
+test('Job shutdown waits for the client socket to end even after pg-pool has drained', async t => {
+  const fixture = managedConfigFixture();
+  const socket = new EventEmitter();
+  // Simulate an established client being removed after a transport error.
+  // pg-pool can resolve end() before the underlying socket emits end.
+  t.mock.method(Pool.prototype, 'connect', async function(this: Pool) {
+    this.emit('connect', socket);
+    throw new Error('connection interrupted');
+  });
+  try {
+    const config = loadRuntimeConfig(fixture.env(managedJobUrl()), { managedJob: true });
+    const db = new RuntimeDatabase(config);
+    await assert.rejects(db.checkout(), { code: 'DB_UNAVAILABLE' });
+    let closed = false;
+    const closing = db.end().then(() => { closed = true; });
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(closed, false);
+    socket.emit('end');
+    await closing;
+    assert.equal(closed, true);
+  } finally {
+    rmSync(fixture.root, { recursive: true, force: true });
   }
 });
 
@@ -223,6 +251,75 @@ test('managed Job token injection cannot affect ordinary web RuntimeDatabase', (
       code: 'CONFIG_INVALID',
     });
   } finally {
+    rmSync(fixture.root, { recursive: true, force: true });
+  }
+});
+
+test('managed worker never attempts a checkout while the slot is busy or cannot be verified', async t => {
+  const fixture = managedConfigFixture();
+  const original = process.env;
+  let unavailable = false;
+  let attempts = 0;
+  let uploads = 0;
+  // Replace the pool at its first network boundary. No socket may be opened.
+  const previous = Object.getOwnPropertyDescriptor(Pool.prototype, 'connect');
+  Object.defineProperty(Pool.prototype, 'connect', { configurable: true, value: async () => {
+    attempts++;
+    throw new Error('unexpected checkout');
+  } });
+  t.mock.method(globalThis, 'fetch', async (input: URL | string, init: RequestInit) => {
+    const url = new URL(String(input));
+    if (url.hostname === 'metadata.google.internal') {
+      return Response.json({ access_token: 'synthetic', token_type: 'Bearer', expires_in: 3600 });
+    }
+    assert.equal(url.hostname, 'storage.googleapis.com');
+    if (init.method === 'POST') {
+      uploads++;
+      return new Response(null, { status: unavailable ? 503 : 412 });
+    }
+    assert.equal(init.method, 'GET');
+    const now = new Date();
+    return Response.json({ name: '_runtime/meeting-analysis-slot-v1', generation: '23', timeCreated: now.toISOString() },
+      { headers: { date: now.toUTCString() } });
+  });
+  try {
+    process.env = { ...fixture.env(managedJobUrl()), PROJED_MEETING_AUDIO_BUCKET: MANAGED_MEETING_AUDIO_BUCKET,
+      CLOUD_RUN_EXECUTION: 'projed-meeting-analysis-local' };
+    await meetingAsrJobMain([]);
+    unavailable = true;
+    await assert.rejects(meetingAsrJobMain([]), { code: 'MEETING_STORAGE_UNAVAILABLE' });
+    assert.equal(uploads, 2);
+    assert.equal(attempts, 0);
+  } finally {
+    process.env = original;
+    if (previous) Object.defineProperty(Pool.prototype, 'connect', previous);
+    else Reflect.deleteProperty(Pool.prototype, 'connect');
+    rmSync(fixture.root, { recursive: true, force: true });
+  }
+});
+
+test('production Web and Quick use four connections and reject profile expansion', async () => {
+  const fixture = managedConfigFixture();
+  const prior = Object.getOwnPropertyDescriptor(Pool.prototype, 'connect');
+  const limits: number[] = [];
+  Object.defineProperty(Pool.prototype, 'connect', { configurable: true, value: async function(this: Pool) {
+    limits.push(this.options.max!);
+    throw new Error('offline');
+  } });
+  try {
+    for (const entry of ['main', 'quick']) {
+      const config = loadRuntimeConfig(fixture.env(managedWebUrl(), entry));
+      const db = new RuntimeDatabase(config);
+      try { await assert.rejects(db.checkout(), { code: 'DB_UNAVAILABLE' }); }
+      finally { await db.end(); }
+      const { profile } = config;
+      assert.throws(() => new RuntimeDatabase({ ...config, profile: { ...profile,
+        runtime: { ...profile.runtime, pool: { ...profile.runtime.pool, max: 6 } } } }), { code: 'CONFIG_INVALID' });
+    }
+    assert.deepEqual(limits, [4, 4]);
+  } finally {
+    if (prior) Object.defineProperty(Pool.prototype, 'connect', prior);
+    else Reflect.deleteProperty(Pool.prototype, 'connect');
     rmSync(fixture.root, { recursive: true, force: true });
   }
 });

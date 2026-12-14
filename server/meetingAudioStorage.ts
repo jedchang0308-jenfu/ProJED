@@ -1,3 +1,4 @@
+import { MEETING_ANALYSIS_JOB_RESOURCE } from './meetingJobRuntimeBinding.js';
 import { KernelError } from './errors.js';
 import { MANAGED_MEETING_AUDIO_BUCKET } from '../shared/dev139MeetingAudio.mjs';
 
@@ -232,6 +233,100 @@ function requestInit(token: string, signal?: AbortSignal, extraHeaders?: Record<
     },
     redirect: 'error',
     signal,
+  };
+}
+
+// A taskCount of one does not serialize separate upload and scheduler invocations.
+// Use one non-audio object in the existing private bucket before connecting to PG.
+// Age only allows a terminal-state check. It never authorizes takeover.
+// The marker contains only the issuing Cloud Run execution name.
+export const MEETING_JOB_TIMEOUT_MS = 600_000;
+const SLOT_KEY = '_runtime/meeting-analysis-slot-v1';
+export async function acquireMeetingJobSlot(
+  options: GcsMeetingAudioStorageOptions & { execution: string },
+  signal: AbortSignal,
+): Promise<{ release(): Promise<void> } | null> {
+  const validExecution = (value: unknown): value is string => typeof value === 'string'
+    && /^projed-meeting-analysis-[a-z0-9-]{1,40}$/u.test(value);
+  if (options.bucket !== MANAGED_MEETING_AUDIO_BUCKET || !validExecution(options.execution)) throw configError();
+  const bucket = options.bucket;
+  const fetcher = options.fetchImpl ?? fetch;
+  const unavailable = () => storageError('Meeting Job admission is unavailable');
+  const send = async (url: URL, method: 'GET' | 'POST' | 'DELETE' = 'GET') => {
+    const timeout = AbortSignal.timeout(5000);
+    const guard = method === 'DELETE' ? timeout : AbortSignal.any([signal, timeout]);
+    try {
+      guard.throwIfAborted();
+      const token = validateToken(await options.getAccessToken());
+      guard.throwIfAborted();
+      const create = method === 'POST';
+      return await fetcher(url, {
+        ...requestInit(token, guard, create ? { 'Content-Type': 'application/json' } : {}),
+        method, ...(create ? { body: JSON.stringify({ execution: options.execution }) } : {}),
+      });
+    } catch { throw unavailable(); }
+  };
+  const request = async (method: 'POST' | 'GET' | 'DELETE', generation?: string) => {
+    const create = method === 'POST';
+    const url = create ? new URL(`${STORAGE_API}/upload/storage/v1/b/${bucket}/o`) : objectUrl(bucket, SLOT_KEY);
+    if (create) {
+      url.searchParams.set('uploadType', 'media');
+      url.searchParams.set('name', SLOT_KEY);
+    }
+    if (generation !== undefined) url.searchParams.set('ifGenerationMatch', generation);
+    if (method !== 'DELETE') url.searchParams.set('fields', 'name,generation,timeCreated');
+    return send(url, method);
+  };
+  const read = async (response: Response) => {
+    if (!response.ok) { await cancelBody(response); throw unavailable(); }
+    return await readJsonBody(response) as Record<string, unknown> | null;
+  };
+  const metadata = async (response: Response) => {
+    const value = await read(response);
+    if (!value || value.name !== SLOT_KEY) throw unavailable();
+    return { generation: parseGeneration(value.generation), created: Date.parse(String(value.timeCreated)) };
+  };
+
+  let created = await request('POST', '0');
+  if (created.status === 412) {
+    await cancelBody(created);
+    const current = await request('GET');
+    let expected = '0';
+    if (current.status === 404) {
+      // The prior owner released between create and read.
+      await cancelBody(current);
+    } else {
+      const previous = await metadata(current);
+      const age = Date.parse(current.headers.get('date') ?? '') - previous.created;
+      if (!Number.isFinite(age)) throw unavailable();
+      if (age < MEETING_JOB_TIMEOUT_MS + 120_000) return null;
+      const marker = objectUrl(bucket, SLOT_KEY);
+      marker.searchParams.set('alt', 'media');
+      marker.searchParams.set('ifGenerationMatch', previous.generation);
+      const owner = (await read(await send(marker)))?.execution;
+      if (!validExecution(owner)) throw unavailable();
+      if (owner === options.execution) return null;
+      const name = `${MEETING_ANALYSIS_JOB_RESOURCE}/executions/${owner}`;
+      const status = await read(await send(new URL(
+        `https://run.googleapis.com/v2/${name}?fields=name,completionTime,runningCount,reconciling`,
+      )));
+      if (status?.name !== name) throw unavailable();
+      if (typeof status.completionTime !== 'string' || !Number.isFinite(Date.parse(status.completionTime))
+          || (status.runningCount ?? 0) !== 0 || (status.reconciling ?? false) !== false) return null;
+      expected = previous.generation;
+    }
+    // Replace only the generation we actually observed. A competing winner
+    // owns the slot even if we both observed the same abandoned marker.
+    created = await request('POST', expected);
+    if (created.status === 412) { await cancelBody(created); return null; }
+  }
+  const slot = await metadata(created);
+  return {
+    async release() {
+      const response = await request('DELETE', slot.generation);
+      await cancelBody(response);
+      if (!response.ok) throw unavailable();
+    },
   };
 }
 

@@ -1,5 +1,222 @@
 # SPEC-139：ProJED 納入 Jenfu-Platform 的產品與技術交接契約
 
+<a id="seven-site-connections"></a>
+
+## DEV-139 · 七站共用資料庫的 ProJED 連線額度（2026-12-14）
+
+依 Jenfu-Platform [DEV-012](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/a5faa93146859700c51a3db2a32470277ca9e3f1/ai-doc/specs/DEV-012-three-system-continuous-release-and-boundary-closure.md) 與 [#304 的容量判定](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/a5faa93146859700c51a3db2a32470277ca9e3f1/scripts/lib/dev038-six-system-capacity-admission.mjs)，本站合計上限 **5**，應用額度不得挪用。保留同一 [草稿 #104](https://github.com/jedchang0308-jenfu/ProJED/pull/104)。本節只記本站，七站合計與准入由 Platform 維護。
+
+### 正式唯讀盤點
+
+台北時間 11:02～11:16，`asia-east1` 中符合 ProJED 名稱的服務為 `projed-prod`。54 個修訂中 53 個為 Retired。唯一可接流量的 `projed-prod-dev143-20261213-r2` 接收 100%，`dev139-origin-cutover` 標籤亦指向它。服務層上限 10，修訂上限 1，有效上限取較小值 1。請求並行上限 40。代理上限 5，代理轉送既有 Web 連線。分析 Job 走另外的 Unix socket。兩個 Job 皆只有 1 個 task、parallelism 1、重試 0。11:15:45 的 20 筆 execution 清單中未結束 0 筆，僅為當次快照。
+
+| 正式資源 | 映像 SHA-256 |
+|---|---|
+| Web | `f2dfeb48a7639417cf4184497ccb94e1e56f1706486a2f46c1bbac1700ea4f03` |
+| Cloud SQL Proxy | `b239a84edd20cfcf1fef20a8d297ac578a73e5cb0ba0eaaf5498782de4f9f861` |
+| projed-meeting-analysis | `2c5ee34ee46a90efc73730cf9878072cf99f7d627b808aac89802fb3f65ab913` |
+| projed-prod-migration | `26fc6a6dbb0acef2634043b88dcf231a39a26d113d1965caefef7a8a8f452703` |
+
+Web 及分析 Job 均綁定 [managed profile](../../config/dev-139/s3-managed.profile.json)，其 Git 原始位元雜湊為 `98f2779b48bee1a86b89dc4165f2f2616d87120af2623318cd03fa2709b53734`。既有實作按程序讀取上限 5。僅 Web 加一次 Job 即有 5＋5 的設定風險，排程和上傳又可獨立觸發執行。這是可用上限推算，未實測正式同時占用 10 條。正式尚無本輪 4＋1 保證。唯讀證據在本工作樹 `output/health/capacity-1214/` 的 `cloud-read.json`、`limits.json`、`jobs.json`、`services.json`、`executions.json` 與 `unfinished.json`。最初 gcloud 的 annotation 投影及日期萬用字元篩選遭拒，改讀必要欄位並在本機排除已完成工作。
+
+### 候選如何限制連線
+
+- `e926e2a0` 在 [RuntimeDatabase](../../server/db.ts) 將 [Web 主程序](../../server/index.ts) 上限設為 4。主站、Quick、身分、啟動檢查及 readiness 共用。原 profile 與代理各保留上限 5。應用池最小 0、30 秒閒置釋放、3 秒取用逾時與最多 32 筆等待。超出站額度的 profile 拒絕啟動。沒有另開初始化池。
+- [會議 Job](../../server/meetingAsrJob.ts) 的 ASR、討論、LLM、復原及音訊清理共用上限 1。僅靠 PostgreSQL advisory lock 需先連線，程序內鎖也無法約束不同執行。因此在取得任何 PG 連線之前，沿用私有音訊 bucket，以 [generation 條件](https://docs.cloud.google.com/storage/docs/request-preconditions) 建立獨立的 `_runtime/meeting-analysis-slot-v1` 標記。只存 execution 名稱。重複觸發沿用既有持久佇列，關池並等到所有已建立的 Job 連線發出 `end` 後才刪除自己持有的 generation。
+- [接手條件](../../server/meetingAudioStorage.ts) 以儲存服務時間滿 720 秒（工作期限 600 秒加 120 秒）才檢查舊標記。必須是不同的執行，並從 [Cloud Run execution](https://docs.cloud.google.com/run/docs/reference/rest/v2/projects.locations.jobs.executions) 確認原名稱、結束時間、無執行中 task 且調和結束，才能比對原 generation 取代。舊工作仍在、同次重試、狀態未知、儲存失敗或讀取被拒時都不開第二池。若現有執行身分缺少 [run.executions.get](https://docs.cloud.google.com/run/docs/reference/rest/v2/projects.locations.jobs.executions/get)，遺留標記會阻擋後續 Job。需由維運查證原工作已結束及同一 generation，才可依既有授權處理。未變更 IAM。[權限唯讀查核與維運復原](#analysis-admission-recovery)列出已查明的範圍。
+- [遷移](../../scripts/migrate-dev-139-s1.mjs) 單一 Client。另有[快照工具](../../scripts/dev139-data-migration.ts)同時開來源和目標各 1 條，結束各自關閉，不屬常駐服務。依中央維運額度另排，禁止與其他移轉／驗證重疊占額，准入時不得有未完成工作。未改 SQL、啟用快照或執行雲端作業。
+
+### 程序與隔離測試
+
+[Job 互斥測試](../../qa/dev-139/s2/meetingJobSlot.test.ts) 模擬 10 次同時觸發、同次重試、超時仍在執行、未排空、讀取被拒、競爭接管、舊持有者釋放、寫入結果不明與版本改變。[受管傳輸測試](../../qa/dev-139/s2/managedRuntimeJobTransport.test.ts) 從 Job 入口確認標記忙碌及服務失敗時 PG 取用次數均為 0。服務回應由本機測具提供。
+
+原 `e926e2a0` 的 `pg-pool.end()` 可在移除中的連線關閉前完成。新增延遲關閉案例先失敗，`55d783aa` 讓受管 Job 等待連線關閉。修正後專項 11/11 通過，S2 型別及變更檔 lint 通過。首敗及修正保留在 `output/health/capacity-1214/drain-first.log`、`drain-fixed.log`。此修正不改 Web、配額或可拋 PG 測具，以下短測沿用原來源。
+
+[第一版隔離 CI](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/49203866478/job/151367451156) 的 Windows PG 步驟有兩項獨立失敗。會議上傳在 `prepare_meeting_cloud_speech_v1` 執行中逾時（57014）。會議審核同版並寫原應一筆成功、一筆 409，後者等鎖失敗（55P03）回 503。兩者均已取得連線。原始摘錄留在 `output/health/capacity-1214/ci-initial-failure.log`。該次主站與 Quick 的舊版升級、持續登入及 OCI 通過。
+
+`55d783aa` 沿用原 2 秒 SQL、1 秒等鎖與權限設定，沒有改會議交易或放寬驗收。本機 `-DatabaseOnly` 的 84 項通過，含兩個原案例。收據 `output/qa/dev-139/s3/20261214T032901Z-8dd14808/result.json`。沙箱初次讀取監聽清單被拒，以 `output/health/capacity-1214/db-only-confirmed.json` 確認 62996 埠與臨時 PG 目錄已釋放。
+
+[第二版隔離 CI](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/49204679409/job/151372268337) 的兩個會議案例均未再失敗。第一版逾時的確切成因未確認，仍保留慢環境風險。第二版唯一失敗為行事曆訂閱，等候共用看板選項 30 秒逾時。API 已回傳該看板，[截圖](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/49204679409/artifacts/16714628634) 可見共用事件與關閉的過濾器。
+
+使用由 `-HealthOnly` 衍生的局部測具及無視窗 Edge 159，保留真實 PG、HTTP 與合成身分。暫緩預覽讀取，按下「條件」後才送出請求，預覽完成再放開。舊前端 `fe7619e1` 至 `55d783aa` 的 `src` 無異動。實測舊版按鈕上緣從 543 移到 515 px，放開時過濾器關閉。`f72d5e72` 保留提示列高度，相同時序為 543 → 543 px，一次按下放開就能選共用看板。已把該時序納入[原 CI 案例](../../qa/dev-139/s3/calendar-ui-smoke.pw.js)，保留訂閱建立、跨帳號隔離、讀回和撤銷。局部測具只驗點擊，修正後以前端臨時建置驗證，未替代完整 CI。紀錄在 `output/health/capacity-1214/` 的 `cal-before.log`、`cal-after.log`、`cal-cleanup.json`、`ci-calendar/dev-139-calendar-ui/failure.png`。兩次程序、埠與暫存已清理。前端型別及 DEV-045 builder 契約通過，變更檔 lint 為 0 錯誤、1 個既有 Hook 依賴警告。
+
+[第三版隔離 CI 49207166069](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/49207166069) 綁定 `f72d5e72853e0310b40fdff8782a49cabf782644`，啟用 `browser_smoke` 與 `quick_upgrade`，Windows isolated 與 OCI 均成功。此結果未覆蓋後續維運與配對工具。
+
+### 本機開發證據
+
+Windows、Node 24.12.0、PostgreSQL 18.4，純 loopback 合成資料。第一輪工作中副本 `20261214T031127Z-6703201b`，固定 `e926e2a0` 的乾淨來源收據 `output/qa/dev-139/s3/20261214T031447Z-428e36b2/result.json`（SHA-256 `f5c8b4c50284fddb22857dfc2b97e784548278efa76ba55747347e50bd19ee1c`）。後者共 340 次原生 HTTP `/health/ready`。每批另有一次模擬工作池的實際資料庫查詢。冷啟動由兩池首次驗證帳本至首個 200，單筆 130.06 ms、Node CPU 47 ms。未含容器建置或啟動。
+
+| 每批並行請求 | 批數 | 成功 | p95／p99 ms | 該組 Node CPU ms | 503／逾時 |
+|---:|---:|---:|---:|---:|---:|
+| 10 | 10 | 100/100 | 29.12／31.03 | 327 | 0／0 |
+| 24 | 10 | 240/240 | 31.77／34.26 | 329 | 0／0 |
+
+限制角色 4＋1 同時持有時，`pg_stat_activity` 讀到 5，另有獨立測試觀察連線，不列入應用池。兩池再借均等候至釋放。5 條各觸發一次預期 SQL 錯誤後回滾，重借 5 個不同 backend 均無前次交易標記。死鎖增量 0、閒置交易 0、關池後殘留 0。兩輪測試埠與 nonce 目錄已清理，收據 `output/health/capacity-1214/cleanup.json`。CPU 包含同程序的請求端，未量正式 Cloud SQL CPU 或長時間洩漏。此處透過可拋驗證身分模擬 Job 容量，互斥與受管連線另以測試覆蓋。保留[原 CPU 證據](#board-and-quick-health)，原 10 人登入、渲染與 6 小時結果均在調整前，未重跑整套驗收。
+
+另沿用 `812716dd` 的獨立驗證，`output/health/47e5737c-2918-4735-aeac-23792a2202d5/samples.jsonl`（SHA-256 `514247f3562a7dd536e695a401d40bf41cc1511aa7cd214f5958dac7352d0727`）記錄 10 個合成 HTTP context 的回呼均為 303。中位數 279 ms，p95／p99 以最近秩取值均為 410 ms。未同時渲染 10 個畫面，未重跑耐久。
+
+**重現與交接**　以 `f72d5e72853e0310b40fdff8782a49cabf782644` 建獨立工作樹，Node 24 執行 `npm.cmd ci`，確定 PostgreSQL 18 bin 在 PATH。從專案根目錄分開執行下列兩組。第二組供主控 Luna 以無視窗 Edge、Playwright 做各入口一輪短測及 10 個獨立 context 的合成 HTTP 登入，逐人核對 Session。結果在 `output/health/<UUID>/samples.jsonl` 的 `concurrent`。未模擬 10 個畫面同時繪製。若 Playwright 在專案外，先設定 `PROJED_PLAYWRIGHT_MODULE` 指向該套件目錄。
+
+```powershell
+$env:PROJED_CAPACITY_ROUNDS = '10'
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File qa/dev-139/s3/verify-isolated.ps1 -CapacityOnly
+```
+
+```powershell
+$env:PROJED_SOURCE_REVISION = git rev-parse HEAD
+$env:PROJED_RELEASE_ID = 'health-1214'
+npm.cmd run build:dev-139:cloud-run
+if ($LASTEXITCODE -ne 0) { throw 'HTTP build failed' }
+$env:PROJED_HEALTH_SAMPLES = '1'
+$env:PROJED_HEALTH_GROWTH_SAMPLES = '0'
+$env:PROJED_HEALTH_CONCURRENT = '10'
+$env:PROJED_HEALTH_HOURS = '0'
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File qa/dev-139/s3/verify-isolated.ps1 -HealthOnly
+```
+
+**回復邊界**　尚未合併或部署。應用及 Job 需成對驗明映像與配額，先阻止新工作並排空舊執行，依中央流程以無 DB 維護修訂隔開可連線版本，核對標籤和未退役修訂。回復亦同。舊 Web 若可用到 5，分析 Job 須保持停止，不能把兩個舊映像同時啟用當成七站相容回復。未驗雲端切換、配額回復演練或正式負載。
+
+<a id="analysis-admission-recovery"></a>
+
+### 分析 Job 的權限、殘留標記與配對更新（2026-12-14）
+
+台北時間 12:24～12:35，正式唯讀查核 `projed-meeting-analysis` 第 11 代。Web 與 Job 來源均為 `ac8b4129733843b7901702d36a0679cc9f75feb0`，使用同一個既有 runtime 身分、bucket、broker 與 61 份 migration binding。上傳後派送與每 15 分鐘的復原排程指向同一 Job。排程當時為 **PAUSED**。9 筆執行均已結束，固定標記讀取回 404。此時沒有待清標記，未執行分析、上傳或刪除。
+
+| 查核對象 | 結果及邊界 |
+|---|---|
+| runtime 在 `jenfu-platform-prod-projed-meeting-audio` 的物件權限 | 無條件的既有 `projedMeetingAudio` 角色含 `storage.objects.create/get/delete`。精確物件的 Troubleshooter 查詢不支援，桶層三項均為 `GRANTED`。未冒用 runtime 實寫。標記只用 `_runtime/meeting-analysis-slot-v1`，音訊清理的 key 規則不匹配。 |
+| runtime 對分析執行的 `run.executions.get` | Job 上的 `roles/run.invoker` 不含此權限，Job 與專案層均未授予。上層無法讀取，整體為 `UNKNOWN_INFO_DENIED`。不能用 migration Job 的權限或維運讀取成功推論自動接手可用。無法查證就不取用 PG。 |
+| 既有維運身分 | 已讀到分析 Job、實際執行明細與含刪除狀態的清單。桶上 testPermissions 回傳 get、delete。可在事故獲授權後做精確復原，無需新增 IAM。 |
+
+**維運復原**　Job 異常退出、釋放失敗或遇到舊標記且無法自動確認時，先停止新派送與排程。使用既有維運身分且不啟用 impersonation，以 Node 24.12 以上執行下列[唯讀檢查](../../scripts/inspect-dev139-analysis-slot.mjs)。認證只經管線，禁止單獨輸出或存檔。
+
+```powershell
+gcloud.cmd auth print-access-token --quiet | node scripts/inspect-dev139-analysis-slot.mjs
+```
+
+- `absent` 無需處理，`recent` 不釋放。滿 720 秒也只允許查證。讀取內容及複查 metadata 都綁定原 generation，核對原執行完整名稱、所屬 Job、完成時間、Completed 終態、無執行中 task 且未調和中。
+- 只有確認已封鎖兩個來源、無手動派送且原執行紀錄已過期回 404，才可在上列命令尾端加 `--drained-maintenance`。需有前後一致的 Ready Job、UID、etag、最新已完成執行，且[逐頁含已刪除的清單](https://docs.cloud.google.com/run/docs/reference/rest/v2/projects.locations.jobs.executions/list)全部終止並包含最新一筆。讀取拒絕、清單不全、尚有執行或版本改變一律停止。工具不會停流，須由維運先確認停流。
+- `review-required` 只產生一份[附 ifGenerationMatch 的刪除請求](https://docs.cloud.google.com/storage/docs/json_api/v1/objects/delete)，不會送出。由事故授權的維運人員複核後僅處理該 generation。412 或結果不明先重新讀取，不移除條件、不循環刪除。確認無標記及未結束執行，才依當次授權恢復派送。排程原為暫停，不假設會自行清理佇列。
+
+**部署與回復順序，僅供日後獲准時執行**
+
+1. 原 Web 更新不會連帶更新 Job。[建置計畫](../../scripts/lib/dev139-cloud-run-plan.mjs)的建立請求不適合取代既有資源。[入口切換](../../scripts/lib/dev139-origin-cutover-plan.mjs)只更新服務。實際兩映像來源雖一致，Job 仍只認舊入口。Web 已用直連網址並保留舊別名，[分析工作會核對原工作階段的主站網址](../../server/appSessionService.ts)，有拒絕直連來源的風險。未讀取真人資料。
+2. 綁定同一核准 SHA 的 Web 與 `projed-prod-asr-job` 兩個不可變 digest，保留原映像、template、labels 與排程狀態。先確認排程停用，封鎖上傳、重試、手動啟動與標籤入口。以無 DB 維護修訂隔開，排空舊 Web、分析及遷移工作，核對連線歸零與標記。僅百分比為 0 不足以證明舊版停止。
+3. 維持無 DB 維護流量，舊版不能再連 DB 後，才建立無公開流量的 Web 候選，保護所有候選入口。以新 Web 的 v2 Service、原 Job 的最新 v2 讀回及映像內 binding 交給[更新工具](../../scripts/create-dev139-analysis-job-update.mjs)。CLI 必須提供 `--paired-web`，缺漏即拒絕。只在受控目錄保留必要輸入與計畫。
+
+```powershell
+npm.cmd run create:dev-139:analysis-job-update -- --paired-web=web.json --baseline=job.json --binding=binding.json --analysis-image=$analysisDigestRef --release-id=$release --source-revision=$sha --output=plan.json
+```
+
+4. [配對檢查](../../scripts/lib/dev139-analysis-job-update.mjs)核對 Web 最新 Ready 修訂、來源、release、固定主站／Quick 新舊網址、身分、桶、broker、binding、映像格式與單一實例上限。另須逐一比對兩個核准 digest 及建置來源。計畫只產生帶 etag 的既有 Job 更新，不會套用或執行。日後更新後核對 Job UID 不變、generation 推進且調和完成、映像與設定完全相符、執行數未增加，並重讀 Web 修訂及路由未漂移。確認 4＋1、兩邊來源和可回復條件才開放入口，排程維持原狀。
+5. 回復先再次封鎖兩路並排空，經無 DB 維護修訂隔離。使用最新 etag 和原 Job template／labels，核對兩個原映像。舊 Web 可占 5 條，兩個舊映像不可同時啟用。若不能阻止舊 Web 自動派送，留在維護狀態，不能只暫停排程就開放舊站。
+
+**證據範圍**　`output/health/capacity-1214/analysis-*.json` 依序保留初次身分比對錯誤（核對實際 runtime 名稱後修正）、物件層查詢不支援、桶與分析執行權限、維運查證、執行所屬欄位短名稱修正、清單及標記。以正式設定在記憶體試算，`analysis-pair-dry.json` 顯示只有四個入口環境欄位改變，`executeJob=false`。既有映像不代表本次候選。現場只驗到無標記，殘留、競爭與過期復原使用[合成回應](../../qa/dev-139/release/analysisSlotRecovery.test.mjs)。[更新工具測試](../../qa/dev-139/release/analysisJobUpdate.test.mjs)含 CLI 缺件拒絕、首次配對、後續更新與回復。首輪 11 項，增修後只驗受影響 6 項，共 12 個不同案例均通過。測試檔全域名稱 lint 首敗及修正保留於 `analysis-release-*.log`。未新增雲端寫入、正式演練或 IAM，未重跑 PG、六小時或完整 CI。
+
+<a id="board-and-quick-health"></a>
+
+## DEV-139／DEV-143 · 看板與 Quick 持續登入（2026-12-13）
+
+**P1 · PROJED/DEV-139 ＋ PROJED/DEV-143**　來源 ID [`JENFU/DEV-015#six-app-health`](../../../../Jenfu-Platform/ai-doc/specs/DEV-015-portal-login-performance-and-pdm-publication.md#six-app-health)。依[共用量測與成長測試](../../../../Jenfu-Platform/ai-doc/specs/DEV-015-portal-login-performance-and-pdm-publication.md#health-measurement)回填本站版本、樣本、失敗及未驗範圍。沿[相容、回復與退役條件](../../../../Jenfu-Platform/ai-doc/specs/DEV-015-portal-login-performance-and-pdm-publication.md#health-retirement)獨立交付。本節為新一輪開發契約。
+
+**接手基線。** 先比對 [#103](https://github.com/jedchang0308-jenfu/ProJED/pull/103) 合併來源 `ac8b4129` 與 [DEV-143 裝置契約](SPEC-143-projed-remembered-device-session.md#device-health-20261213)。正式 `projed-prod-dev143-20261213-r2` 已採用 0061。不要從較舊的 90 日規則重新開發。先分開量測主站開啟到首個看板可操作、Quick 開啟到可輸入、Calendar 既有回訪。保留原 503 首敗的兩個責任來源。
+
+### 核心工作
+
+1. [Session 儲存](../../server/postgresAppSessionStore.ts)先辨認本站有效工作階段，回訪直接進原帳號。沒有本站登入再走 Platform，保留明確選擇其他帳號。登入時建立一次本地權限快照。後續讀寫逐次驗工作區成員、角色與資源。本人明示或中央有效員工關係、已核准外部協作者及邀請仍依原條件，禁止從 Email 推定帳號。
+2. 追蹤回呼、Session、工作區清單、首個看板、版本及草稿載入。相同讀取合併，獨立資料並行，背景頁停止非必要更新。Quick 輸入不等完整看板，另驗原帳號草稿可恢復與線上同步成功。既有離線功能不得新增越權寫入。短暫 503 或斷線不清除登入及草稿，恢復後確認同一身分再續送，無法確認寫入結果先讀回。
+3. 依[原回呼 503 分析](#login-callback-503)追兩個來源。11 次管理員查詢由 ORGMASTER/DEV-070 驗本人條件與歧義，1 次身分狀態由 JENFU/DEV-007 驗准入與撤銷。先核對已發布修正的 SQL 計畫、逾時與呼叫數，有差距才改。不得藉延長 timeout、略過身分核對或全面預熱掩蓋問題。
+4. 可重用既有裝置、登出與撤權驗證。發布工具精簡時保留 0061 及既有 v2／v4 相容讀取，驗證恢復版本能在相同帳本冷啟動。僅支援 59 筆的映像不能直接回復到 61 筆環境。待存量裝置與回復版本均不依賴舊分支後退役。
+
+### 驗收
+
+- 從 `qa/dev-139/s2/appSessionService.test.ts`、`qa/dev-139/s2/postgresAppSessionStore.test.ts`、`qa/dev-139/s3/foregroundSession.test.ts` 和 `qa/dev-139/s3/sessionFailure.test.ts` 開始。隔離原生 PostgreSQL 配合無視窗瀏覽器，驗有效裝置直接重開、Platform 登入、Google、切換帳號、未勾選保持登入、撤權與續期競態。模擬回應及離線成果另列。
+- 主站要能打開正確工作區、看板與有權任務，Quick 要能輸入並在重開後找回同帳號草稿。換人不得認領前人草稿。Calendar 回訪原有身分和範圍不變。驗無關改權不登出，實際登出、停用、撤權和有限資格到期均拒絕舊操作。
+- 各入口分冷暖記錄重開 p50／p95 ≤1／2 秒、跨站 ≤1.5／3 秒、切頁 ≤300／800 ms。另列回呼 503、重導次數、版本查詢、一般操作上游授權查詢及暫時故障誤登出，正常回呼 503、一般操作上游授權查詢、完整權限重算與誤登出均須為 0。
+
+### 2026-12-13 · 發布前候選 [#104](https://github.com/jedchang0308-jenfu/ProJED/pull/104)
+
+基底 `ac8b4129`，耐久版 `1e080a1f`，另有看板渲染修訂 `fe7619e1`。HTTP 看板由 `useHttpSync` 負責成員、標籤與紀錄。工作台只沿用同工作區、同看板的成員與標籤，其他看板仍各自驗權。維持最多兩個在途 JSON 請求，工作區、任務、依賴與存取權可超前等候中的顯示偏好和切換設定，不超越寫入。Calendar 只合併同一身分進行中的參照清單。相同 Session 的 Quick 啟動與前景續期可共用當次回應，後續動作保留身分、草稿歸屬及收據檢查。
+
+操作中仍每 5 秒查版本。聚焦且可見的分頁在 10 秒沒有輸入或新修訂後停止週期查詢。隱藏、失焦、離線時停止計時，重新操作、聚焦或上線時補讀。已發出的請求仍依原身分和選取世代決定是否採用。其他分頁不交換私人資料。離線回歸改在已有的版本請求途中斷線，保留失敗與重連後 10 秒內收斂檢查。
+
+**量測範圍**　Windows、Node 24.12、PostgreSQL 18.4、61 筆帳本，Edge 158 無視窗，Vite production HTTP 建置。主站與 Quick 使用同一個已記住的個人帳號 B，2 工作區、3 看板、4 筆任務的 S3 隔離資料，B 擁有 ws-b。實際 Session、回呼、API、RLS 及資料庫，Platform 換碼結果、員工及管理員投影為合成資料。冷為新瀏覽器 context 載入既有 Cookie 和原看板位置，暖為同 context 新頁。停用 service worker，兩組都用同一個已啟動的後端。各 20 次，單工，p50 取中位數，p95 取排序第 19 筆。六站同機建置期間的時延有外部負載，API／SQL 次數可核對工作量，耗時無法直接推估正式流量。
+
+主站從開啟原網址計至點開任務列、顯示詳情。Quick 計至輸入且讀回。Calendar 全程包含前述主站操作、關閉詳情、開啟設定、切到原帳號訂閱及打開建立表單。切頁只計點 Calendar 到建立表單可操作。Quick 另驗身分、離線重開草稿及線上收據。耗時單位為 ms。
+
+| 旅程 | 基底冷 p50／p95 | 候選冷 p50／p95 | 基底暖 p50／p95 | 候選暖 p50／p95 |
+|---|---:|---:|---:|---:|
+| 看板開啟詳情 | 1418.5／1904 | 1217／1369 | 1362.5／1661 | 1250／1349 |
+| Calendar 複合全程 | 2321／2898 | 1924／2127 | 2198／2741 | 1936.5／2054 |
+| Calendar 切頁 | 262／307 | 206／257 | 246／348 | 199／213 |
+| Quick 可輸入 | 319／441 | 251.5／320 | 291／343 | 230.5／268 |
+
+同樣的操作腳本，基底 80/80、候選 80/80。看板與 Calendar 複合全程的 API 回應中位數 41 → 31，資料庫查詢 890 → 677。Quick 4 → 3、80 → 60。包含結束後 400 ms，查詢含交易與權限設定，平行成本不相加。Quick 可輸入可早於身分讀回，兩者均須成功。本站重開不經 SSO 重導。正常回呼為 303 一次。每次前景續期有 1 次 Principal 撤銷確認，重開與操作期間管理員、員工關係查詢 0 次。26.2 秒內先有 2 次版本檢查，閒置滿 10 秒後為 0，離線 2 秒再上線補查 1 次回 200。另以真實 PG 驗證離線草稿重開後原帳號送出，收據 1 筆且標題雜湊相符。
+
+**直接重開另測**　各入口以既有位置開新分頁，實際取得本人 Session 與 API 資料，逐畫格等待動作可用，再點開指定任務讀回標題、切換月份確認標籤變更或建立訂閱表單。每格 20 次共 120/120 成功。此腳本與上表的複合旅程使用不同選取器與等待方式，未用它替換原比較基線。
+
+| 入口 | 冷身分／資料 p50 | 冷操作 p50／p95 | 暖身分／資料 p50 | 暖操作 p50／p95 |
+|---|---:|---:|---:|---:|
+| 看板指定任務 | 415／617 | 1060／1228 | 382／590 | 980.5／1118 |
+| Calendar 月曆 | 398.5／560 | 862／999 | 354.5／500.5 | 793／888 |
+| Calendar 訂閱 | 397.5／551.5 | 706／813 | 367／512 | 671／719 |
+
+看板直接冷開中位數仍超標 60 ms，複合旅程的兩組看板中位數也超標。Quick、直接月曆、直接訂閱及設定切頁達標。複合 Calendar 全程含額外操作，另列結果。
+
+**看板冷開拆解**　原 20 筆的 1060 − 617 = 443 ms 是兩個中位數之差。逐筆相減的中位數為 420 ms。原始紀錄只有資料及動作終點，無法事後精確分攤。固定相同 97 個前端檔案，另開隔離環境加瀏覽器事件標記，保留原本點擊和輸入值讀回。首兩次各 4 筆缺事件，因版本入口重開 document，改在標題掛載後監聽。有效 20/20（`4756aa32-4e76-488a-be89-40f8cc7e12b7/timing.json`），資料 453.5／553 ms、操作 716.5／875 ms，逐筆差中位數 274 ms。此時同機負載不同，未替換原始測量。
+
+資料至標題有版面尺寸的首個畫格中位數 83.5 ms，至真實按下再 78 ms，按下至點擊 3 ms，點擊至詳情欄有正確值與尺寸 83 ms，至 Playwright 讀回完成 17.5 ms。對 20 筆資料至完成時間加總，資料與兩次畫面處理占 63.0%，按下至點擊 1.4%，等待操作穩定及讀回合計 35.7%。後者含瀏覽器主執行緒與自動化往返，未單獨量出純工具成本。畫格採 requestAnimationFrame，無實體螢幕呈現時間。未觀察到固定等待 443 ms。
+
+**渲染修訂短測**　`fe7619e1` 讓 App 與 BoardView 僅訂閱使用的欄位，避免選取任務時重建無關拖放表面。單獨短測 20/20，793.5／990 ms（`4e18a36a-ed67-4e17-8014-6f7960426d9f`）。同一獨立 PG、應用與帳號再依 AB／BA 交替比較兩份建置，各 20 次新 context，核對 manifest 雜湊及實載 BoardView 檔名，40/40 成功（`7307a924-64b3-4a63-a8d5-94ee86f553c8/pair.json`）。冷開 799／1028 → 769.5／903 ms，資料至完成 287／408 → 270.5／369 ms，後者配對差中位數 −38 ms，17/20 組較快。兩版 API 20、SQL 425 中位數相同。資料本身 504／607 → 484／547 ms，不能將全程差額歸因於渲染。點擊至詳情畫格 93／122 → 76.5／147 ms，這段 p95 上升 25 ms。原本高負載下的冷開超標仍保留。修改未動請求、計時、續期或授權，本輪 6 小時耐久使用調整前固定版本，不涵蓋這項渲染修訂。
+
+**成長與 503**　固定 B 的有效資格，改變無關文件歷史或 profiles。每組 80 個獨立 context，依次建立登入意圖至 callback 收到 303，240/240 成功，503、逾時均為 0。每次執行 44 次 SQL，管理員、員工與 Principal 各 1 次。以下為 ms。PostgreSQL 本機統計為整個隔離庫的同窗增量，三組的歷史表順序／索引掃描及暫存檔均為 0，不能推算雲端 CPU 或其他歷史資料模型。
+
+| profiles／歷史版本 | 登入 p50／p95 | p95 增幅 | 交易內各查詢客戶端計時合計 p50／p95 | 管理員／Principal p95 |
+|---|---:|---:|---:|---:|
+| 100／1000 | 104.5／120 | 基準 | 90.05／104.1 | 0.6／0.6 |
+| 100／10000 | 110／131 | +9.2% | 94.5／114.4 | 0.5／0.7 |
+| 500／1000 | 107.5／127 | +5.8% | 93.35／109.6 | 0.5／0.6 |
+
+**2026-12-14 · 10 人同時登入**　主控 Luna 在 `a481b22e` 的獨立副本沿用依賴，以 Vite `--configLoader runner` 臨時建置，未修改產品。使用[原量測腳本](../../qa/dev-139/s3/verify-health.mjs)的 concurrent 分組。10 個合成帳號各用獨立瀏覽器 context 的 `request` 並行登入，從發出 `POST /api/v1/session/login` 計至 callback 回傳 303。10/10 成功，503、逾時均為 0。計時結束後逐一讀取 `GET /api/v1/session`，10 個 `localUserId` 皆符合對應帳號。此組只驗 HTTP，不含真人 Google 往返或十個畫面渲染。
+
+依紀錄順序為 268、358、185、182、429、432、437、439、482、490 ms，中位數 430.5 ms。僅一批 10 筆，不推估 p95。主控交接原始檔 `d7e37819-de8a-4251-a411-7f501b1d7ec5/samples.jsonl`，SHA-256 `9DF8E73EE562FCD873891F59C775B4D5D031D954F6E2BF5CA8A781DDCBF2AC0A`。沙箱暫存目錄、Vite EPERM、PSDrive 及 loopback 10013 均在負載開始前失敗。改用上述 loader、在同一 PowerShell 執行並取得 localhost 許可後完成，前置失敗與登入分母分列。
+
+**首敗和資料位置**　工作樹下的 `output/health/<UUID>/samples.jsonl` 保留逐筆資料。計時初版未關閉詳情即切換設定，4 次測試逾時（`51afcf09-dd47-474c-b330-b8b148328867`），修正操作後才開始配對。基底 `5bce37d3-2787-44f2-acd6-4cb29160416e`。初版 `e50e7974`（`2742682f-9a61-4553-b4fb-61ab1d71893d`）Quick 冷 p95 升至 496，暖 367。中間版 `1951a92c` 的 40 筆組（`745e5e3b-21a7-43db-bbb6-515307768c87`）歷史組 p95 從 118 到 138（+16.9%）超標，慢樣本的上游 SQL 各在 1 ms 以內。後續增加樣本及資料庫統計，未能歸因於歷史掃描，保留該組波動。最終複合與成長 `d45dac39-b91c-4c6a-b055-d9cc90d6df94`，直接進入 `eecf6cee-6215-4f02-a870-637e90fdf87f`。上列量測使用 `fad2b31b` 前端、`283a65cb` 工具和相同工作階段及領域實作，後續僅整併啟動前的遷移清單與驗證。第一批基底未嵌入 SHA，以同工作樹修改前的建置紀錄追溯。中間版另有直接重開 120/120（`7500afbf-db4b-430e-a2f7-e79e81eabcb8`），看板冷開 1106／1673、暖開 1027.5／1392 ms。
+
+**回呼歷史與相容性**　12/11 的 11 次管理員投影與 1 次 Principal 狀態查詢逾時分列下節。已比對 `39373604` 到本候選的 `applicationAdministration.ts`、`platformPrincipalState.ts`、`collaborationRead.ts` 無差異。沿用 243 看板、36 次修訂比對及 9/9 三方回呼的來源與限制。當次管理員 9 次、Principal 18 次、版本 6 次，最大分別 79.882、80.347、39.354 ms，維持 statement timeout 2000 ms。本輪單站合成換碼不含真正 Platform verifier 的第 1 次身分查詢。未改已套用 SQL、IAM、正式資料或流量。59 筆 runtime 不能在 61 筆環境當作回復映像，ProJED 維護 0061、v2 升級、v4 讀取及現有復原路徑，待存量裝置與回復版本均無依賴、代表性背景週期舊呼叫為 0 才退役。
+
+**遷移與回復**　`1e080a1f` 整併到 [共用清單](../../shared/dev139MigrationPaths.mjs)，伺服器、靜態檢查、執行器與發布工具使用同一順序。舊匯入位置仍供現行發布工具使用。核對每筆檔名及版本、既有來源與綁定雜湊，保留獨立帳本讀回。首測發現追加遷移會略過 0056～0059 的原子群組及 0061 雜湊，另有部分群組可被當成續接點，保留於 `output/health/migration-first.log`。修成按前綴檢查，拒絕 56～58 的不完整目標或帳本。4 個 profile 靜態驗證、發布工具測試 87/87 通過。模擬追加只在測試記憶體內，未新增 SQL。隔離 PG 以真實 59 筆前綴驗證需 61 筆的服務會拒絕啟動，再套 0060～0061、重播、啟動原生服務。發布前仍須依既有程序綁定可讀現行 61 筆的復原映像，未針對正式資源執行復原。
+
+**回歸與待驗**　[首次 CI](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/49116873569) 離線後仍等待新輪詢而逾時，另有 Calendar 選項未出現。[第二輪](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/49117523634) 原生和 OCI 均通過。再補入原版 Quick 升級的 [第三輪](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/49119060509) 遇到 DEV-145 更名導致舊版 manifest 位元比較失敗。`1d443387` 只對固定前版的跨後端測試比對已核准的文字變更，其餘欄位、圖示仍嚴格比對。一般版逐位元比較不變。[第四輪](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/49119973680) 仍有相同舊版更名差異。[第五輪](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/49120718542) 舊版 Quick 已通過，主站還原標題卻未等到 PATCH。失敗截圖呈現視窗已關閉而標題未改，無法單憑此圖判定原因。
+
+`4ff57170` 指定看板內的任務，聚焦後檢查受控欄位值和待存狀態，保留 PATCH 及額外 API 讀回。[第六輪](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/49123131978) `4ff57170` Windows 原生、Linux OCI 均通過。S2 622/622、S3 252/252、遷移 24/24、發布工具 87/87。含標題還原後讀回、裝置續期與撤權、舊版 Quick 兩種復原、錯帳號隔離、Calendar 與 PWA 更新。
+
+**CI 適用範圍**　[比對 `4ff57170` 至 `a481b22e`](https://github.com/jedchang0308-jenfu/ProJED/compare/4ff57170...a481b22e)，除三份文件外只有 `verify-health.mjs` 開頭新增兩行 ESLint 全域宣告註解。產品、遷移、依賴鎖檔、CI 步驟和受測邏輯均相同，可沿用上述產品回歸。該次 CI 仍綁定 `4ff57170`，未對後續提交簽發結果。[隔離工作流程](../../.github/workflows/dev139-native.yml) 不呼叫 `-HealthOnly`，10 人併發及 6 小時耐久另列本機證據。
+
+**來源自查**　前端 TypeScript 通過。量測腳本 ESLint 首次沒有辨識 Node 與頁面回呼的全域名稱，依執行環境局部宣告後，本次變更檔 0 錯誤。3 個警告逐一比對 `ac8b4129` 仍為原規則。全庫 `npm run lint` 未通過，148 個錯誤分布在產出目錄 dist-server／dist-jobs（103）與未改的來源（45），見 `output/health/lint-full.log`、`lint-files.json`。未修改全庫規則。
+
+**耐久與分工**　`1e080a1f` 的 97 份發布清單資產與量測前端逐筆雜湊相同。短測 `7763bf25-a76f-4fc8-beff-45ee12902348` 通過後，於台北時間 2026/12/13 22:20:01.542 啟動負載。依使用者 22:54 修訂，驗收改為連續 6 小時，計入已跑時間。原啟動檔保留原始 72 小時參數。沿用同一程序及起點，以牆鐘及單調時鐘均滿 21,600,000 ms 的第一個完整輪次為界，第 334 輪在 12/14 04:20:23.107 完成，牆鐘 21,621,565 ms，單調時鐘 21,621,329 ms。檔案 `output/health/c0a3460e-c03e-4e13-b034-1215af781949/samples.jsonl`，固定建置、同一應用程序、無視窗 Edge、獨立 PG。首輪 65.3 秒，Node CPU 859 ms，RSS 146.6 MiB，閒置後連線、等待及背景請求為 0，恢復補讀 1 次成功。
+
+**6 小時開發讀回**　樣本 SHA-256 `2e2a5363459816608525e72b792b29f8d88f71fb918d374057d7b50179dc0bf9`。334 輪連號，最長輪間隔 66.890 秒，斷線恢復 334/334，失敗、503 及閒置 10 秒後背景請求均為 0。每輪同 context 開新頁，主站開詳情 550.5／1171 ms，Calendar 複合行程 1375.5／1971 ms、切頁 111.5／182 ms，Quick 可輸入 141／248 ms（各 334 筆 p50／p95）。與直接冷開分組。
+
+同目錄 `observation.json` 依 30 分鐘分組。輪末 Node RSS 85.64／104.59 MiB，CPU 每輪 499／734 ms，其中閒置 60 秒的 CPU 為 15／47 ms。連線同時借用及進入 checkout 各最高 2，包含取得連線中、未必排隊。閒置採樣時 PG runtime 連線、等待、交易及鎖等待均為 0。暖機後第 30～60 分鐘到末兩個 30 分鐘區間，閒置 RSS 中位數 79.75 → 86.85 → 86.73 MiB，輪末 heap 60.29 → 62.68 → 62.29 MiB。後段略回落，仍高於早期低點。此程序同時執行 Playwright 驅動與伺服器，無獨立 heap 歸因，保留緩升現象供複核。
+
+**收尾**　原程序不接受動態改時。複核來源、程序啟動時間、命令、PG 資料目錄和雙埠後，在滿時完整輪次寫入後 57 ms 僅停止 Node 35948。Node 退出碼 −1，原包裝程序 33200 退出碼 1，`finished.json` 保留 FAIL，無原 72 小時完成紀錄。6 小時樣本另計。PG 21188、Edge 41680 和收尾程序 26960 均已退出。04:22:20 確認本機兩個埠 49457、64711 已釋放，PG 資料目錄已移除，僅清除已核對歸屬且無程序使用的專屬無視窗設定檔。收據在 `output/health/soak-72h-1e080a1f/six-hour-{armed,boundary,exit,cleanup}.json`。
+
+主控另驗 10 人同時登入及[同一員工的 OrgMaster 管理資格變更](SPEC-143-projed-remembered-device-session.md#device-health-20261213)。後者涵蓋原有 ProJED 工作階段及工作區讀取。新版 Platform 點入至首個業務操作、Google 往返、正式後測與容器冷暖仍未以這兩組證明。未合併或發布。
+
+**重跑**　在本候選的乾淨工作樹以 lockfile 安裝依賴，使用 PostgreSQL 18 bin、Edge 及 Playwright。若未安裝於本專案，以 `PROJED_PLAYWRIGHT_MODULE` 指向本機 Playwright 套件目錄。先完成建置，測試期間不重建 dist。下列命令預設只跑單工。冷開看板拆解另設 `$env:PROJED_HEALTH_TRACE_BOARD='1'` 且 growth 設 0。直接入口另設 `$env:PROJED_HEALTH_DIRECT='1'` 並將 growth 設 0。請以新 shell 分次執行，主控排定後在最後一行前設定 `$env:PROJED_HEALTH_CONCURRENT='10'` 或 `$env:PROJED_HEALTH_HOURS='6'`，分開使用，單驗 10 人併發與耐久時均將 samples 設 1、growth 設 0。耐久循環為看板、Calendar、閒置 60 秒、斷線與恢復、重開 Quick，逐輪記 Node CPU、RSS、heap、連線借用與等候、查詢和請求，輸出 `output/health/<UUID>/samples.jsonl`。本機 CPU 包含測試協調成本，無正式 Cloud SQL CPU、掃描列數、暫存 I/O 或容器冷啟動資料。
+
+```powershell
+$env:PROJED_SOURCE_REVISION = git rev-parse HEAD
+$env:PROJED_RELEASE_ID = 'health-1213'
+npm.cmd run build:dev-139:cloud-run
+if ($LASTEXITCODE -ne 0) { throw 'HTTP build failed' }
+$env:PROJED_HEALTH_SAMPLES = '20'
+$env:PROJED_HEALTH_GROWTH_SAMPLES = '80'
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File qa/dev-139/s3/verify-isolated.ps1 -HealthOnly
+```
+
 <a id="login-callback-503"></a>
 
 ## DEV-139 · 登入回呼 503 與首個看板（2026-12-11）

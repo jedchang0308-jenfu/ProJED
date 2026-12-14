@@ -11,6 +11,7 @@
   "include": [
     "server/**/*.ts",
     "shared/dev139ManagedDatabase.mjs",
+    "shared/dev139MigrationPaths.mjs",
     "shared/dev139MeetingAudio.mjs",
     "shared/dev139DeploymentTarget.mjs"
   ],

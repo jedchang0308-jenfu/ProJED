@@ -95,6 +95,6 @@ export function useTagSync() {
       };
     }
 
-    void loadTags(activeWorkspaceId);
+    if (dataBackend !== 'http') void loadTags(activeWorkspaceId);
   }, [activeWorkspaceId, activeBoardId, workspaces, setTags, beginTagLoad, failTagLoad, loadTags]);
 }

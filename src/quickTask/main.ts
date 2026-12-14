@@ -998,7 +998,7 @@ void (async () => {
       else void refreshAuthAndSync();
     }
   };
-  const onOnline = () => { if (pageActive) { authRetryCount = 0; void refreshAuthAndSync(); } };
+  const onOnline = () => { if (pageActive && document.visibilityState === 'visible') { authRetryCount = 0; void refreshAuthAndSync(); } };
   const onOffline = () => clearRetryTimer();
   window.addEventListener('online', onOnline);
   window.addEventListener('offline', onOffline);

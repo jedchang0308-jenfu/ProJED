@@ -76,3 +76,38 @@ test('a retry with a long server delay stays bounded', async () => {
   await assert.rejects(client.request('/api/v1/workspaces'), { code: 'REQUEST_THROTTLED' });
   assert.equal(attempts, 1);
 });
+
+test('Calendar shares references only within the live actor and current in-flight read', async () => {
+  let calls = 0;
+  const client = new HttpApiClient(async () => { calls++; return response(); });
+  client.bindExpectedActor(actor);
+  const path = '/api/v1/calendar-subscriptions/references';
+  await Promise.all([client.request(path), client.request(path)]);
+  assert.equal(calls, 1);
+  await client.request(path);
+  assert.equal(calls, 2);
+  const stale = client.request(path);
+  client.bindExpectedActor({ accountId: 'account-b', contextId: 'session-b' });
+  await Promise.all([assert.rejects(stale, { code: 'ACTOR_CHANGED' }), client.request(path)]);
+  assert.equal(calls, 4);
+});
+
+test('queued board reads pass only trailing display preferences and never cross a write', async () => {
+  const started: string[] = [];
+  const pending: Array<() => void> = [];
+  const client = new HttpApiClient(input => {
+    started.push(String(input).slice('/api/v1/'.length));
+    return new Promise(resolve => pending.push(() => resolve(response())));
+  });
+  client.bindExpectedActor(actor);
+  const reads = ['first', 'second', 'preferences/layout', 'workspaces', 'change',
+    'origin-switch/config', 'workspaces/ws/boards/board/tasks'];
+  const done = Promise.all(reads.map(path => client.request('/api/v1/' + path, path === 'change' ? { method: 'POST' } : {})));
+  assert.equal(started.length, 2);
+  while (pending.length) {
+    pending.shift()!();
+    await yieldToTasks();
+  }
+  await done;
+  assert.deepEqual(started, [reads[0], reads[1], reads[3], reads[2], reads[4], reads[6], reads[5]]);
+});

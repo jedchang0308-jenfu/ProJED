@@ -6,6 +6,7 @@
   "include": [
     "scripts/dev139-data-migration.ts",
     "shared/dev139ManagedDatabase.mjs",
+    "shared/dev139MigrationPaths.mjs",
     "shared/dev139DeploymentTarget.mjs"
   ],
   "exclude": [

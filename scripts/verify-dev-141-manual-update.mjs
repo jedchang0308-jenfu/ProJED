@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 import { build } from 'vite';
 import { verifySafeAutoUpdate } from './lib/verify-safe-auto-update.mjs';
 import { retainVersionHistory } from './release/version-retention.mjs';
-import { verifyQuickUpgradeSources, runQuickBackendUpgrade } from './lib/dev139-quick-backend-upgrade.mjs';
+import { verifyQuickUpgradeSources, runQuickBackendUpgrade, verifyQuickUpgradeManifest } from './lib/dev139-quick-backend-upgrade.mjs';
 import { createQuickUpgradeApiProxy } from './lib/dev139-quick-upgrade-proxy.mjs';
 
 // Actual app bundles, shared Workbox worker, and one disposable browser profile.
@@ -394,7 +394,8 @@ try {
   for (const manifestPath of ['manifest.webmanifest', 'quick-task/manifest.webmanifest']) {
     const a = fs.readFileSync(path.join(artifacts.A, manifestPath));
     const b = fs.readFileSync(path.join(artifacts.B, manifestPath));
-    assert.ok(a.equals(b), 'Ordinary release must keep installation identity stable: ' + manifestPath);
+    if (backendUpgradeOnly) verifyQuickUpgradeManifest(manifestPath, JSON.parse(a), JSON.parse(b));
+    else assert.ok(a.equals(b), 'Ordinary release must keep installation identity stable: ' + manifestPath);
     for (const icon of JSON.parse(a).icons) {
       const iconPath = icon.src.replace(/^\//, '');
       assert.ok(fs.readFileSync(path.join(artifacts.A, iconPath)).equals(fs.readFileSync(path.join(artifacts.B, iconPath))), 'Installed icon changed: ' + iconPath);

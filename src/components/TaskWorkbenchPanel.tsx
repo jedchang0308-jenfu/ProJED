@@ -810,6 +810,8 @@ const TaskWorkbenchPanel: React.FC<{
   const activeBoardMembers = useMemberStore(state => state.boardMembers);
   const activeMembersLoadedWorkspaceId = useMemberStore(state => state.loadedWorkspaceId);
   const activeMembersLoadedBoardId = useMemberStore(state => state.loadedBoardId);
+  const memberError = useMemberStore(state => state.error);
+  const tagError = useTagStore(state => state.error);
   const activeTags = useTagStore(state => state.tags);
   const activeTagsLoadedWorkspaceId = useTagStore(state => state.loadedWorkspaceId);
   const inboxItems = useQuickCaptureStore(state => state.items);
@@ -1088,6 +1090,17 @@ const TaskWorkbenchPanel: React.FC<{
     const { workspaceId, boardId } = selectedBoardOption;
     let cancelled = false;
     setFilterOptionSource({ status: 'loading', identity: filterIdentity, workspaceId, boardId, workspaceMembers: [], boardMembers: [], tags: [] });
+    // The active HTTP board already loads these exact lists. Keep workspace
+    // members out of board filters, even for an administrator.
+    if (isHttpBackend && workspaceId === activeWorkspaceId && boardId === activeBoardId) {
+      if (memberError || tagError) {
+        setFilterOptionSource({ status: 'error', identity: filterIdentity, workspaceId, boardId, workspaceMembers: [], boardMembers: [], tags: [] });
+      } else if (scopedBoardMemberRefresh !== NO_BOARD_MEMBER_REFRESH && scopedTagRefresh !== NO_TAG_REFRESH) {
+        setFilterOptionSource({ status: 'ready', identity: filterIdentity, workspaceId, boardId,
+          workspaceMembers: [], boardMembers: [...scopedBoardMemberRefresh], tags: [...scopedTagRefresh] });
+      }
+      return;
+    }
     void loadBoardFilterOptions(workspaceId, boardId, {
       listBoardMembers: memberService.listBoardMembers,
       listTags: tagService.listByWorkspace,
@@ -1103,7 +1116,8 @@ const TaskWorkbenchPanel: React.FC<{
     return () => {
       cancelled = true;
     };
-  }, [filterIdentity, scopedBoardMemberRefresh, scopedTagRefresh, scopedWorkspaceMemberRefresh, selectedBoardOption]);
+  }, [filterIdentity, scopedBoardMemberRefresh, scopedTagRefresh, scopedWorkspaceMemberRefresh, selectedBoardOption,
+    activeWorkspaceId, activeBoardId, memberError, tagError]);
   const fallbackWorkspaceId = selectedBoardOption?.workspaceId || activeWorkspaceId || boardOptions[0]?.workspaceId || '';
   const scopedFilterOptions = filterOptionSource.identity === filterIdentity
     && filterOptionSource.workspaceId === selectedBoardOption?.workspaceId

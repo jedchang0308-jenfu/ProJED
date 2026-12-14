@@ -7,7 +7,7 @@ import {CURRENT_PRODUCTION_IDENTITY_PINS,type IdentityContractPin} from './ident
 import {MANAGED_MEETING_AUDIO_BUCKET} from '../shared/dev139MeetingAudio.mjs';
 import {createGoogleCloudMeetingProvider} from './googleCloudMeetingProvider.js';
 import {createGoogleCloudSpeechProvider} from './googleCloudSpeechProvider.js';
-import {createManagedMeetingAudioStorage} from './meetingAudioStorage.js';
+import {acquireMeetingJobSlot,createManagedMeetingAudioStorage,MEETING_JOB_TIMEOUT_MS} from './meetingAudioStorage.js';
 import {runMeetingBackgroundHost} from './meetingBackgroundHost.js';
 import {runMeetingAudioCleanupHost} from './meetingAudioCleanupWorker.js';
 import {createPostgresMeetingAudioCleanupRepository} from './meetingAudioCleanupRepository.js';
@@ -39,7 +39,7 @@ export function meetingAsrJobCheck(
 export async function meetingAsrJobMain(args:readonly string[]=process.argv.slice(2)):Promise<void>{
   if(args.length===1&&args[0]==='--check-only'){console.log(JSON.stringify(meetingAsrJobCheck()));return;}
   if(args.length!==0)throw new KernelError('CONFIG_INVALID','ASR Job arguments are invalid');
-  const jobDeadlineAtMs=Date.now()+600_000;
+  const jobDeadlineAtMs=Date.now()+MEETING_JOB_TIMEOUT_MS;
   const config=loadRuntimeConfig(process.env,{managedJob:true});
   if(config.env!=='managed'||config.entry!=='main')throw new KernelError('CONFIG_INVALID','ASR Job requires managed main transport');
   const expected:ExpectedMigration[]=config.profile.migrations.map(({version,path})=>{
@@ -47,15 +47,27 @@ export async function meetingAsrJobMain(args:readonly string[]=process.argv.slic
     if(config.binding.migrationSha256[path]!==checksum)throw new KernelError('CONFIG_INVALID','Migration source changed');
     return {version,checksum};
   });
-  const database=new RuntimeDatabase(config),controller=new AbortController();
+  const configuredBucket=process.env.PROJED_MEETING_AUDIO_BUCKET;
+  const getAccessToken=createServiceAccessTokenProvider();
+  const controller=new AbortController();
   const stop=()=>controller.abort();
   const timer=setTimeout(stop,Math.max(0,jobDeadlineAtMs-Date.now()));timer.unref();
   process.once('SIGTERM',stop);process.once('SIGINT',stop);
+  let slot: Awaited<ReturnType<typeof acquireMeetingJobSlot>> | undefined;
+  let pool: RuntimeDatabase | undefined;
   try{
+    slot=await acquireMeetingJobSlot({bucket:configuredBucket??'',getAccessToken,
+      execution:process.env.CLOUD_RUN_EXECUTION??''},controller.signal);
+    if(!slot){
+      // Queue state stays durable. The owner or the next scheduled run can consume it.
+      console.log(JSON.stringify({event:'projed_meeting_analysis_deferred',reason:'worker_active'}));
+      return;
+    }
+    if(controller.signal.aborted)return;
+    const database=new RuntimeDatabase(config);
+    pool=database;
     const auth=createRuntimeSessionAuth(config,database);
     await awaitDatabaseStartup(()=>database.assertRuntimeBoundary(expected,runtimeMigrationPolicy(auth.originSwitchCampaign)));
-    const configuredBucket=process.env.PROJED_MEETING_AUDIO_BUCKET;
-    const getAccessToken=createServiceAccessTokenProvider();
     const audioStorage=createManagedMeetingAudioStorage(configuredBucket,getAccessToken);
     const cleanupEnabled=audioStorage!==undefined;
     // Maintenance remains available without provider qualification or Session
@@ -96,7 +108,9 @@ export async function meetingAsrJobMain(args:readonly string[]=process.argv.slic
     if(summary.failures>0||cleanup.failures>0)process.exitCode=1;
   }finally{
     clearTimeout(timer);process.removeListener('SIGTERM',stop);process.removeListener('SIGINT',stop);
-    await database.end();
+    // Never hand the slot to another execution until the pool has drained.
+    await pool?.end();
+    await slot?.release();
   }
 }
 

@@ -89,10 +89,32 @@ async (page) => {
     const sharedBoard = (await references.json()).data.boards.find(board => board.appBoardId === 'board-shared');
     assert(sharedBoard, 'existing fixture has no Calendar shared-board reference');
     await openCalendar();
-    await page.locator('[data-calendar-subscription-create-new="true"]').click();
+    step = 'keep the filter button under the pointer as the preview becomes ready';
+    // Hold only the real preview reads. No response body or status is substituted.
+    const previewTasks = '**/api/v1/workspaces/*/boards/*/tasks';
+    let resume;
+    const gate = new Promise(resolve => { resume = resolve; });
+    const hold = async route => { await gate; await route.fallback(); };
+    await page.route(previewTasks, hold);
     const builder = page.locator('[data-calendar-subscription-builder="true"]');
-    await builder.locator('[data-calendar-subscription-filter-toggle="true"]').click();
+    const toggle = builder.locator('[data-calendar-subscription-filter-toggle="true"]');
+    try {
+      await page.locator('[data-calendar-subscription-create-new="true"]').click();
+      await page.locator('[data-calendar-subscription-save-block-reason="true"]').waitFor();
+      await toggle.hover();
+      await page.mouse.down();
+      resume();
+      await page.locator('[data-calendar-subscription-preview-source-state="ready"]').waitFor();
+      await page.locator('[data-calendar-subscription-submit="true"]:enabled').waitFor();
+    } finally {
+      resume();
+      await page.mouse.up();
+      await page.unroute(previewTasks, hold);
+    }
+    await builder.locator('[data-calendar-subscription-filter-panel="true"]').waitFor({ state: 'visible' });
     const boardSelect = builder.locator('[data-calendar-subscription-board-select="true"]');
+    step = 'select the shared board and verify the authorized event';
+    await boardSelect.locator('option[value="board-shared"]').waitFor({ state: 'attached' });
     const boardIds = await boardSelect.locator('option').evaluateAll(options => options.map(option => option.value));
     assert(boardIds.includes('board-shared'), 'normal Calendar builder has no shared-board option');
     for (const boardId of boardIds) {
@@ -190,6 +212,7 @@ async (page) => {
       name: finalName,
       filters: updated.filters,
       isActive: false,
+      filterClickSurvivedPreviewLoad: true,
       normalCreateReloadAndUpdate: true,
       sharedBoardOnly: true,
       anonymousIcsContainsSharedEvent: true,
