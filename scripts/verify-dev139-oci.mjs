@@ -407,8 +407,39 @@ try {
   docker(['exec', pgName, 'sed', '-i', `1ilocal jenfu_prod "${binding.iamLogins.runtime}" scram-sha-256`,
     '/var/lib/postgresql/data/pg_hba.conf']);
   docker(['exec', '--user', 'postgres', pgName, 'pg_ctl', 'reload', '-D', '/var/lib/postgresql/data']);
+  // Emulate only the worker's conditional object operations. Preserve the
+  // image CMD, metadata token exchange and actual PostgreSQL Unix socket.
+  const slotFixture = join(temp, 'asr-slot-fixture.mjs');
+  writeFileSync(slotFixture, `
+    import assert from 'node:assert/strict';
+    const original = globalThis.fetch;
+    const name = '_runtime/meeting-analysis-slot-v1';
+    let state = 'empty';
+    globalThis.fetch = async (input, init) => {
+      const url = new URL(input);
+      if (url.hostname !== 'storage.googleapis.com') return original(input, init);
+      const path = '/storage/v1/b/${MANAGED_MEETING_AUDIO_BUCKET}/o';
+      if (state === 'empty' && init.method === 'POST') {
+        assert.equal(url.pathname, '/upload' + path);
+        assert.equal(url.searchParams.get('name'), name);
+        assert.equal(url.searchParams.get('ifGenerationMatch'), '0');
+        state = 'held';
+        return Response.json({name, generation: '1234', timeCreated: new Date().toISOString()});
+      }
+      assert.equal(state, 'held');
+      assert.equal(init.method, 'DELETE');
+      assert.equal(decodeURIComponent(url.pathname), path + '/' + name);
+      assert.equal(url.searchParams.get('ifGenerationMatch'), '1234');
+      state = 'released';
+      return new Response(null, {status: 204});
+    };
+    process.on('exit', () => { if (state !== 'released') process.exitCode = 1; });
+  `, { mode: 0o444 });
   const asrMaintenance = runOwnedContainer('asr-job-maintenance', ['--read-only', '--tmpfs', '/tmp:rw,noexec,nosuid,size=16m',
     ...socketMount, ...bindingMount(),
+    '--mount', `type=bind,src=${slotFixture},dst=/verification/asr-slot-fixture.mjs,readonly`,
+    '--env', 'NODE_OPTIONS=--import=/verification/asr-slot-fixture.mjs',
+    '--env', 'CLOUD_RUN_EXECUTION=projed-meeting-analysis-local',
     ...sessionFixtureEnv.flatMap(value=>['--env',value]),
     '--env', 'PROJED_ENV=managed', '--env', 'PROJED_APP_ENTRY=main',
     '--env', 'PROJED_RUNTIME_BINDING_FILE=/verification/binding.json',
