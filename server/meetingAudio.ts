@@ -87,12 +87,9 @@ export async function settleMeetingAudioWrite(database:RuntimeDatabase,config:Ru
   }
 }
 
-export class MeetingAudioService {
-  constructor(private readonly database:RuntimeDatabase,private readonly config:RuntimeConfig,private readonly storage:MeetingAudioStorage){}
-
-  async reserve(actor:ServerActorV1,body:Record<string,unknown>,signal:AbortSignal){
+/** Shared native reservation, composable with an operation receipt in one transaction. */
+export async function reserveMeetingAudio(port:ActorQueryPort,body:Record<string,unknown>){
     const id=requireUuid(body.captureId,'captureId'),version=requirePositiveVersion(body.expectedSourceVersion);
-    return runActorTransaction(this.database,this.config,actor,async port=>{
       const capture=await captureScope(port,id,version),input=normalizeMeetingAudioReservation(id,version,body);
       const existing=await port.query<AudioSegment>(`SELECT * FROM projed_core.meeting_capture_segments
         WHERE capture_id=$1::uuid AND source_version=$2 AND segment_index=$3`,[id,version,input.segmentIndex]);
@@ -127,7 +124,13 @@ export class MeetingAudioService {
         uploadUrl:`/api/v1/meeting-audio/${segment.id}`,token:null,signedUrl:null,
         expiresAt:segment.upload_token_expires_at?.getTime()??0,uploadState:segment.upload_state,
         alreadyVerified:segment.upload_state==='verified',sha256:segment.sha256,bytes:Number(segment.bytes)};
-    },{signal});
+}
+
+export class MeetingAudioService {
+  constructor(private readonly database:RuntimeDatabase,private readonly config:RuntimeConfig,private readonly storage:MeetingAudioStorage){}
+
+  async reserve(actor:ServerActorV1,body:Record<string,unknown>,signal:AbortSignal){
+    return runActorTransaction(this.database,this.config,actor,port=>reserveMeetingAudio(port,body),{signal});
   }
 
   private async prepare(actor:ServerActorV1,id:string,version:number,signal:AbortSignal,

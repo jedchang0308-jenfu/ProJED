@@ -4,6 +4,7 @@ import { CLOUD_RUN_TARGET as c, renderProjedCloudRun } from './dev139-cloud-run-
 import { MANAGED_DATABASE } from '../../shared/dev139ManagedDatabase.mjs';
 import { MANAGED_MEETING_AUDIO_BUCKET } from '../../shared/dev139MeetingAudio.mjs';
 import { readyTemplateRevision, renderAnalysisJobUpdate } from './dev139-analysis-job-update.mjs';
+import { productionAiEnvironment } from '../../shared/projedAiDeployment.mjs';
 
 const root = `projects/${c.project}/locations/${c.region}`;
 export const service = root + '/services/' + c.service;
@@ -75,12 +76,33 @@ function buildPair(input) {
   app.image = webImage;
   const row = env(app, 'PROJED_RUNTIME_BINDING_JSON');
   const oldBinding = JSON.parse(row.value);
-  const binding = { ...oldBinding, staticFixtureSha256 };
+  if(Object.keys(oldBinding.migrationSha256).length===61){
+    guard(release.aiConnection==='disabled'&&release.binding!==undefined,'stage compatible disabled binary first');
+  }
+  const binding = release.binding === undefined ? { ...oldBinding, staticFixtureSha256 } : copy(release.binding);
+  guard(binding.staticFixtureSha256===staticFixtureSha256,'candidate static binding');
+  if(release.binding!==undefined) {
+    // Validate using the same source-owned formal renderer, then permit only a
+    // forward migration suffix on the same database, roles and IAM logins.
+    renderProjedCloudRun({deploymentScope:'candidate',entryStage:'direct',
+      sourceRevision,releaseId,binding,runtimeImage:webImage,analysisImage,
+      audioBucket:MANAGED_MEETING_AUDIO_BUCKET,jobsImage:c.repository+'/projed-prod-jobs@sha256:'+'0'.repeat(64)});
+    const withoutSchema=value=>Object.fromEntries(Object.entries(value).filter(([key])=>!['profileSha256','migrationSha256','staticFixtureSha256'].includes(key)));
+    guard(equal(withoutSchema(binding),withoutSchema(oldBinding))
+      &&Object.entries(oldBinding.migrationSha256).every(([path,hash])=>binding.migrationSha256[path]===hash),'schema binding drift');
+  }
   row.value = JSON.stringify(binding);
+  if(release.aiConnection!==undefined) {
+    guard(base.analysisEntryStage==='direct','AI requires canonical direct origins');
+    const flags=productionAiEnvironment(release.aiConnection);
+    app.env=app.env.filter(item=>!flags.some(flag=>flag.name===item.name));
+    app.env.push(...flags);
+  }
   // Pin the previous Job shape before the first change and retain it for rollback.
   const entryStage = base.analysisEntryStage === undefined ? 'legacy' : base.analysisEntryStage;
   guard(entryStage === 'legacy' || entryStage === 'direct', 'analysis baseline');
   const originalJob = renderProjedCloudRun({ deploymentScope: 'candidate', entryStage,
+    ...(Object.keys(oldBinding.migrationSha256).length===61?{migrationStage:'pre-ai'}:{}),
     sourceRevision: base.sourceRevision, releaseId: base.releaseId, binding: oldBinding,
     runtimeImage: base.webImage, analysisImage: base.analysisImage, audioBucket: MANAGED_MEETING_AUDIO_BUCKET,
     jobsImage: c.repository + '/projed-prod-jobs@sha256:' + '0'.repeat(64) }).jobs.analysis;

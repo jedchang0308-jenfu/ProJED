@@ -3,6 +3,9 @@ import { loadRuntimeConfig, sha256 } from '../../server/config.js';
 import { RuntimeDatabase } from '../../server/db.js';
 import { createKernelHttpServer } from '../../server/http.js';
 import { createLocalAuth } from './auth.js';
+import {createLocalAiOptions} from './ai.js';
+import {createDev023RuntimeStorage} from '../ai/local-storage.js';
+import {createExternalInvitationServices} from '../../server/externalBoardInvites.js';
 import type { CentralBinding } from './central-handoff.js';
 
 if (!process.send || process.env.K_SERVICE || process.env.K_REVISION || process.env.NODE_ENV === 'production') {
@@ -35,7 +38,9 @@ process.on('message', value => {
     const database = new RuntimeDatabase(config);
     cleanup = () => database.end();
     await database.assertRuntimeBoundary(expected);
-    const http = createKernelHttpServer(config, database, expected, createLocalAuth(config, database, message.origin!, message.central));
+    const http = createKernelHttpServer(config, database, expected, {...createLocalAuth(config, database, message.origin!, message.central),
+      ai:createLocalAiOptions(database,message.origin!),meetingAudioStorage:await createDev023RuntimeStorage(config),
+      ...(process.env.PROJED_EXTERNAL_INVITATION_ORIGIN?createExternalInvitationServices(process.env):{})});
     const address = await http.listen();
     cleanup = http.shutdown;
     if (!closing && process.connected) process.send!({ type: 'ready', ...address });

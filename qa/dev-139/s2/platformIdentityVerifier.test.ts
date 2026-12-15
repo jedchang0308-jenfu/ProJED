@@ -229,6 +229,12 @@ test('exact v4 issuer/audience and out-of-band manifest pin fail closed on misma
   assert.deepEqual(pinMismatch.calls(), { exchangeCalls: 1, readForHandoffCalls: 1, mappingCalls: 0 });
 });
 
+test('native verifier preserves no-admission403 without resolving or synthesizing an identity',async()=>{
+  const subject=consumerHarness({rows:[]});
+  await assert.rejects(subject.consumer.consumeVerified(EXCHANGE_INPUT,'main'),error=>error instanceof KernelError&&error.code==='ACCESS_DENIED'&&error.httpStatus===403);
+  assert.deepEqual(subject.calls(),{exchangeCalls:1,readForHandoffCalls:1,mappingCalls:0});
+});
+
 test('current state pair, Google subject, mapping revision, epoch, barrier, or freshness drift denies before mapping', async () => {
   const cases: Array<[string, Record<string, unknown>, string]> = [
     ['identity pair', { identity_subject: 'other-firebase-uid' }, 'IDENTITY_STATE_UNAVAILABLE'],

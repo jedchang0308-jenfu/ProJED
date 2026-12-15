@@ -1,6 +1,6 @@
 import type { IncomingMessage } from 'node:http';
 
-import { runActorTransaction, type ServerActorV1 } from './actorTransaction.js';
+import { runActorTransaction, type ActorQueryPort,type ServerActorV1 } from './actorTransaction.js';
 import type { RuntimeConfig } from './config.js';
 import type { RuntimeDatabase } from './db.js';
 import type { TrustedSessionActorResolver } from './domainReadHttp.js';
@@ -84,7 +84,13 @@ export async function readSessionProfile(
   expiresAtMs = actor.expiresAtMs,
   rememberedDevice?: true,
 ) {
-  return runActorTransaction(database, config, actor, async (port) => {
+  return runActorTransaction(database, config, actor, port=>readOrUpdateSessionProfile(port,actor,displayName,expiresAtMs,rememberedDevice),{readOnly:displayName===undefined});
+}
+export function normalizeSessionDisplayName(value:unknown):string{
+  if(typeof value!=='string'||!value.trim()||value.length>120)throw new KernelError('DOMAIN_DATA_INVALID','displayName is invalid',400);
+  return value.trim();
+}
+export async function readOrUpdateSessionProfile(port:ActorQueryPort,actor:ServerActorV1,displayName?:string,expiresAtMs=actor.expiresAtMs,rememberedDevice?:true){
     const result = displayName === undefined
       ? await port.query<SessionProfileRow>(`
           SELECT id::text, email, display_name,
@@ -101,7 +107,6 @@ export async function readSessionProfile(
         `, [displayName]);
     if (result.rows.length !== 1) throw new KernelError('ACTOR_INVALID', 'Session profile is unavailable', 401);
     return profileData(result.rows[0]!, actor, expiresAtMs, rememberedDevice);
-  }, { readOnly: displayName === undefined });
 }
 
 export function createSessionHttpDispatcher(
@@ -169,12 +174,10 @@ export function createSessionHttpDispatcher(
       }
       assertExpectedActor(request, actor);
       const body = await readJsonBody(request);
-      if (Object.keys(body).some(key => key !== 'displayName')
-          || typeof body.displayName !== 'string'
-          || body.displayName.trim() === ''
-          || body.displayName.length > 120) {
+      if (Object.keys(body).some(key => key !== 'displayName')) {
         throw new KernelError('DOMAIN_DATA_INVALID', 'displayName is invalid', 400);
       }
+      const displayName=normalizeSessionDisplayName(body.displayName);
       const sessionInfo = resolveSessionInfo ? await resolveSessionInfo(request, actor) : undefined;
       const expiresAtMs = sessionInfo?.expiresAtMs ?? actor.expiresAtMs;
       if (!Number.isSafeInteger(expiresAtMs) || (actor.localSessionPolicy!=='local-unbounded'&&expiresAtMs <= Date.now())) {
@@ -183,7 +186,7 @@ export function createSessionHttpDispatcher(
       return {
         matched: true,
         status: 200,
-        body: { data: await readSessionProfile(database, config, actor, body.displayName.trim(), expiresAtMs, sessionInfo?.rememberedDevice) },
+        body: { data: await readSessionProfile(database, config, actor, displayName, expiresAtMs, sessionInfo?.rememberedDevice) },
         ...(sessionInfo?.setCookie ? { headers: { 'set-cookie': sessionInfo.setCookie } } : {}),
       };
     } catch (error) {

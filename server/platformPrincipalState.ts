@@ -74,6 +74,12 @@ export interface PlatformPrincipalStateReader {
   readForHandoff(handoff: unknown): Promise<VerifiedProjedHandoffPrincipalState>;
 }
 
+/** A successful pinned native reader found no admitted identity. No identity
+ * is synthesized, and dependency/shape failures never use this verdict. */
+export class PlatformPrincipalNotAdmittedError extends KernelError {
+  constructor() { super('ACCESS_DENIED', 'Principal is not admitted to ProJED', 403); }
+}
+
 function unavailable(): never {
   throw new KernelError('IDENTITY_STATE_UNAVAILABLE', 'Platform principal state cannot be confirmed', 503);
 }
@@ -318,7 +324,14 @@ export function createPlatformPrincipalStateReader(
     } catch {
       return unavailable();
     }
-    if (!result || !Array.isArray(result.rows) || result.rows.length !== 1) unavailable();
+    if (!result || !Array.isArray(result.rows)) unavailable();
+    if (result.rows.length === 0) {
+      const completedAtMs = now();
+      if (!Number.isSafeInteger(completedAtMs) || completedAtMs < startedAtMs
+          || completedAtMs - startedAtMs > PLATFORM_PRINCIPAL_STATE_MAX_READ_AGE_MS) unavailable();
+      throw new PlatformPrincipalNotAdmittedError();
+    }
+    if (result.rows.length !== 1) unavailable();
     const state = parseStateRow(result.rows[0], identity);
     let completedAtMs = now();
     const stateReadAtMs = parseIsoTimestamp(state.readAt);

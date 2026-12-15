@@ -1,7 +1,12 @@
 import dayjs from 'dayjs';
-import { serializeTaskMention } from './recordContentMentions';
+import { serializeTaskMention } from './recordContentMentions.js';
 
 export const MEETING_TASK_DISCUSSION_HEADING = '## 任務討論';
+export const NUMBERED_MEETING_TASK_DISCUSSION_HEADING = '2. 任務討論與結論';
+
+/** Both native document generations; provider quality still forbids Markdown output. */
+export const isMeetingTaskDiscussionHeading=(line:string)=>/^#{2,3}\s+任務討論$/.test(line.trim())||line.trim()===NUMBERED_MEETING_TASK_DISCUSSION_HEADING;
+export const isMeetingDiscussionSectionBoundary=(line:string)=>/^#{1,3}\s+/.test(line.trim())||/^\d+\.\s+/.test(line.trim());
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 

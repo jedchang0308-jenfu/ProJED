@@ -1,5 +1,5 @@
-import type { ActivityEvent, ActivityEventListQuery, EditableKnowledgeRecord, KnowledgeRecordInput } from '../types';
-import { extractProjectChangeImportEvidenceBlocks, wrapProjectChangeImportContent } from './projectChangeImport';
+import type { ActivityEvent, ActivityEventListQuery, EditableKnowledgeRecord, KnowledgeRecordInput } from '../types/index.js';
+import { extractProjectChangeImportEvidenceBlocks, wrapProjectChangeImportContent } from './projectChangeImport.js';
 
 export const MEETING_PROJECT_CHANGE_IMPORT_METADATA_KEY = 'meetingProjectChangeImport';
 

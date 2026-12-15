@@ -8,3 +8,11 @@ db/migrations/0061_remembered_device_continuity_v1.sql text eol=lf
 scripts/local-host/session-policy-v1.sql text eol=lf
 scripts/local-host/central-authority-v2.sql text eol=lf
 qa/dev-139/local-host/*.sql text eol=lf
+db/migrations/0060_ai_connections_v1.sql text eol=lf
+db/migrations/0061_session_control_empty_context_v1.sql text eol=lf
+db/migrations/0062_ai_effect_receipts_v1.sql text eol=lf
+scripts/ai/*.sql text eol=lf
+vendor/ai-app-v1/local-workload.mjs text eol=lf
+
+db/migrations/0063_ai_session_continuity_compat_v1.sql text eol=lf
+scripts/local-host/session-policy-ai-v2.sql text eol=lf

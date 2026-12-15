@@ -29,12 +29,12 @@ const NODE_TYPES = new Set(['group', 'milestone', 'task']);
 const TAG_COLORS = new Set(['green', 'yellow', 'orange', 'red', 'purple', 'blue', 'sky', 'lime', 'pink', 'black', 'gray']);
 const SIDES = new Set(['start', 'end']);
 const MODES = new Set(['copy_to_new_board', 'replace_current_board']);
-const INCLUDED_DOMAINS = [
+export const INCLUDED_DOMAINS = [
   '看板名稱', '進行中與封存任務', '任務說明與詳細筆記', '父子階層與排序',
   '任務依賴', '任務使用的工作區標籤', '追蹤副本與投影位置',
 ];
-const INCLUDED_DOMAINS_V2 = INCLUDED_DOMAINS.slice(0, -1);
-const EXCLUDED_DOMAINS = [
+export const INCLUDED_DOMAINS_V2 = INCLUDED_DOMAINS.slice(0, -1);
+export const EXCLUDED_DOMAINS = [
   '工作區成員與看板權限', '會議與工作紀錄', '附件與外部檔案',
   '行事曆訂閱與連結金鑰', '稽核、活動與 RAG 衍生資料', '其他工作區與看板',
 ];

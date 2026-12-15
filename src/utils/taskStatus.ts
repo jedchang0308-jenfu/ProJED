@@ -1,5 +1,5 @@
 import dayjs, { type Dayjs } from 'dayjs';
-import type { TaskNode, TaskStatus } from '../types';
+import type { TaskNode, TaskStatus } from '../types/index.js';
 
 export const MANUAL_TASK_STATUSES = ['todo', 'in_progress', 'onhold', 'completed'] as const;
 
@@ -27,7 +27,7 @@ export const normalizeManualTaskStatus = (
 );
 
 export const isTaskOverdue = (
-  task: Pick<TaskNode, 'endDate' | 'isArchived' | 'status'> | null | undefined,
+  task: Partial<Pick<TaskNode, 'endDate' | 'isArchived' | 'status'>> | null | undefined,
   now: Dayjs = dayjs(),
 ) => {
   if (!task || task.isArchived || normalizeManualTaskStatus(task.status) === 'completed' || !task.endDate) {

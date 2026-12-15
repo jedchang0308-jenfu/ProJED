@@ -1,13 +1,13 @@
-import type { ActivityEvent, ActivityEventType, TaskNode } from '../types';
-import { extractTaskMentionIds } from './recordContentMentions';
+import type { ActivityEvent, ActivityEventType, TaskNode } from '../types/index.js';
+import { extractTaskMentionIds } from './recordContentMentions.js';
 import {
   filterMeetingSynthesisActivities,
   isLowValueMeetingActivitySummary,
   type MeetingSynthesisActivity,
   type MeetingSynthesisInput,
   type MeetingSynthesisTask,
-} from './meetingRecordSynthesis';
-import { summarizeTaskActivity, type ActivitySummaryResolvers } from './meetingActivitySummary';
+} from './meetingRecordSynthesis.js';
+import { summarizeTaskActivity, type ActivitySummaryResolvers } from './meetingActivitySummary.js';
 
 export type ProjectChangeScope = 'board' | 'workspace';
 
@@ -176,7 +176,7 @@ export const normalizeProjectChangeImportEvidence = (content: string) => {
   const evidenceLines: string[] = [];
 
   for (let index = 0; index < sourceLines.length; index += 1) {
-    const sourceLine = sourceLines[index];
+    const sourceLine = sourceLines[index]!;
     const isTaskHeading = /^2\.\d+(?:\.\d+)*\s+/.test(sourceLine.trim()) && sourceLine.includes('](task:');
     if (!isTaskHeading) {
       const normalized = normalizeRenderedMeetingLineAsEvidence(sourceLine);
@@ -186,7 +186,7 @@ export const normalizeProjectChangeImportEvidence = (content: string) => {
 
     const taskEvidence = [normalizeRenderedMeetingLineAsEvidence(sourceLine)].filter(Boolean);
     while (index + 1 < sourceLines.length) {
-      const nextLine = sourceLines[index + 1];
+      const nextLine = sourceLines[index + 1]!;
       const nextTrimmed = nextLine.trim();
       if (/^2\.\d+(?:\.\d+)*\s+/.test(nextTrimmed) || isMeetingSectionHeading(nextTrimmed)) break;
       index += 1;

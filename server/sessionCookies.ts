@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { isIP } from 'node:net';
+import {createHash} from 'node:crypto';
 
 import { KernelError } from './errors.js';
 
@@ -147,6 +148,16 @@ function maxAgeSeconds(input: SetSessionCookieInput): number {
 function attributes(secure: boolean): string {
   return `Path=/; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`;
 }
+/** Browsers share cookies across ports. Namespace only configured loopback
+ * development origins; production/Hosting retains its compatible __session. */
+export function sessionCookieName(context:SessionCookieContext):string {
+  secureAttribute(context);
+  if(context.localSessionMode)return cookieName(context.localSessionMode);
+  const origin=new URL(context.publicOrigin);
+  return context.environment!=='production'&&isLoopback(origin.hostname)
+    ? '__projed_local_'+createHash('sha256').update(context.publicOrigin).digest('hex').slice(0,16)
+    : COOKIE_NAME;
+}
 
 function cookieName(mode?: 'solo' | 'joint'): string {
   return mode ? `__projed_session_${mode}` : COOKIE_NAME;
@@ -163,7 +174,7 @@ export function setSessionCookie(input: SetSessionCookieInput): string {
   const secure = secureAttribute(input);
   const value = cookieValue({ sessionToken: input.sessionToken, loginToken: input.loginToken });
   const maxAge = maxAgeSeconds(input);
-  return `${cookieName(input.localSessionMode)}=${value}; ${attributes(secure)}; Max-Age=${maxAge}`;
+  return `${sessionCookieName(input)}=${value}; ${attributes(secure)}; Max-Age=${maxAge}`;
 }
 
 /** Returns a clearing cookie with the same host-only path/security scope. */
@@ -171,16 +182,19 @@ export function clearSessionCookie(context: SessionCookieContext): string {
   if (!isRecord(context as unknown as Record<string, unknown>)
       || !hasOnlyKeys(context as unknown as Record<string, unknown>, ['environment', 'publicOrigin', 'localSessionMode'])) invalidConfig();
   const secure = secureAttribute(context);
-  return `${cookieName(context.localSessionMode)}=; ${attributes(secure)}; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT`;
+  return `${sessionCookieName(context)}=; ${attributes(secure)}; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT`;
 }
 
 /** Reads only request.headers.cookie and returns opaque tokens for store lookup. */
-export function parseSessionCookie(request: SessionCookieRequest, localSessionMode?: 'solo' | 'joint'): SessionCookieTokens {
+export function parseSessionCookie(request: SessionCookieRequest, contextOrMode?: SessionCookieContext | 'solo' | 'joint'): SessionCookieTokens {
+  const context=typeof contextOrMode==='object'?contextOrMode:undefined;
+  const localSessionMode=context?context.localSessionMode:contextOrMode as 'solo'|'joint'|undefined;
+  const expectedName=context?sessionCookieName(context):cookieName(localSessionMode);
   if(localSessionMode!==undefined&&localSessionMode!=='solo'&&localSessionMode!=='joint')invalidIdentity();
   const header = request.headers.cookie;
   if (header === undefined || header === '') return Object.freeze({});
   if (typeof header !== 'string') invalidIdentity();
-  if (/[\u0000-\u001f\u007f,]/u.test(header)) invalidIdentity();
+  if (header.includes(',')||Array.from(header).some(c=>c.charCodeAt(0)<32||c.charCodeAt(0)===127)) invalidIdentity();
 
   let session: SessionCookieTokens | undefined;
   let legacy: SessionCookieTokens | undefined;
@@ -194,7 +208,7 @@ export function parseSessionCookie(request: SessionCookieRequest, localSessionMo
     const value = part.slice(equalsAt + 1);
     if (!COOKIE_NAME_RE.test(name)) invalidIdentity();
     if (name === '__projed_session_solo' || name === '__projed_session_joint') localNamespaceSeen=true;
-    if (name === cookieName(localSessionMode)) {
+    if (name === expectedName) {
       if (session !== undefined) invalidIdentity();
       session = parseCookieValue(value);
     } else if (localSessionMode && name === COOKIE_NAME) {

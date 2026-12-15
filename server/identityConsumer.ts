@@ -4,6 +4,7 @@ import { MANAGED_SSO_BROKER_ORIGIN } from '../shared/dev139DeploymentTarget.mjs'
 import { validateServerActor, type ServerActorV1 } from './actorTransaction.js';
 import type { AppEntry } from './config.js';
 import { KernelError } from './errors.js';
+import { PlatformPrincipalNotAdmittedError } from './platformPrincipalState.js';
 
 export interface IdentityContractPin {
   readonly contractVersion: string;
@@ -172,6 +173,7 @@ export class IdentityConsumer {
     try {
       identity = Object.freeze({ ...await this.#dependencies.verifier.verify(input) });
     } catch (error) {
+      if (error instanceof PlatformPrincipalNotAdmittedError) throw error;
       if (error instanceof KernelError
           && (error.code === 'IDENTITY_INVALID'
             || error.code === 'IDENTITY_STATE_UNAVAILABLE'

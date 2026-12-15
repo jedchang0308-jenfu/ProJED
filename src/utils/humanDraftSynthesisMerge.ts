@@ -1,10 +1,10 @@
-import { TASK_MENTION_PATTERN } from './recordContentMentions';
+import { TASK_MENTION_PATTERN } from './recordContentMentions.js';
 import {
   PROJECT_CHANGE_IMPORT_BLOCK_END,
   PROJECT_CHANGE_IMPORT_BLOCK_START,
   PROJECT_CHANGE_IMPORT_BLOCK_TITLE,
   mergeProjectChangeImportBlocks,
-} from './projectChangeImport';
+} from './projectChangeImport.js';
 
 type HumanDraftEvidence = {
   text: string;

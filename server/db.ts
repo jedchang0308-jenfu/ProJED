@@ -132,7 +132,7 @@ export class RuntimeDatabase {
     }
     if (this.#config.binding.localRuntimeLogin !== undefined) {
       try {
-        if (this.#config.env !== 'disposable' || this.#config.binding.databaseName !== 'jenfu_local_shared_daily'
+        if (this.#config.env !== 'disposable' || !['jenfu_local_shared_daily','jenfu_local_dev023'].includes(this.#config.binding.databaseName)
           || this.#config.binding.localRuntimeLogin !== 'projed_local_runtime_login') throw new Error('Wrong local binding');
         const identity = (await client.query(`SELECT session_user::text AS login,
           login.rolcanlogin AND NOT(login.rolsuper OR login.rolbypassrls OR login.rolcreatedb OR login.rolcreaterole) AS safe_login,
@@ -184,7 +184,7 @@ export class RuntimeDatabase {
       const ledger = await lease.client.query<{ version: string; checksum: string }>(
         'SELECT version, checksum FROM projed_core.schema_migrations ORDER BY version',
       );
-      if (!migrationLedgerMatches(ledger.rows, accepted)) {
+      if (!migrationLedgerMatches(ledger.rows, accepted.map(rows=>[...rows].sort((a,b)=>a.version<b.version?-1:a.version>b.version?1:0)))) {
         throw new KernelError('DB_BOUNDARY_INVALID', 'Migration ledger mismatch', 503);
       }
     } catch (error) {
@@ -218,7 +218,7 @@ export class RuntimeDatabase {
       `, [
         this.#config.binding.databaseName,
         this.#config.binding.runtimeRole,
-        JSON.stringify(accepted.map(ledger => ledger.map(({ version, checksum }) => [version, checksum]))),
+        JSON.stringify(accepted.map(ledger => [...ledger].sort((a,b)=>a.version<b.version?-1:a.version>b.version?1:0).map(({ version, checksum }) => [version, checksum]))),
       ]);
       releaseAttempted = true;
       lease.release();

@@ -40,6 +40,7 @@ import type {MeetingUploadRepository} from './meetingUpload.js';
 import type {createMeetingJobDispatcher} from './meetingJobDispatch.js';
 import { createMeetingAudioHttpDispatcher } from './meetingAudioHttp.js';
 import type { MeetingAudioStorage } from './meetingAudioStorage.js';
+import {createAiHttpDispatcher, type AiHttpOptions} from './aiHttp.js';
 
 const CONTENT_TYPES: Record<string, string> = {
   '.css': 'text/css; charset=utf-8',
@@ -164,10 +165,12 @@ export interface KernelHttpServer {
 }
 
 export interface KernelHttpOptions {
+  readonly ai?: AiHttpOptions;
   readonly readLocalCalendarAdministration?: import('./calendarFeedTransaction.js').LocalCalendarAdministrationReader;
   readonly originSwitchCampaign?: OriginSwitchConfig | null;
   readonly prepareLegacyEntry?: PrepareLegacyEntryRequest;
   readonly publishExternalInvitation?: import('./externalBoardInvites.js').ExternalInvitationPublisher;
+  readonly readExternalInvitationPublication?: import('./aiInvitations.js').InvitationPublicationReader;
   readonly meetingUploads?:MeetingUploadRepository|null;
   readonly meetingJobDispatcher?:ReturnType<typeof createMeetingJobDispatcher>;
   readonly meetingAudioStorage?:MeetingAudioStorage;
@@ -239,7 +242,9 @@ export function createKernelHttpServer(
   expectedMigrations: readonly ExpectedMigration[],
   options: KernelHttpOptions = {},
 ): KernelHttpServer {
-  const migrationPolicy = runtimeMigrationPolicy(options.originSwitchCampaign);
+  const migrationPolicy = runtimeMigrationPolicy(options.originSwitchCampaign,options.ai!==undefined);
+  const dispatchAi = createAiHttpDispatcher(config,database,options.ai,options.meetingAudioStorage,
+    {publisher:options.publishExternalInvitation,readPublication:options.readExternalInvitationPublication,uploads:options.meetingUploads});
   let shuttingDown = false;
   const prepareLegacyEntry = options.prepareLegacyEntry ?? createLegacyEntryRequestPreparer(null);
   const dispatchSession = createSessionHttpDispatcher(
@@ -280,6 +285,8 @@ export function createKernelHttpServer(
       return;
     }
     const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+    const ai = await dispatchAi(request,requestId);
+    if(ai.matched){json(response,ai.status ?? 500,ai.body,requestId);return;}
     if (url.pathname === '/health/live') {
       if (request.method !== 'GET') json(response, 405, { code: 'METHOD_NOT_ALLOWED', requestId }, requestId);
       else json(response, 200, { status: 'ok' }, requestId);

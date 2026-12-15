@@ -5,6 +5,7 @@ import ts from 'typescript';
 
 const tempRoot = join(process.cwd(), 'node_modules', '.cache', 'verify-dev-012');
 const sources = [
+  'src/utils/recordTaskMentionSyntax.ts',
   'src/utils/recordContentMentions.ts',
   'src/utils/meetingActivitySummary.ts',
   'src/utils/meetingRecordSynthesis.ts',
@@ -282,6 +283,7 @@ const noopResult = synthesis.buildDeterministicMeetingSynthesis({
 assert('no-op activity does not create a task section', !noopResult.content.includes('無變更任務'));
 
 const storeSource = readFileSync('src/store/useRecordStore.ts', 'utf8');
+const projectionSource = readFileSync('src/utils/meetingSynthesisProjection.ts','utf8');
 for (const forbiddenSource of [
   'status: node?.status',
   'description: node?.description',
@@ -291,9 +293,9 @@ for (const forbiddenSource of [
 ]) {
   assert(`source package should not pass static task metadata: ${forbiddenSource}`, !storeSource.includes(forbiddenSource));
 }
-assert('store persists meeting synthesis trace metadata', storeSource.includes('meetingSynthesis: createMeetingSynthesisTraceMetadata('));
+assert('store persists meeting synthesis trace metadata', storeSource.includes('projectMeetingSynthesisDraft(preservedDraft,synthesisSourceDraft.content,result)') && projectionSource.includes('meetingSynthesis:createMeetingSynthesisTraceMetadata('));
 assert('store reuses original source for idempotent repeat synthesis', storeSource.includes('getMeetingSynthesisSourceDraft(preservedDraft)'));
-assert('store blocks post-merge integrity regressions', storeSource.includes('getMeetingSynthesisMergeViolations(result.content, mergedContent)'));
+assert('store blocks post-merge integrity regressions', projectionSource.includes('getMeetingSynthesisMergeViolations(result.content,mergedContent)') && projectionSource.includes('if(violations.length)throw'));
 
 const serviceSource = readFileSync('src/services/meetingSynthesisService.ts', 'utf8');
 assert('client sends required contract version', serviceSource.includes('requiredContractVersion: MEETING_SYNTHESIS_CONTRACT_VERSION'));

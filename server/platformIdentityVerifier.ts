@@ -8,6 +8,7 @@ import {
 } from './platformHandoff.js';
 import {
   PLATFORM_PRINCIPAL_STATE_MAX_READ_AGE_MS,
+  PlatformPrincipalNotAdmittedError,
   verifyProjedHandoffPrincipalState,
   type PlatformPrincipalStateReader,
 } from './platformPrincipalState.js';
@@ -70,6 +71,7 @@ function parseTimestamp(value: string): number {
 }
 
 function mapDependencyFailure(error: unknown): never {
+  if (error instanceof PlatformPrincipalNotAdmittedError) throw error;
   if (error instanceof KernelError
       && (error.code === 'IDENTITY_INVALID'
         || error.code === 'IDENTITY_STATE_UNAVAILABLE'

@@ -16,9 +16,10 @@ import type {
 } from '../../../server/appSessionStore.js';
 import type { PlatformHandoffBinding } from '../../../server/platformHandoff.js';
 import { PLATFORM_PROJED_PRINCIPAL_STATE_CONTRACT, type PlatformPrincipalState } from '../../../server/platformPrincipalState.js';
-import { parseSessionCookie, setSessionCookie } from '../../../server/sessionCookies.js';
+import { parseSessionCookie, setSessionCookie, sessionCookieName } from '../../../server/sessionCookies.js';
 
 const MAIN_ORIGIN = 'http://127.0.0.1:4100';
+const MAIN_COOKIE_NAME=sessionCookieName({environment:'test',publicOrigin:MAIN_ORIGIN});
 const QUICK_ORIGIN = 'http://127.0.0.1:4200';
 const BROKER_ORIGIN = 'http://127.0.0.1:4300';
 const ISSUER = `${BROKER_ORIGIN}/api/sso`;
@@ -360,7 +361,7 @@ function cookieValue(result: { headers?: Readonly<Record<string, string>> }): st
 }
 
 function tokensFromCookie(cookie: string) {
-  return parseSessionCookie({ headers: { cookie } });
+  return parseSessionCookie({ headers: { cookie:cookie.replace(/^__projed_local_[a-f0-9]{16}=/u,'__session=') } });
 }
 
 function loginRequest(
@@ -516,7 +517,7 @@ test('personal login creates exact authorize URL and one callback yields an eigh
   );
   assert.equal(callback.status, 303);
   assert.equal(callback.headers?.location, `${MAIN_ORIGIN}/boards?view=mine`);
-  assert.match(callback.headers?.['set-cookie'] ?? '', /^__session=[A-Za-z0-9_-]{43};/u);
+  assert.match(callback.headers?.['set-cookie'] ?? '', /^__projed_local_[a-f0-9]{16}=[A-Za-z0-9_-]{43};/u);
   const newCookie = cookieValue(callback);
   const sessionToken = tokensFromCookie(newCookie).sessionToken;
   assert.ok(sessionToken);
@@ -538,7 +539,7 @@ test('personal login creates exact authorize URL and one callback yields an eigh
     'callback-replay',
   );
   assert.equal(replay.status, 409);
-  assert.match(replay.headers?.['set-cookie'] ?? '', /^__session=;/u);
+  assert.match(replay.headers?.['set-cookie'] ?? '', /^__projed_local_[a-f0-9]{16}=;/u);
   assert.equal(f.counts().producerCallCount, 1);
 });
 
@@ -622,7 +623,7 @@ test('broker access_denied callback cancels the pending intent and returns to th
 
   assert.equal(cancelled.status, 303);
   assert.equal(cancelled.headers?.location, `${MAIN_ORIGIN}/boards?view=mine`);
-  assert.match(cancelled.headers?.['set-cookie'] ?? '', /^__session=;/u);
+  assert.match(cancelled.headers?.['set-cookie'] ?? '', /^__projed_local_[a-f0-9]{16}=;/u);
   assert.equal(f.store.intents.get(intent.tokenHash)?.status, 'cancelled');
   assert.ok(f.store.calls.includes('cancel'));
   assert.deepEqual(f.counts(), before);
@@ -661,7 +662,7 @@ test('broker cancellation preserves a valid existing Session without checking cu
     expiresAtMs: f.now() + 60 * 60 * 1000, revokedAtMs: null,
   };
   f.store.seedSession(oldSession);
-  const login = await start(f, 'main', `__session=${oldToken}`, '/tasks');
+  const login = await start(f, 'main', `${MAIN_COOKIE_NAME}=${oldToken}`, '/tasks');
   const authorize = authorizationFrom(login);
   const intent = intentFrom(f, cookieValue(login));
   const before = f.counts();
@@ -719,7 +720,7 @@ test('cancellation race with a consumed intent uses consumed recovery and never 
   );
 
   assert.equal(result.status, 409);
-  assert.match(result.headers?.['set-cookie'] ?? '', /^__session=;/u);
+  assert.match(result.headers?.['set-cookie'] ?? '', /^__projed_local_[a-f0-9]{16}=;/u);
   assert.equal(result.headers?.location, undefined);
   assert.equal(f.store.intents.get(intent.tokenHash)?.status, 'consumed');
   assert.equal(f.counts().producerCallCount, 0);
@@ -1011,7 +1012,7 @@ test('wrong-origin prior Session stays untouched while confirmed revoked or miss
   };
   f.store.seedSession(foreign);
   const cookie = setSessionCookie({
-    environment: 'test', publicOrigin: QUICK_ORIGIN, sessionToken,
+    environment: 'test', publicOrigin: MAIN_ORIGIN, sessionToken,
     expiresAtMs: foreign.expiresAtMs, sourceSessionExpiresAtMs: identity.sourceSessionExpiresAtMs,
     nowMs: f.now(),
   }).split(';', 1)[0]!;
@@ -1023,7 +1024,7 @@ test('wrong-origin prior Session stays untouched while confirmed revoked or miss
   f.store.seedSession({ ...foreign, publicOrigin: MAIN_ORIGIN, entry: 'main', revokedAtMs: f.now() });
   const revokedResult = await start(f, 'main', cookie);
   assert.equal(revokedResult.status, 409);
-  assert.match(revokedResult.headers?.['set-cookie'] ?? '', /^__session=;/u);
+  assert.match(revokedResult.headers?.['set-cookie'] ?? '', /^__projed_local_[a-f0-9]{16}=;/u);
   assert.equal(f.store.calls.includes('begin'), false);
 
   const missingToken = Buffer.alloc(32, 78).toString('base64url');
@@ -1034,7 +1035,7 @@ test('wrong-origin prior Session stays untouched while confirmed revoked or miss
   }).split(';', 1)[0]!;
   const missingResult = await start(f, 'main', missingCookie);
   assert.equal(missingResult.status, 409);
-  assert.match(missingResult.headers?.['set-cookie'] ?? '', /^__session=;/u);
+  assert.match(missingResult.headers?.['set-cookie'] ?? '', /^__projed_local_[a-f0-9]{16}=;/u);
   assert.equal(f.store.calls.includes('begin'), false);
 });
 
@@ -1048,7 +1049,7 @@ test('global epoch drift blocks private reads but not login start or pending-log
     expiresAtMs: identity.sourceSessionExpiresAtMs, revokedAtMs: null,
   };
   f.store.seedSession(oldSession);
-  const oldCookie = `__session=${oldToken}`;
+  const oldCookie = `${MAIN_COOKIE_NAME}=${oldToken}`;
   f.setState(stateFor(identityAt(f.now(), { authEpoch: identity.authEpoch + 1 }), f.now()));
   f.store.guardRevision=String(Number(f.store.guardRevision)+1);
 
@@ -1083,16 +1084,16 @@ test('expired source Session can be locally logged out without current-state loo
   f.store.seedSession(oldSession);
   f.setNow(identity.sourceSessionExpiresAtMs + 1);
   f.setStateUnavailable(true);
-  const req = logoutRequest(MAIN_ORIGIN, `__session=${oldToken}`);
+  const req = logoutRequest(MAIN_ORIGIN, `${MAIN_COOKIE_NAME}=${oldToken}`);
   const logoutIdentity = await f.service.resolveLogoutIdentity(req);
   assert.deepEqual(logoutIdentity, { localUserId: USER_ID, contextId: CONTEXT_ID });
-  const expiredLogin = await start(f, 'main', `__session=${oldToken}`);
+  const expiredLogin = await start(f, 'main', `${MAIN_COOKIE_NAME}=${oldToken}`);
   assert.equal(expiredLogin.status, 409);
-  assert.match(expiredLogin.headers?.['set-cookie'] ?? '', /^__session=;/u);
+  assert.match(expiredLogin.headers?.['set-cookie'] ?? '', /^__projed_local_[a-f0-9]{16}=;/u);
   assert.equal(f.store.calls.includes('begin'), false);
   assert.equal((await start(f)).status, 200);
   const result = await f.service.destroySession(req);
-  assert.match(result.clearCookie, /^__session=;/u);
+  assert.match(result.clearCookie, /^__projed_local_[a-f0-9]{16}=;/u);
   assert.equal(f.store.sessions.get(oldSession.tokenHash)?.revokedAtMs, f.now());
   assert.equal(f.counts().stateReadCount, 0);
   assert.equal(f.counts().mappingReadCount, 0);
@@ -1108,21 +1109,21 @@ test('local logout ignores unavailable current-state service and a lost revoke f
     expiresAtMs: identity.sourceSessionExpiresAtMs, revokedAtMs: null,
   };
   f.store.seedSession(oldSession);
-  const req = logoutRequest(MAIN_ORIGIN, `__session=${oldToken}`);
+  const req = logoutRequest(MAIN_ORIGIN, `${MAIN_COOKIE_NAME}=${oldToken}`);
   f.setStateUnavailable(true);
   assert.equal((await f.service.resolveActor(request('GET', '/api/v1/session', {
-    host: host(MAIN_ORIGIN), cookie: `__session=${oldToken}`,
+    host: host(MAIN_ORIGIN), cookie: `${MAIN_COOKIE_NAME}=${oldToken}`,
   }))).localUserId,USER_ID);
   const stateReads = f.counts().stateReadCount;
   await f.service.resolveLogoutIdentity(req);
   const result = await f.service.destroySession(req);
-  assert.match(result.clearCookie, /^__session=;/u);
+  assert.match(result.clearCookie, /^__projed_local_[a-f0-9]{16}=;/u);
   assert.equal(f.counts().stateReadCount, stateReads);
 
   const staleToken = Buffer.alloc(32, 114).toString('base64url');
   const staleSession = { ...oldSession, tokenHash: digest(staleToken), revokedAtMs: null };
   f.store.seedSession(staleSession);
-  const staleReq = logoutRequest(MAIN_ORIGIN, `__session=${staleToken}`);
+  const staleReq = logoutRequest(MAIN_ORIGIN, `${MAIN_COOKIE_NAME}=${staleToken}`);
   await f.service.resolveLogoutIdentity(staleReq);
   f.store.sessions.set(staleSession.tokenHash, { ...staleSession, revokedAtMs: f.now() });
   await assert.rejects(f.service.destroySession(staleReq), (error: unknown) =>
@@ -1181,7 +1182,7 @@ test('logout cancels pending Login before revoking and only then returns the sco
   await f.service.resolveLogoutIdentity(logoutRequestValue);
   const callsBefore = f.store.calls.length;
   const result = await f.service.destroySession(logoutRequestValue);
-  assert.match(result.clearCookie, /^__session=;/u);
+  assert.match(result.clearCookie, /^__projed_local_[a-f0-9]{16}=;/u);
   assert.match(result.clearCookie, /Max-Age=0/u);
   const calls = f.store.calls.slice(callsBefore);
   assert.ok(calls.indexOf('cancel') >= 0 && calls.indexOf('revokeSession') > calls.indexOf('cancel'));

@@ -309,7 +309,7 @@ export async function verifyLegacyEntryMappingSessionsPostgres(config: RuntimeCo
       const info = await request(publicOrigin, '/api/v1/session', { headers: { cookie: sessionCookie } });
       assert.equal(info.status, 200); const profile = (await json<{ data: Profile }>(info)).data;
       assert.equal(profile.localUserId, id); assert.equal(profile.entry, entry);
-      const persisted = await store.readSession(createHash('sha256').update(sessionCookie.slice('__session='.length)).digest('hex'));
+      const persisted = await store.readSession(createHash('sha256').update(sessionCookie.split('=',2)[1]!).digest('hex'));
       assert.equal(persisted?.localUserId, id); assert.equal(persisted.publicOrigin, publicOrigin);
       assert.equal(persisted.contextId, profile.authContextId);
       return { cookie: sessionCookie, profile };
@@ -401,7 +401,7 @@ export async function verifyLegacyEntryMappingSessionsPostgres(config: RuntimeCo
     const rebind = await request(NEXT_MAIN_ORIGIN, `${guidePath}/confirm`, { method: 'POST', headers: bound(nextMain), body: '{}' });
     assert.equal(rebind.status, 403, 'A different target context cannot observe or take over a confirmed intent');
     // No Session may list all same-account Sessions with this purpose scope.
-    const sessionTokenHash = createHash('sha256').update(main.cookie.slice('__session='.length)).digest('hex');
+    const sessionTokenHash = createHash('sha256').update(main.cookie.split('=',2)[1]!).digest('hex');
     const actor = { principalId: proofs.get(ownerId)!.principalId, localUserId: ownerId, entry: 'main' as const,
       contextId: main.profile.authContextId, expiresAtMs: Date.now() + 60_000, accountGuardRevision: '1', sessionTokenHash };
     const { runActorTransaction } = await import('../../../server/actorTransaction.js');
@@ -444,7 +444,7 @@ export async function verifyLegacyEntryMappingSessionsPostgres(config: RuntimeCo
     let revocationResults: PromiseSettledResult<unknown>[] = [];
     try {
       await Promise.race([entered, heldConfirmation.then(() => { throw new Error('Confirmation did not pause'); })]);
-      const targetHash = createHash('sha256').update(freshNext.cookie.slice('__session='.length)).digest('hex');
+      const targetHash = createHash('sha256').update(freshNext.cookie.split('=',2)[1]!).digest('hex');
       revoke = store.revokeSession(targetHash, NEXT_MAIN_ORIGIN, Date.now());
       void revoke.catch(() => undefined);
       const deadline = Date.now() + 1500;

@@ -4,6 +4,7 @@ import pg from 'pg';
 import { loadRuntimeConfig, sha256 } from '../../../server/config.js';
 import { RuntimeDatabase } from '../../../server/db.js';
 import { verifyOriginMigrationBridgePostgres } from './verify-origin-migration-bridge-pg.js';
+import { verifyAiRecoveryPostgres } from '../../dev-144/verify-recovery-pg.js';
 
 // Test setup only: build the real predecessor schema from its unchanged SQL,
 // then exercise the runtime before the normal runner applies its final migration.
@@ -13,8 +14,9 @@ assert.equal(config.env, 'disposable');
 assert.match(config.binding.databaseName, /^dev139_s3_[a-f0-9]{32}$/u);
 assert.equal(config.profile.migrations[58]?.version, '0059_session_admission_principal_fence_v1');
 assert.equal(config.profile.migrations[52]?.version, '0053_origin_switch_intents_v1');
-const predecessorCount = process.argv[2] === '59' ? 59 : process.argv[2] === '55' ? 55 : 54;
-assert.equal(config.profile.migrations[predecessorCount - 1]?.version, predecessorCount === 59
+const predecessorCount = process.argv[2] === '61' ? 61 : process.argv[2] === '59' ? 59 : process.argv[2] === '55' ? 55 : 54;
+assert.equal(config.profile.migrations[predecessorCount - 1]?.version, predecessorCount === 61
+  ? '0061_remembered_device_continuity_v1' : predecessorCount === 59
   ? '0059_session_admission_principal_fence_v1' : predecessorCount === 55
   ? '0055_dependency_schedule_operations_v1' : '0054_remembered_device_session_v1');
 const url = new URL(process.env.PROJED_MIGRATOR_DATABASE_URL ?? '');
@@ -52,6 +54,7 @@ try {
 } finally { await client.end(); }
 const database = new RuntimeDatabase(config);
 try {
-  await verifyOriginMigrationBridgePostgres(database, config, predecessorCount);
-  console.log(JSON.stringify({ checks: [`real-predecessor-${predecessorCount}-refused-by-current-runtime`], status: 'PASS' }));
+  if(predecessorCount===61)await verifyAiRecoveryPostgres(database,config,61);
+  else await verifyOriginMigrationBridgePostgres(database, config, predecessorCount);
+  console.log(JSON.stringify({ checks: [predecessorCount===61?'real-61-ai-disabled-recovery-startup-and-enabled-refusal':`real-predecessor-${predecessorCount}-refused-by-current-runtime`], status: 'PASS' }));
 } finally { await database.end(); }

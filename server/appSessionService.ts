@@ -118,6 +118,7 @@ function onlyAllowedKeys(value: Record<string, unknown>, allowed: readonly strin
 
 function text(value: unknown, maximum = 512): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= maximum
+  // eslint-disable-next-line no-control-regex -- Reject untrusted control characters at the authentication boundary.
     && value.trim() === value && !/[\u0000-\u001f\u007f]/u.test(value);
 }
 
@@ -291,6 +292,7 @@ function nowFrom(now: () => number): number {
 }
 
 function sameOriginForHost(host: unknown, origins: OriginSets): string {
+  // eslint-disable-next-line no-control-regex -- Reject untrusted control characters at the authentication boundary.
   if (typeof host !== 'string' || host.length === 0 || /[\u0000-\u0020\u007f,/@\\]/u.test(host)) {
     throw new KernelError('ACCESS_DENIED', 'Request origin is not allowed', 403);
   }
@@ -317,6 +319,7 @@ function requestPostOrigin(
 function requestTarget(request: IncomingMessage): URL | null {
   const raw = request.url;
   if (typeof raw !== 'string' || raw.length === 0 || raw.length > 8 * 1024
+  // eslint-disable-next-line no-control-regex -- Reject untrusted control characters at the authentication boundary.
       || /[\u0000-\u001f\u007f]/u.test(raw) || !raw.startsWith('/')) return null;
   try {
     const url = new URL(raw, URL_SENTINEL);
@@ -329,6 +332,7 @@ function requestTarget(request: IncomingMessage): URL | null {
 
 function rawPath(request: IncomingMessage): string | null {
   const raw = request.url;
+  // eslint-disable-next-line no-control-regex -- Reject untrusted control characters at the authentication boundary.
   if (typeof raw !== 'string' || !raw.startsWith('/') || /[\u0000-\u001f\u007f#]/u.test(raw)) return null;
   const queryAt = raw.indexOf('?');
   return queryAt < 0 ? raw : raw.slice(0, queryAt);
@@ -337,6 +341,7 @@ function rawPath(request: IncomingMessage): string | null {
 function validateReturnPath(value: unknown, publicOrigin: string): string {
   if (typeof value !== 'string' || value.length === 0 || value.length > 1024
       || Buffer.byteLength(value, 'utf8') > 1024 || !value.startsWith('/') || value.startsWith('//')
+  // eslint-disable-next-line no-control-regex -- Reject untrusted control characters at the authentication boundary.
       || value.includes('\\') || value.includes('#') || /[\u0000-\u001f\u007f]/u.test(value)) {
     throw new KernelError('DOMAIN_DATA_INVALID', 'returnPath is invalid', 400);
   }
@@ -350,7 +355,9 @@ function validateReturnPath(value: unknown, publicOrigin: string): string {
   } catch {
     throw new KernelError('DOMAIN_DATA_INVALID', 'returnPath is invalid', 400);
   }
+  // eslint-disable-next-line no-control-regex -- Reject untrusted control characters at the authentication boundary.
   if (decoded.includes('\\') || /[\u0000-\u001f\u007f]/u.test(decoded)
+  // eslint-disable-next-line no-control-regex -- Reject untrusted control characters at the authentication boundary.
       || decodedPath.includes('\\') || /[\u0000-\u001f\u007f]/u.test(decodedPath)
       || decoded.startsWith('//') || decodedPath.startsWith('//') || target.origin !== publicOrigin
       || decodedPath === '/api' || decodedPath.startsWith('/api/')) {
@@ -623,7 +630,7 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
       const publicOrigin = sameOriginForHost(request.headers.host, originByEntry);
       let tokens: SessionCookieTokens;
       try {
-        tokens = parseSessionCookie(request,localCookieMode);
+        tokens = parseSessionCookie(request,cookieContext(publicOrigin));
       } catch (error) {
         identityInvalidOrUnavailable(error);
       }
@@ -661,7 +668,7 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
       const publicOrigin = sameOriginForHost(request.headers.host, originByEntry);
       let tokens: SessionCookieTokens;
       try {
-        tokens = parseSessionCookie(request,localCookieMode);
+        tokens = parseSessionCookie(request,cookieContext(publicOrigin));
       } catch (error) {
         identityInvalidOrUnavailable(error);
       }
@@ -765,7 +772,7 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
 
     let tokens: SessionCookieTokens;
     try {
-      tokens = parseSessionCookie(request,localCookieMode);
+      tokens = parseSessionCookie(request,cookieContext(publicOrigin));
     } catch (error) {
       identityInvalidOrUnavailable(error);
     }
@@ -921,7 +928,7 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
     const publicOrigin = sameOriginForHost(request.headers.host, originByEntry);
     let tokens: SessionCookieTokens;
     try {
-        tokens = parseSessionCookie(request,localCookieMode);
+        tokens = parseSessionCookie(request,cookieContext(publicOrigin));
     } catch (error) {
       identityInvalidOrUnavailable(error);
     }
@@ -1172,7 +1179,7 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
     request.resume();
     let tokens: SessionCookieTokens;
     try {
-      tokens = parseSessionCookie(request,localCookieMode);
+      tokens = parseSessionCookie(request,cookieContext(publicOrigin));
     } catch (error) {
       identityInvalidOrUnavailable(error);
     }

@@ -8,6 +8,7 @@ import {
   PLATFORM_PROJED_PRINCIPAL_STATE_CONTRACT,
   PLATFORM_PROJED_PRINCIPAL_STATE_SQL,
   PLATFORM_PRINCIPAL_STATE_MAX_READ_AGE_MS,
+  PlatformPrincipalNotAdmittedError,
   verifyProjedHandoffPrincipalState,
   type PlatformPrincipalState,
   type PlatformPrincipalStateQueryPort,
@@ -253,12 +254,16 @@ test('rejects contract-binding drift before querying', async () => {
   assert.equal(calls, 0);
 });
 
-test('treats zero rows, ambiguous rows, and query failures as unavailable state', async () => {
+test('only a successful timely zero-row read is not admitted; ambiguity and SQL failures stay unavailable', async () => {
   const proof = handoff();
-  await assert.rejects(reader([]).readForHandoff(proof), hasCode('IDENTITY_STATE_UNAVAILABLE'));
+  await assert.rejects(reader([]).readForHandoff(proof), error=>error instanceof PlatformPrincipalNotAdmittedError&&error.httpStatus===403);
   await assert.rejects(reader([stateRow(proof), stateRow(proof)]).readForHandoff(proof), hasCode('IDENTITY_STATE_UNAVAILABLE'));
-  const failed: PlatformPrincipalStateQueryPort = { async query() { throw new Error('private db details'); } };
-  await assert.rejects(reader([], { query: failed }).readForHandoff(proof), hasCode('IDENTITY_STATE_UNAVAILABLE'));
+  for(const code of ['42501','57014','ETIMEDOUT']){
+    const failed: PlatformPrincipalStateQueryPort = { async query() { throw Object.assign(new Error('private db details'),{code}); } };
+    await assert.rejects(reader([], { query: failed }).readForHandoff(proof), hasCode('IDENTITY_STATE_UNAVAILABLE'));
+  }
+  let samples=0;
+  await assert.rejects(reader([],{now:()=>++samples===1?NOW:NOW+10_001}).readCurrent({principalId:proof.identity.principalId,identityIssuer:proof.identity.identityIssuer,identitySubject:proof.identity.identitySubject}),hasCode('IDENTITY_STATE_UNAVAILABLE'));
 });
 
 test('rejects malformed, drifted, extra-column, and precision-losing database rows', async () => {

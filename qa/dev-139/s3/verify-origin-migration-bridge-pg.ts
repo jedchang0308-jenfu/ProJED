@@ -15,7 +15,7 @@ export async function verifyOriginMigrationBridgePostgres(
   const expected: ExpectedMigration[] = config.profile.migrations.map(({ version, path }) => ({
     version, checksum: sha256(readFileSync(path)),
   }));
-  assert.ok([53, 54, 55, 56, 57, 58, 59, 60, 61].includes(expected.length));
+  assert.ok(expected.length >= 53); // loadRuntimeConfig pins the complete ordered ledger.
   const lease = await database.checkout();
   try {
     const ledger = await lease.client.query<ExpectedMigration>(

@@ -26,14 +26,22 @@ export async function applySourceMigrations(client, migrations, ownerRole) {
       || migrations[60]?.checksum !== 'bf0587b0d43491f9485a5424816b025d339aa16026c44058cba4b198b194ddf0')) {
     throw new Error('Remembered device continuity requires the exact source-owned migration checksum');
   }
+  const continuityUnion=migrations[61]?.version==='0060_ai_connections_v1'
+    &&migrations[62]?.version==='0061_session_control_empty_context_v1'
+    &&migrations[63]?.version==='0062_ai_effect_receipts_v1'
+    &&migrations[64]?.version==='0063_ai_session_continuity_compat_v1';
+  const byVersion=new Map(migrations.map(item=>[item.version,item]));
+  let originalLedger;
+  const same=(rows,expected)=>rows.length===expected.length&&new Set(rows.map(row=>row.version)).size===rows.length
+    &&rows.every(row=>expected.some(item=>item.version===row.version&&item.checksum===row.checksum));
   for (let index = 0; index < migrations.length;) {
     // A failed expansion remains the original 55 schema. Never leave a
     // partially enabled administrator policy/fence or alter old ledger rows.
-    const end = index === expansionStart ? expansionEnd : index + 1;
+    const end = index === expansionStart ? expansionEnd : index===59&&continuityUnion?65:index+1;
     await client.query('BEGIN');
     try {
       await client.query('SET LOCAL ROLE projed_owner_disposable');
-      if (index === expansionStart) {
+      if (index === expansionStart || index===59&&continuityUnion) {
         await client.query("SET LOCAL lock_timeout='5s'");
         await client.query("SET LOCAL statement_timeout='30s'");
         await client.query("SELECT pg_advisory_xact_lock(hashtextextended('projed:runtime-transaction:v1',0))");
@@ -42,14 +50,24 @@ export async function applySourceMigrations(client, migrations, ownerRole) {
       const ledger = exists.rows[0]?.ledger
         ? (await client.query('SELECT version, checksum FROM projed_core.schema_migrations ORDER BY version')).rows : [];
       if (!exists.rows[0]?.ledger && index !== 0) throw new Error('Migration ledger is missing');
-      if (ledger.length < index || ledger.length > migrations.length
-          || (ledger.length > expansionStart && ledger.length < expansionEnd)
-          || ledger.some((row, i) =>
-        row.version !== migrations[i]?.version || row.checksum !== migrations[i]?.checksum)) {
+      if(originalLedger===undefined){
+        const ordinary=same(ledger,migrations.slice(0,ledger.length));
+        // DEV144's original 62-row isolated ledger predates main's two continuity
+        // migrations. Only that complete, checksum-exact branch is a bridge;
+        // neither partial principal expansion nor arbitrary gaps are resumable.
+        const legacy=migrations.filter(item=>!['0060_local_persistent_session_policy_v1','0061_remembered_device_continuity_v1','0063_ai_session_continuity_compat_v1'].includes(item.version));
+        const oldAi=legacy.length===62&&legacy[59]?.version==='0060_ai_connections_v1'
+          &&legacy[60]?.version==='0061_session_control_empty_context_v1'&&legacy[61]?.version==='0062_ai_effect_receipts_v1'
+          &&same(ledger,legacy);
+        if((!ordinary&&!oldAi)||(ledger.length>expansionStart&&ledger.length<expansionEnd))throw new Error(`Migration ledger prefix mismatch before ${migrations[index].version}`);
+        originalLedger=ledger.map(row=>({...row}));
+      }
+      const required=new Map([...originalLedger,...migrations.slice(0,index)].map(item=>[item.version,item]));
+      if(!same(ledger,[...required.values()])||ledger.some(row=>byVersion.get(row.version)?.checksum!==row.checksum)){
         throw new Error(`Migration ledger prefix mismatch before ${migrations[index].version}`);
       }
       for (let i = index; i < end; i++) {
-        if (i < ledger.length) continue;
+        if (ledger.some(row=>row.version===migrations[i].version)) continue;
         const migration = migrations[i];
         await client.query(migration.sql);
         await client.query('INSERT INTO projed_core.schema_migrations(version, checksum) VALUES ($1, $2)',

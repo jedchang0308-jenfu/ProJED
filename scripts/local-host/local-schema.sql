@@ -42,7 +42,10 @@ ALTER TABLE projed_core.app_sessions
 GRANT INSERT(test_subject) ON projed_core.app_sessions TO projed_runtime_disposable;
 CREATE POLICY local_host_session_insert ON projed_core.app_sessions FOR INSERT
   TO projed_runtime_disposable WITH CHECK (
-    test_subject IS NOT NULL AND test_subject=current_setting('projed.actor_principal_id',true)
+    test_subject IS NOT NULL AND (test_subject=current_setting('projed.actor_principal_id',true)
+      OR (identity->>'contractVersion'='jenfu.ai-app.v1' AND EXISTS(SELECT 1 FROM projed_local.people person
+        WHERE person.subject=test_subject AND person.local_user_id=app_sessions.local_user_id
+          AND person.principal_id=identity->>'principalId' AND person.source='central-test')))
     AND public_origin=current_setting('projed.actor_public_origin',true)
     AND token_hash=current_setting('projed.session_token_hash',true)
     AND local_user_id=projed_core.current_actor_user_id_v1()

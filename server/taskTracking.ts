@@ -7,7 +7,7 @@ import { KernelError, type KernelErrorCode } from './errors.js';
 const PRIMARY_PREFIX = 'primary:';
 const UUID_RE = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const POSITIONS = new Set(['before', 'after', 'append']);
-const MAX_SUBTREE = 200;
+export const MAX_SUBTREE = 200;
 
 type Position = 'before' | 'after' | 'append';
 type TrackingRow = {
@@ -480,6 +480,23 @@ async function bumpBoardRevisions(port: ActorQueryPort, tenantId: string, projec
   if (updated.rowCount !== ids.length) trackingError('DB_BOUNDARY_INVALID', 'Board revision is unavailable', 503);
 }
 
+/** The same source/target resource authorization used before native operation
+ * replay, exposed to the outer AI receipt reader without replaying a write. */
+export async function authorizeTrackingReplay(port:ActorQueryPort,workspaceRef:string,unsafeInput:unknown,kind:string){
+  const workspace=await resolveWorkspace(port,workspaceRef);await port.authorizeTaskTrackingDerivedRead(workspace.id);
+  const input=parseMutation(unsafeInput,kind);
+  if(input.sourcePlacementId.startsWith(PRIMARY_PREFIX)){
+    const rows=await port.query<{board_id:string}>(`SELECT project.legacy_board_id AS board_id FROM projed_core.wbs_items item
+      JOIN projed_core.projects project ON project.tenant_id=item.tenant_id AND project.id=item.project_id
+      WHERE item.tenant_id=$1::uuid AND (item.id::text=$2 OR item.legacy_task_id=$2) AND NOT item.archived`,[workspace.id,input.sourcePlacementId.slice(PRIMARY_PREFIX.length)]);
+    if(rows.rows.length!==1)trackingError('NOT_FOUND','Canonical task is unavailable',404);
+    await assertCapability(port,await resolveBoard(port,workspaceRef,rows.rows[0]!.board_id),'manage_task_reference');
+  }else{
+    const source=await readReference(port,workspace.id,input.sourcePlacementId,false);
+    await assertCapability(port,await resolveBoard(port,workspaceRef,source.boardId),'manage_task_reference');
+  }
+  if(input.targetBoardId)await assertCapability(port,await resolveBoard(port,workspaceRef,input.targetBoardId),'manage_task_reference');
+}
 export class TaskTrackingRepository {
   async capability(): Promise<{ supported: true }> {
     return { supported: true };

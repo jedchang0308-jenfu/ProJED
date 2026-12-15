@@ -81,6 +81,7 @@ const PROFILE_MIGRATION_PATHS = new Map<string, readonly string[]>([
   ['^dev139_s1_[0-9a-f]{32}$', S1_MIGRATION_PATHS],
   ['^dev139_s3_[0-9a-f]{32}$', S3_MIGRATION_PATHS],
   ['^jenfu_local_shared_daily$', S3_MIGRATION_PATHS],
+  ['^jenfu_local_dev023$', S3_MIGRATION_PATHS],
   ['^jenfu_prod$', S3_MIGRATION_PATHS],
 ]);
 
@@ -152,7 +153,7 @@ export function validateRuntimeBinding(binding: RuntimeBinding, profile: SourceP
   const expectedConnectionMode = profile.environment === 'managed' ? MANAGED_DATABASE.host : 'loopback';
   const connectionMode = binding.connectionMode ?? 'loopback';
   const sharedLocal = profile.environment === 'disposable' && profile.database.host === '127.0.0.1'
-    && profile.database.namePattern === '^jenfu_local_shared_daily$';
+    && ['^jenfu_local_shared_daily$','^jenfu_local_dev023$'].includes(profile.database.namePattern);
   if (sharedLocal ? binding.localRuntimeLogin !== 'projed_local_runtime_login' : binding.localRuntimeLogin !== undefined) {
     throw new KernelError('CONFIG_INVALID', 'Local connection login does not match the shared disposable profile');
   }

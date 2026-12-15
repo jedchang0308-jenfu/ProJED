@@ -67,7 +67,7 @@ export async function meetingAsrJobMain(args:readonly string[]=process.argv.slic
     const database=new RuntimeDatabase(config);
     pool=database;
     const auth=createRuntimeSessionAuth(config,database);
-    await awaitDatabaseStartup(()=>database.assertRuntimeBoundary(expected,runtimeMigrationPolicy(auth.originSwitchCampaign)));
+    await awaitDatabaseStartup(()=>database.assertRuntimeBoundary(expected,runtimeMigrationPolicy(auth.originSwitchCampaign,auth.ai!==undefined)));
     const audioStorage=createManagedMeetingAudioStorage(configuredBucket,getAccessToken);
     const cleanupEnabled=audioStorage!==undefined;
     // Maintenance remains available without provider qualification or Session

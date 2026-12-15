@@ -2,6 +2,16 @@
 
 本工具只讀取 Cloud Run、排程、標記與維護回應，輸出單步計畫。它不送出 PATCH、不派送 Job、不連 SQL。必須在主控開放本站窗口後，才可用既有授權發布程序逐步套用。所有步驟使用同一對已核准的 Web 與分析映像。工具提交不替代其 sourceRevision。
 
+## DEV-144 AI 接線與 schema 回復
+
+正式 AI audience 固定為目前 main origin；`shared/projedAiDeployment.mjs` 的既有 Platform workload subject/email 只用於服務驗簽。本人仍由原 Principal、Google proof、app-native ID、Session snapshot 與撤權流程決定。啟用不新增 IAM、Secret、角色或公司模型 fallback。
+
+65 筆來源保留主線原 61 筆與 AI 三筆 SQL，再以 forward-only 0063 合併 Session fence。舊的 61 筆 binary 不支援 65 筆 ledger。發布分兩個維護切片：先發本版相容 binary，`aiConnection:"disabled"`，驗明原 61 筆正常登入與業務；再沿正常 migration executor 升至 65，並以這個相容 binary 作回復目標。之後才發 `aiConnection:"enabled"` 的配對候選。AI 關閉時僅接受 checksum 完整的 61 或 65；啟用時只接受 65。不得在 schema 升級後將更早的 61-only image 指回流量，也不做 down migration。
+
+正常 maintenance config 可指定 `aiConnection:"disabled"|"enabled"`，並維持 `analysisEntryStage:"direct"`。涉及 schema binding 的候選，兩份 immutable image `buildProof` 都必須包含相同的完整 `binding`，其 `staticFixtureSha256` 與既有 proof 相符；可選的 `candidateBinding` 檔只能逐欄相等，不能自行替代 artifact 證據。planner 只允許同一 DB、roles、IAM logins 及不變的原 migration hashes 加上來源 suffix。回復仍沿原 maintenance/zero-connections/parked-worker 契約；AI env 只加入 Web，不傳給分析 worker。原有 model binding、排程及 worker 觸發資格不變。
+
+`-AiRecoveryOnly` 的原隔離 runner 驗真 61→65 migration/replay 與兩種 feature 狀態的 startup/readiness；OIDC pure 測試只證本地生成金鑰的精確驗簽政策，不替代正式 Cloud Run token、本人業務資格或實際客戶端驗收。
+
 ## 輸入與執行
 
 核對前版分析 Job。首次切換可省略 `analysisEntryStage` 或指定 `legacy`。已配對直連的前版須在輸入 JSON 指定 `"analysisEntryStage": "direct"`，全程與回復固定同一值。兩個直連網址及各自唯一舊別名均由原生設定產生，任何差異都停止。
