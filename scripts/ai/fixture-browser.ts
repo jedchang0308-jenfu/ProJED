@@ -30,7 +30,7 @@ export function createFixtureBrowser(database:RuntimeDatabase,origin:string){
         set_config('projed.actor_guard_revision',$3,true),set_config('projed.actor_entry','main',true),
         set_config('projed.session_token_hash',$4,true),set_config('projed.actor_public_origin',$5,true)`,[principalId,context,guard.revision,hash,origin]);
       const admin=await readApplicationAdministrator(c,{principalId,employeeId:row.employee_id});
-      const snapshot=await captureSessionPermissions(c,{principalId,principalKind:'employee',googleSubject:''},admin);
+      const snapshot=await captureSessionPermissions(c,{principalId,principalKind:'employee',googleSubject:''},admin,'local');
       const expires=Math.min(Date.now()+4*3600000,admin?.expiresAtMs??Infinity);
       await c.query(`INSERT INTO projed_core.app_sessions(token_hash,public_origin,entry,local_user_id,test_subject,context_id,account_guard_revision,identity,expires_at_ms,permission_snapshot)
         VALUES($1,$2,'main',$3,$4,$5,$6,$7,$8,$9)`,[hash,origin,row.local_user_id,principalId,context,guard.revision,

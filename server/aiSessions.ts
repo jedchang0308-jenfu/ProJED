@@ -79,7 +79,11 @@ export class AiSessions {
       [proof.principal.principalId,native.localUserId,native.accountGuardRevision,contextId,tokenHash,this.origin,native.googleSubject]);
       await assertLoginPrincipalFence(client,proof.principal.principalId);
       const administration = await this.administrationReader(client,proof.principal);
-      const snapshot = await captureSessionPermissions(client,{principalId:proof.principal.principalId,principalKind:native.principalKind,googleSubject:native.googleSubject},administration);
+      // Only the local resolver can return a test subject. Real users, even
+      // on loopback, still require the normal central employment contract.
+      const localFixture=native.testSubject!==undefined&&proof.environment==='local'&&native.googleSubject===''
+        &&/^http:\/\/localhost:12024$/.test(this.origin);
+      const snapshot = await captureSessionPermissions(client,{principalId:proof.principal.principalId,principalKind:native.principalKind,googleSubject:native.googleSubject},administration,localFixture?'local':'central');
       const expiresAtMs = Math.min(Date.parse(proof.expiresAt),administration?.expiresAtMs ?? Infinity);
       const identity = {...proof,contractVersion:AI_CONTRACT,audience:'projed',principalId:proof.principal.principalId,
         principalKind:native.principalKind,googleSubject:native.googleSubject,sourceSessionExpiresAtMs:expiresAtMs};

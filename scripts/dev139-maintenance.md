@@ -12,6 +12,8 @@
 
 `-AiRecoveryOnly` 的原隔離 runner 驗真 61→65 migration/replay 與兩種 feature 狀態的 startup/readiness；OIDC pure 測試只證本地生成金鑰的精確驗簽政策，不替代正式 Cloud Run token、本人業務資格或實際客戶端驗收。
 
+原有配對映像的離線查核步驟，分別執行 `node scripts/lib/dev144-paired-proof.mjs runtime <sourceRevision> <releaseId>` 及同命令的 `asr-job` 版本產生容器內 `node -e` 參數。由對應 source Git blob 產生預期雜湊。各映像沿原非特權、無網路查核，收集同次建置的兩筆 `PLACEMENT_RELEASE_PROOF`，與 Cloud Build 的 `results.images`、來源 generation 及狀態一併交給原 planner。兩筆須為不同 target，逐一核對 release tag、provider digest、完整 binding 與前端樹。
+
 ## 輸入與執行
 
 核對前版分析 Job。首次切換可省略 `analysisEntryStage` 或指定 `legacy`。已配對直連的前版須在輸入 JSON 指定 `"analysisEntryStage": "direct"`，全程與回復固定同一值。兩個直連網址及各自唯一舊別名均由原生設定產生，任何差異都停止。
