@@ -4,6 +4,8 @@
 
 ## 輸入與執行
 
+核對前版分析 Job。首次切換可省略 `analysisEntryStage` 或指定 `legacy`。已配對直連的前版須在輸入 JSON 指定 `"analysisEntryStage": "direct"`，全程與回復固定同一值。兩個直連網址及各自唯一舊別名均由原生設定產生，任何差異都停止。
+
 Node 24.12 以上。從專案根目錄執行。設定 JSON 的 `active`、`activeEvidence`、`candidate`、`candidateEvidence` 分別指向主控核准的兩份原生容量綁定及其雜湊證據檔。`serviceUid`、`jobUid` 取自開始前的 ProJED v2 正式讀回，全程固定。只接受同一 DB binding 與既有直連、別名組合，不含 migration。核對前任、候選 digest 與建置收據。先確認現役 revision、排程、是否有人工或帶 override 的啟動、發布鎖與在途作業。不得開啟 impersonation。
 
 ```powershell

@@ -237,3 +237,28 @@ test('pinned serving pointer requires independent Ready retired revision evidenc
     step(f, action);
   }
 });
+
+test('second deployment pins the paired Job and restores both exact origin aliases', () => {
+  const f = through(...forward, 'verify-live');
+  f.oldRevision = clone(f.revisions.find(r => r.name === f.web.latestCreatedRevision));
+  f.base = { ...f.base, ...f.release, revision: f.web.template.revision };
+  f.release = fixture().release;
+  Object.assign(f.release, { releaseId: 'second', sourceRevision: '7'.repeat(40),
+    webImage: image('', '8'), analysisImage: image('-asr-job', '9'), staticFixtureSha256: 'd'.repeat(64) });
+  assert.throws(() => step(clone(f), 'pause'), /analysis template drift/);
+  f.base.analysisEntryStage = 'direct';
+  const original = clone(f.analysis.template);
+  for (const edit of [
+    x => { x.base.analysisEntryStage = 'unknown'; },
+    x => { x.analysis.template.template.containers[0].env.pop(); },
+    x => { x.analysis.template.template.containers[0].env.at(-1).value = '[]'; },
+    x => { x.analysis.template.template.containers[0].env.find(e => e.name === 'PROJED_MAIN_PUBLIC_ORIGIN').value = LEGACY_ENTRY_ORIGINS.main; },
+  ]) {
+    const bad = clone(f);
+    edit(bad);
+    assert.throws(() => step(bad, 'pause'), /analysis/);
+  }
+  for (const a of [...forward, 'verify-live', 'pause', 'hold', 'rollback-job', 'restore', 'verify-paused']) step(f, a);
+  original.template.containers[0].command = ['node', 'dist-server/server/meetingAsrJob.js', '--check-only'];
+  assert.deepEqual(f.analysis.template, original);
+});
