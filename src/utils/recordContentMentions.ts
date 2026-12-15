@@ -1,7 +1,7 @@
-import type { RecordTaskLinkRole } from '../types';
-import { serializeTaskMention, TASK_MENTION_PATTERN } from './recordTaskMentionSyntax';
+import type { RecordTaskLinkRole } from '../types/index.js';
+import { serializeTaskMention, TASK_MENTION_PATTERN } from './recordTaskMentionSyntax.js';
 
-export { serializeTaskMention, TASK_MENTION_PATTERN } from './recordTaskMentionSyntax';
+export { serializeTaskMention, TASK_MENTION_PATTERN } from './recordTaskMentionSyntax.js';
 
 export type RecordContentSegment =
   | { type: 'text'; text: string }
@@ -23,8 +23,8 @@ export const parseRecordContentMentions = (content: string): RecordContentSegmen
 
     segments.push({
       type: 'task',
-      title: match[1],
-      nodeId: match[2],
+      title: match[1]!,
+      nodeId: match[2]!,
       raw: match[0],
     });
 

@@ -147,7 +147,7 @@ try {
     await client.query('RESET ROLE');
   }
   if (finalLedger.rows.length !== migrations.length
-      || finalLedger.rows.some((row, index) => row.version !== migrations[index].version || row.checksum !== migrations[index].checksum)) {
+      || finalLedger.rows.some(row => !migrations.some(item=>row.version===item.version&&row.checksum===item.checksum))) {
     throw new Error('Final migration ledger mismatch');
   }
   console.log(JSON.stringify({ status: 'PASS', migrations: migrations.map(({ version, checksum }) => ({ version, checksum })) }));

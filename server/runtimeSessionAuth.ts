@@ -13,9 +13,10 @@ import {
 import { PostgresAppSessionStore } from './postgresAppSessionStore.js';
 import { GooglePrincipalMappingResolver } from './principalMappings.js';
 import { createServiceIdentityTokenProvider } from './serviceIdentityToken.js';
-import { createExternalInvitationPublisher } from './externalBoardInvites.js';
+import { createExternalInvitationServices } from './externalBoardInvites.js';
 import { parseOriginSwitchConfig } from './originSwitchConfig.js';
 import { readApplicationAdministrator } from './applicationAdministration.js';
+import {createRuntimeAiOptions} from './aiRuntime.js';
 
 function configError(): never { throw new KernelError('CONFIG_INVALID','Published Session configuration is incomplete',503); }
 type RuntimeSessionAuthOptions = KernelHttpOptions & {
@@ -104,7 +105,7 @@ export function createRuntimeSessionAuth(
     rememberedDeviceEnabled: env.PROJED_REMEMBERED_DEVICE_ENABLED !== 'false',
     readSessionProfile: (actor,expiresAtMs,rememberedDevice) => readSessionProfile(database,config,actor,undefined,expiresAtMs,rememberedDevice),
   });
-  return { publishExternalInvitation:createExternalInvitationPublisher(),dispatchAuth:auth.dispatchAuth,resolveActor:auth.resolveActor,
+  return { ai:createRuntimeAiOptions(database,main,binding,env),...createExternalInvitationServices(env),dispatchAuth:auth.dispatchAuth,resolveActor:auth.resolveActor,
     originSwitchCampaign:parseOriginSwitchConfig(env.PROJED_ORIGIN_SWITCH_CAMPAIGN,origins),
     resolveSessionInfo:auth.resolveSessionInfo,resolveLogoutIdentity:auth.resolveLogoutIdentity,
     destroySession:auth.destroySession,resolveMeetingRunActor:auth.resolveMeetingRunActor };

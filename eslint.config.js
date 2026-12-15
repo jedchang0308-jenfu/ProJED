@@ -10,6 +10,8 @@ export default defineConfig([
     'node_modules',
     'dist',
     'dist-ssr',
+    'dist-server',
+    'dist-jobs',
     'output',
     '.vite',
     '*.config.js',
@@ -52,7 +54,7 @@ export default defineConfig([
     },
   },
   {
-    files: ['scripts/**/*.mjs'],
+    files: ['scripts/**/*.mjs','vendor/ai-app-v1/**/*.mjs'],
     languageOptions: {
       globals: globals.node,
     },

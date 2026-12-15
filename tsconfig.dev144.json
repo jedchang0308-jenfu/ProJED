@@ -1,0 +1,4 @@
+{
+  "extends": "./tsconfig.local-host.json",
+  "include": ["server/**/*.ts", "scripts/local-host/**/*.ts", "scripts/ai/**/*.ts", "qa/dev-144/**/*.ts"]
+}

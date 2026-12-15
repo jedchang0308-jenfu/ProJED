@@ -47,12 +47,14 @@ export async function ensureCentralAuthoritySchema(client:Client) {
 export async function ensureLocalSessionPolicySchema(client:Client) {
   const target=(await client.query('SELECT current_database() AS db,host(inet_server_addr()) AS host')).rows[0];
   if(!/^(dev139_s3_[a-f0-9]{32}|jenfu_local_[a-z0-9_]+)$/.test(target.db)||target.host!=='127.0.0.1')throw Error('Local authority target required.');
-  const prior=(await client.query("SELECT sha256 FROM projed_local.schema_versions WHERE version='local-session-policy-v1'")).rows[0];
-  const bytes=readFileSync(new URL('./session-policy-v1.sql',import.meta.url));
-  const checksum=createHash('sha256').update(bytes).digest('hex');
-  if(prior){if(prior.sha256!==checksum)throw Error('Local session policy migration checksum drift.');return;}
-  await client.query(bytes.toString());
-  await client.query("INSERT INTO projed_local.schema_versions(version,sha256) VALUES('local-session-policy-v1',$1)",[checksum]);
+  for(const [version,file] of [['local-session-policy-v1','session-policy-v1.sql'],['local-session-policy-ai-v2','session-policy-ai-v2.sql']]){
+    const prior=(await client.query('SELECT sha256 FROM projed_local.schema_versions WHERE version=$1',[version])).rows[0];
+    const bytes=readFileSync(new URL('./'+file,import.meta.url));
+    const checksum=createHash('sha256').update(bytes).digest('hex');
+    if(prior){if(prior.sha256!==checksum)throw Error('Local session policy migration checksum drift.');continue;}
+    await client.query(bytes.toString());
+    await client.query('INSERT INTO projed_local.schema_versions(version,sha256) VALUES($1,$2)',[version,checksum]);
+  }
 }
 
 /** Publication is a floor, not an identity generation. Global epoch remains exact. */

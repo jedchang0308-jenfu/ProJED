@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
+import { verifyPairedEvidence } from './lib/dev144-paired-proof.mjs';
 import { MANAGED_DATABASE } from '../shared/dev139ManagedDatabase.mjs';
 import { MANAGED_MEETING_AUDIO_BUCKET } from '../shared/dev139MeetingAudio.mjs';
 import { CLOUD_RUN_TARGET } from './lib/dev139-cloud-run-plan.mjs';
@@ -110,6 +112,19 @@ if (import.meta.main) {
         serviceUid: cfg.serviceUid, jobUid: cfg.jobUid },
       release: { ...next.images, releaseId: proofs[0].releaseId, staticFixtureSha256: proofs[0].staticFixtureSha256 },
     };
+    if(cfg.aiConnection!==undefined||cfg.candidateBinding!==undefined){
+      // A schema-changing package must carry the exact binding extracted by
+      // both immutable image checks; a local config/hash cannot invent it.
+      check(proofs.every(x=>x.binding&&isDeepStrictEqual(x.binding,proofs[0].binding)));
+      const binding=verifyPairedEvidence(next.evidence);
+      check(binding.staticFixtureSha256===proofs[0].staticFixtureSha256);
+      if(cfg.candidateBinding!==undefined)check(isDeepStrictEqual(json(cfg.candidateBinding),binding));
+      approved.release.binding=binding;
+      if(cfg.aiConnection!==undefined){
+        check(['enabled','disabled'].includes(cfg.aiConnection));
+        approved.release.aiConnection=cfg.aiConnection;
+      }
+    }
     const token = readFileSync(0, 'utf8').trim();
     check(token.length > 0 && token.length < 8192 && !/\s/.test(token));
     const get = async (url, allowMissing = false) => {

@@ -262,3 +262,37 @@ test('second deployment pins the paired Job and restores both exact origin alias
   original.template.containers[0].command = ['node', 'dist-server/server/meetingAsrJob.js', '--check-only'];
   assert.deepEqual(f.analysis.template, original);
 });
+
+test('formal AI flags stay Web-only and maintenance rollback preserves the original disabled binary',()=>{
+  const f=through(...forward,'verify-live');
+  f.oldRevision=clone(f.revisions.find(r=>r.name===f.web.latestCreatedRevision));
+  f.base={...f.base,...f.release,revision:f.web.template.revision,analysisEntryStage:'direct'};
+  f.release={...fixture().release,releaseId:'ai',sourceRevision:'7'.repeat(40),webImage:image('','8'),analysisImage:image('-asr-job','9'),
+    staticFixtureSha256:'d'.repeat(64),aiConnection:'enabled'};
+  const oldBinding=JSON.parse(f.oldRevision.containers[0].env.find(e=>e.name==='PROJED_RUNTIME_BINDING_JSON').value);
+  f.release.binding={...oldBinding,staticFixtureSha256:f.release.staticFixtureSha256};
+  const changed=clone(f);changed.release.binding.databaseName='another';
+  assert.throws(()=>step(changed,'pause'));
+  const bad=clone(f);bad.release.aiConnection='local';assert.throws(()=>step(bad,'pause'));
+  for(const action of [...forward,'verify-live'])step(f,action);
+  const flags=Object.fromEntries(f.web.template.containers[0].env.map(e=>[e.name,e.value]));
+  assert.equal(flags.PROJED_AI_ENABLED,'1');assert.equal(flags.PORTAL_AI_ENVIRONMENT,'production');
+  assert.equal(flags.PROJED_AI_PLATFORM_SERVICE_SUBJECT,'101029748006912113815');
+  assert.equal(f.analysis.template.template.containers[0].env.some(e=>/AI_ENABLED|AI_PLATFORM|LOCAL_WORKLOAD/.test(e.name)),false);
+  for(const action of ['pause','hold','rollback-job','restore','verify-paused'])step(f,action);
+  assert.equal(f.web.traffic[0].revision,f.base.revision);
+  assert.equal(f.oldRevision.containers[0].env.some(e=>e.name==='PROJED_AI_ENABLED'),false);
+});
+
+test('renderer accepts only an explicit complete pre-AI prefix with AI disabled',()=>{
+  const f=fixture();
+  const binding=JSON.parse(f.web.template.containers[0].env.find(e=>e.name==='PROJED_RUNTIME_BINDING_JSON').value);
+  binding.migrationSha256=Object.fromEntries(Object.entries(binding.migrationSha256).slice(0,61));
+  const input={deploymentScope:'candidate',entryStage:'direct',migrationStage:'pre-ai',aiConnection:'disabled',
+    sourceRevision:f.base.sourceRevision,releaseId:f.base.releaseId,binding,runtimeImage:f.base.webImage,
+    analysisImage:f.base.analysisImage,jobsImage:image('-jobs','6'),audioBucket:MANAGED_MEETING_AUDIO_BUCKET};
+  const plan=renderProjedCloudRun(input);
+  assert.equal(plan.service.template.containers[0].env.find(e=>e.name==='PROJED_AI_ENABLED').value,'0');
+  assert.throws(()=>renderProjedCloudRun({...input,aiConnection:'enabled'}));
+  assert.throws(()=>renderProjedCloudRun({...input,migrationStage:'current'}));
+});

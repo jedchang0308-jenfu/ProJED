@@ -3,6 +3,7 @@ import { MANAGED_DATABASE, assertManagedIamLogins, validateManagedDatabaseUrl,
 import { S3_MIGRATION_PATHS } from './dev139-migration-paths.mjs';
 import { MANAGED_MEETING_AUDIO_BUCKET } from '../../shared/dev139MeetingAudio.mjs';
 import { LEGACY_ENTRY_ORIGINS, LEGACY_ENTRY_TARGET } from './dev139-legacy-entry-plan.mjs';
+import { productionAiEnvironment } from '../../shared/projedAiDeployment.mjs';
 import { MANAGED_PROJECT_ID, MANAGED_PROJECT_NUMBER, MANAGED_IMAGE_REPOSITORY,
   MANAGED_PUBLIC_ORIGIN, MANAGED_SSO_BROKER_ORIGIN } from '../../shared/dev139DeploymentTarget.mjs';
 
@@ -64,11 +65,16 @@ export function renderProjedCloudRun(input) {
   const hasEntryStage = input !== null && typeof input === 'object' && Object.hasOwn(input, 'entryStage');
   const keys = candidateOnly
     ? [...INPUT_KEYS.filter(key => key !== 'sourceBundleVersion'), 'deploymentScope'] : INPUT_KEYS;
-  exactKeys(input, hasEntryStage ? [...keys, 'entryStage'] : keys);
+  const optional=['entryStage','aiConnection','migrationStage'].filter(key=>Object.hasOwn(input ?? {},key));
+  exactKeys(input,[...keys,...optional]);
   // D6 keeps current browser origins first. Explicit final entry reuses the
   // two provider-observed aliases of this service, preserving host-only cookies.
   const entryStage = hasEntryStage ? input.entryStage : 'legacy';
   if (entryStage !== 'legacy' && entryStage !== 'direct') invalid();
+  if(input.aiConnection!==undefined&&(!['enabled','disabled'].includes(input.aiConnection)||entryStage!=='direct'))invalid();
+  if(input.migrationStage!==undefined&&!['pre-ai','current'].includes(input.migrationStage))invalid();
+  if(input.migrationStage==='pre-ai'&&input.aiConnection==='enabled')invalid();
+  const migrationPaths=input.migrationStage==='pre-ai'?S3_MIGRATION_PATHS.slice(0,61):S3_MIGRATION_PATHS;
   const entryOrigins = entryStage === 'legacy' ? LEGACY_ENTRY_ORIGINS
     : { main: CLOUD_RUN_TARGET.publicOrigin, quick: LEGACY_ENTRY_TARGET.upstream };
   // Both transports use the same Session composition. Configuration is not
@@ -93,7 +99,7 @@ export function renderProjedCloudRun(input) {
   if (typeof binding.profileSha256 !== 'string' || !SHA256.test(binding.profileSha256)
       || typeof binding.staticFixtureSha256 !== 'string' || !SHA256.test(binding.staticFixtureSha256)
       || !binding.migrationSha256 || typeof binding.migrationSha256 !== 'object'
-      || Object.keys(binding.migrationSha256).sort().join('|') !== [...S3_MIGRATION_PATHS].sort().join('|')
+      || Object.keys(binding.migrationSha256).sort().join('|') !== [...migrationPaths].sort().join('|')
       || Object.values(binding.migrationSha256).some(sha => typeof sha !== 'string' || !SHA256.test(sha))) invalid();
 
   const target = CLOUD_RUN_TARGET;
@@ -120,7 +126,7 @@ export function renderProjedCloudRun(input) {
             env('PROJED_DATABASE_URL', databaseUrl(binding, 'runtime')),
             env('PROJED_MEETING_AUDIO_BUCKET', audioBucket),
             env('PROJED_PUBLIC_APP_URL', entryOrigins.main),
-            ...sessionEnvironment],
+            ...sessionEnvironment,...(input.aiConnection===undefined?[]:productionAiEnvironment(input.aiConnection))],
           resources: { limits: { cpu: '1', memory: '512Mi' }, cpuIdle: true, startupCpuBoost: true },
           startupProbe: { initialDelaySeconds: 0, timeoutSeconds: 1, periodSeconds: 2, failureThreshold: 90,
             httpGet: { path: '/health/ready', port: 8080 } },

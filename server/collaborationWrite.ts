@@ -566,9 +566,10 @@ export class CollaborationWriteRepository {
     return result.rows[0]!.external;
   }
 
-  private async pendingInvite(port: ActorQueryPort, token: unknown) {
-    if (typeof token !== 'string' || token.length < 16 || token.length > 512) invalid('invite token is invalid');
-    const tokenHash = createHash('sha256').update(token).digest('hex');
+  private async pendingInvite(port: ActorQueryPort, token: unknown, recordedInviteId?:string) {
+    if(recordedInviteId!==undefined&&!UUID_RE.test(recordedInviteId))invalid('Recorded invite is invalid');
+    if (recordedInviteId===undefined&&(typeof token !== 'string' || token.length < 16 || token.length > 512)) invalid('invite token is invalid');
+    const tokenHash = recordedInviteId===undefined?createHash('sha256').update(token as string).digest('hex'):null;
     const profile = await currentProfile(port);
     if (!profile.email) throw new KernelError('ACCESS_DENIED', 'Verified actor email is required', 403);
     const result = await port.query<{
@@ -579,7 +580,7 @@ export class CollaborationWriteRepository {
              email, status, default_role, external_inviter_principal_id,
              floor(extract(epoch FROM expires_at) * 1000)::bigint::text AS expires_at_ms
         FROM projed_core.board_invites invite
-       WHERE invite.token_hash = $1
+       WHERE (invite.token_hash = $1 OR invite.id=$2::uuid)
          AND NOT EXISTS (
            SELECT 1 FROM projed_core.actor_scope_access scope
             WHERE scope.local_user_id = projed_core.current_actor_user_id_v1()
@@ -587,7 +588,7 @@ export class CollaborationWriteRepository {
               AND NOT scope.active AND scope.updated_at >= invite.created_at
          )
        FOR UPDATE
-    `, [tokenHash]);
+    `, [tokenHash,recordedInviteId??null]);
     if (result.rows.length !== 1) notFound();
     const invite = result.rows[0]!;
     if (invite.email !== profile.email.trim().toLowerCase()) throw new KernelError('ACCESS_DENIED', 'Invite email does not match actor', 403);
@@ -606,6 +607,16 @@ export class CollaborationWriteRepository {
     if (actor.principalKind === 'personal' && !external && !await hasEmployeeSession(port, actor)) {
       throw new KernelError('ACCESS_DENIED', 'Contact the owner for an external invitation', 403);
     }
+    return external;
+  }
+
+  /** Server-only readback after an owned durable receipt proves the original
+   * recipient token was checked. Reuses every current native recipient/status/
+   * expiry/revocation predicate without persisting the bearer invitation token. */
+  async externalInvitationForRecordedRecipient(port:ActorQueryPort,inviteId:string,actor:ServerActorV1){
+    const {external}=await this.pendingInvite(port,undefined,inviteId);
+    if(actor.principalKind==='personal'&&!external&&!await hasEmployeeSession(port,actor))
+      throw new KernelError('ACCESS_DENIED','Contact the owner for an external invitation',403);
     return external;
   }
 

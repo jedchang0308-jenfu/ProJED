@@ -1,10 +1,11 @@
 import dayjs from 'dayjs';
-import type { EditableKnowledgeRecord, KnowledgeRecordInput } from '../types';
+import type { EditableKnowledgeRecord, KnowledgeRecordInput } from '../types/index.js';
 import {
   appendTaskDiscussionToRecordContent,
-  MEETING_TASK_DISCUSSION_HEADING,
+  isMeetingTaskDiscussionHeading,
+  isMeetingDiscussionSectionBoundary,
   normalizeMeetingTaskDiscussionText,
-} from './meetingTaskDiscussion';
+} from './meetingTaskDiscussion.js';
 
 export const MEETING_TASK_QUICK_NOTES_KEY = 'meetingTaskQuickNotes';
 export const MEETING_TASK_QUICK_NOTES_SCHEMA_VERSION = 1 as const;
@@ -121,10 +122,10 @@ export const parseMeetingTaskQuickNotesMetadata = (
     return { status: 'invalid', namespace: null, message: 'meetingTaskQuickNotes 含有無效 entry。' };
   }
   const ids = new Set<string>();
-  if (entries.some(entry => ids.has(entry.id))) {
-    return { status: 'invalid', namespace: null, message: 'meetingTaskQuickNotes entry id 重複。' };
+  for(const entry of entries){
+    if(ids.has(entry.id))return { status: 'invalid', namespace: null, message: 'meetingTaskQuickNotes entry id 重複。' };
+    ids.add(entry.id);
   }
-  entries.forEach(entry => ids.add(entry.id));
   return {
     status: 'valid',
     namespace: { schemaVersion: MEETING_TASK_QUICK_NOTES_SCHEMA_VERSION, entries },
@@ -146,18 +147,19 @@ export const parseMeetingTaskDiscussionCandidates = (content: string): MeetingTa
   let inSection = false;
   lines.forEach((line, lineIndex) => {
     const trimmed = line.trim();
-    if (trimmed === MEETING_TASK_DISCUSSION_HEADING) {
+    if (isMeetingTaskDiscussionHeading(trimmed)) {
       inSection = true;
       return;
     }
-    if (inSection && /^##\s+/.test(trimmed)) {
+    if (inSection && isMeetingDiscussionSectionBoundary(trimmed)) {
       inSection = false;
       return;
     }
     if (!inSection) return;
-    const match = /^-\s+(\d{2}:\d{2})\s+@\[([^\]]+)\]\(task:([^)]+)\)[：:]\s*(.*)$/.exec(trimmed);
+    // Native human-draft merge retains old note rows as '- 任務討論：- HH:mm ...' under numbered task evidence.
+    const match = /^(?:(?:-\s+)?任務討論[：:]\s*)?-\s+(\d{2}:\d{2})\s+@\[([^\]]+)\]\(task:([^)]+)\)[：:]\s*(.*)$/.exec(trimmed);
     if (!match) return;
-    const [, timeLabel, taskTitle, taskId, rawText] = match;
+    const timeLabel=match[1]!,taskTitle=match[2]!,taskId=match[3]!,rawText=match[4]!;
     const text = normalizeText(rawText);
     if (!text) return;
     candidates.push({
@@ -234,16 +236,13 @@ const findCandidateForEntry = (
   entry: MeetingTaskQuickNoteEntry,
   candidates: MeetingTaskDiscussionCandidate[],
 ): MeetingTaskDiscussionCandidate | null => {
-  const atAnchor = candidates.find(candidate => (
-    candidate.lineIndex === entry.anchor.lineIndex && candidate.sourceToken === entry.anchor.sourceToken
-  ));
-  if (atAnchor) return atAnchor;
   const byText = candidates.filter(candidate => (
-    candidate.sourceToken === entry.anchor.sourceToken && candidate.text === entry.text
+    candidate.taskId === entry.taskId && candidate.sourceToken === entry.anchor.sourceToken && candidate.text === entry.text
   ));
-  if (byText.length === 1) return byText[0];
-  const byToken = candidates.filter(candidate => candidate.sourceToken === entry.anchor.sourceToken);
-  return byToken.length === 1 ? byToken[0] : null;
+  if (byText.length === 1) return byText[0]!;
+  if (byText.length > 1) return null;
+  const byToken = candidates.filter(candidate => candidate.taskId === entry.taskId && candidate.sourceToken === entry.anchor.sourceToken);
+  return byToken.length === 1 ? byToken[0]! : null;
 };
 
 export const reconcileMeetingTaskQuickNoteMetadata = (
@@ -383,7 +382,7 @@ export const projectMeetingTaskQuickNotesByTask = (
       }
       projections.push({
         ...entry,
-        text: matches[0].text,
+        text: matches[0]!.text,
         recordId,
         recordStatus: record.status,
         archived: false,

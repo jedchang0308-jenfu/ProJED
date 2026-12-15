@@ -1105,9 +1105,9 @@ async function validateTarget(client: Client, profile: SourceProfile, binding: R
   const ledger = await client.query<{ version: string; checksum: string }>(
     'SELECT version, checksum FROM projed_core.schema_migrations ORDER BY version',
   );
-  if (ledger.rows.length !== profile.migrations.length || profile.migrations.some((migration, index) => (
-    ledger.rows[index]?.version !== migration.version
-      || ledger.rows[index]?.checksum !== binding.migrationSha256[migration.path]
+  const installed=new Map(ledger.rows.map(row=>[row.version,row.checksum]));
+  if (ledger.rows.length !== profile.migrations.length || installed.size!==ledger.rows.length || profile.migrations.some(migration => (
+    !installed.has(migration.version)||installed.get(migration.version)!==binding.migrationSha256[migration.path]
   ))) throw Object.assign(new Error('Target migration ledger mismatch'), { code: 'TARGET_LEDGER_MISMATCH' });
 }
 

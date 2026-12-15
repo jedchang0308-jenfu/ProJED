@@ -2,10 +2,11 @@ import type { RuntimeConfig } from './config.js';
 import type { ExpectedMigration } from './db.js';
 import type { OriginSwitchConfig } from './originSwitchConfig.js';
 
-export type RuntimeMigrationPolicy = 'strict' | 'origin-switch-disabled';
+export type RuntimeMigrationPolicy = 'strict' | 'origin-switch-disabled' | 'ai-disabled' | 'origin-switch-and-ai-disabled';
 
 /** Derived from the parsed feature configuration, never an environment bypass. */
-export function runtimeMigrationPolicy(campaign: OriginSwitchConfig | null | undefined): RuntimeMigrationPolicy {
+export function runtimeMigrationPolicy(campaign: OriginSwitchConfig | null | undefined, aiEnabled?: boolean): RuntimeMigrationPolicy {
+  if (aiEnabled === false) return campaign==null?'origin-switch-and-ai-disabled':'ai-disabled';
   return campaign == null ? 'origin-switch-disabled' : 'strict';
 }
 
@@ -18,6 +19,18 @@ export function acceptedMigrationLedgers(
 ): readonly (readonly ExpectedMigration[])[] {
   const full = Object.freeze(expected.map(item => Object.freeze({ ...item })));
   const profile = config.profile.migrations;
+  // Stage this binary with AI disabled before the forward schema expansion.
+  // It remains the rollback binary afterwards; a pre-AI immutable image is not
+  // a supported rollback target for the expanded ledger.
+  if(['ai-disabled','origin-switch-and-ai-disabled'].includes(policy)&&full.length===65&&profile?.length===65
+    &&['0060_local_persistent_session_policy_v1','0061_remembered_device_continuity_v1',
+      '0060_ai_connections_v1','0061_session_control_empty_context_v1','0062_ai_effect_receipts_v1',
+      '0063_ai_session_continuity_compat_v1'].every((version,i)=>full[59+i]?.version===version)
+    &&full.every((item,i)=>/^[a-f0-9]{64}$/.test(item.checksum)&&profile[i]?.version===item.version
+      &&profile[i]?.path===`db/migrations/${item.version}.sql`
+      &&config.binding.migrationSha256[profile[i]!.path]===item.checksum)) {
+    return Object.freeze([full,Object.freeze(full.slice(0,61))]);
+  }
   const bound = (full.length === 53 || full.length === 54) && profile?.length === full.length
     && full.every((item, index) => item.version.startsWith(`${String(index + 1).padStart(4, '0')}_`)
       && /^[a-f0-9]{64}$/u.test(item.checksum)
@@ -41,7 +54,7 @@ export function acceptedMigrationLedgers(
     version: '0054_remembered_device_session_v1',
     checksum: 'e8c1701f7feedd55f23237fcfad8ac50feee379af262b0265288b8eefa8d9d73',
   })]);
-  return Object.freeze(policy === 'origin-switch-disabled'
+  return Object.freeze(['origin-switch-disabled','origin-switch-and-ai-disabled'].includes(policy)
     ? [full, Object.freeze(full.slice(0, 52)), afterDeviceMigration]
     : [full, afterDeviceMigration]);
 }

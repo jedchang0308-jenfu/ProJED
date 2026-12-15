@@ -272,6 +272,22 @@
     {
       "version": "0061_remembered_device_continuity_v1",
       "path": "db/migrations/0061_remembered_device_continuity_v1.sql"
+    },
+    {
+      "version": "0060_ai_connections_v1",
+      "path": "db/migrations/0060_ai_connections_v1.sql"
+    },
+    {
+      "version": "0061_session_control_empty_context_v1",
+      "path": "db/migrations/0061_session_control_empty_context_v1.sql"
+    },
+    {
+      "version": "0062_ai_effect_receipts_v1",
+      "path": "db/migrations/0062_ai_effect_receipts_v1.sql"
+    },
+    {
+      "version": "0063_ai_session_continuity_compat_v1",
+      "path": "db/migrations/0063_ai_session_continuity_compat_v1.sql"
     }
   ],
   "objectAllowlist": [
@@ -489,7 +505,12 @@
     "projed_core.initialize_login_principal_fence_v1",
     "projed_core.login_principal_fence_valid_v1",
     "projed_contract.invalidate_principal_sessions_v1",
-    "projed_core.app_session_principal_fence_v1"
+    "projed_core.app_session_principal_fence_v1",
+    "projed_core.ai_sessions",
+    "projed_core.ai_connection_revocations",
+    "projed_core.ai_sessions_connection_v1",
+    "projed_core.ai_operations",
+    "projed_core.ai_effect_receipts"
   ],
   "staticFixturePath": "dist",
   "runtime": {

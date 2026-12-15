@@ -23,7 +23,6 @@ import {
   filterMeetingSynthesisActivities,
   isLowValueMeetingActivity,
   type MeetingSynthesisInput,
-  type MeetingSynthesisResponse,
 } from '../utils/meetingRecordSynthesis';
 import {
   getMeetingSynthesisResumeState,
@@ -32,7 +31,7 @@ import {
 } from '../utils/meetingRecordWorkflow';
 import { updateMeetingTaskReservationMetadata } from '../utils/meetingTaskReservation';
 import { isMeetingRecordUnavailable } from '../utils/meetingRecordAvailability';
-import { mergeHumanDraftWithAiSynthesis } from '../utils/humanDraftSynthesisMerge';
+import {createMeetingSynthesisTraceMetadata,projectMeetingSynthesisDraft} from '../utils/meetingSynthesisProjection';
 import { useMemberStore } from './useMemberStore';
 import { useTagStore } from './useTagStore';
 import { summarizeTaskActivity } from '../utils/meetingActivitySummary';
@@ -427,23 +426,6 @@ const initialMeetingDraftRecoveryState: MeetingDraftRecoveryState = {
 
 type MeetingSynthesisTraceMetadata = ReturnType<typeof createMeetingSynthesisTraceMetadata>;
 
-const createMeetingSynthesisTraceMetadata = (
-  result: MeetingSynthesisResponse,
-  sourceContent: string,
-  outputContent: string,
-) => ({
-  runId: result.runId,
-  contractVersion: result.contractVersion,
-  functionVersion: result.functionVersion,
-  provider: result.provider,
-  model: result.model,
-  generatedAt: result.generatedAt,
-  normalization: result.normalization,
-  quality: result.quality,
-  warnings: result.warnings,
-  sourceContent,
-  outputContent,
-});
 
 const getMeetingSynthesisTraceMetadata = (draft: RecordDraft): MeetingSynthesisTraceMetadata | null => {
   const trace = draft.metadata?.meetingSynthesis;
@@ -466,22 +448,6 @@ const getMeetingSynthesisSourceDraft = (draft: RecordDraft): RecordDraft => {
   return draft;
 };
 
-const getMeetingSynthesisMergeViolations = (aiContent: string, mergedContent: string) => {
-  const violations: string[] = [];
-  for (const heading of ['1. 本次會議總結', '2. 任務討論與結論', '3. 其他']) {
-    if (!aiContent.includes(heading)) continue;
-    const occurrenceCount = mergedContent.split(heading).length - 1;
-    if (occurrenceCount !== 1) violations.push(`SECTION_COUNT:${heading}:${occurrenceCount}`);
-  }
-  const mergedTaskIds = new Set(extractTaskMentionIds(mergedContent));
-  if (extractTaskMentionIds(aiContent).some(taskId => !mergedTaskIds.has(taskId))) {
-    violations.push('TASK_MENTION_LOST');
-  }
-  if (/^2\.\d+(?:\.\d+)*\s+/m.test(mergedContent) && !mergedContent.includes('2. 任務討論與結論')) {
-    violations.push('ORPHAN_TASK_HEADING');
-  }
-  return violations;
-};
 
 type MeetingSynthesisTaskInput = MeetingSynthesisInput['tasks'][number];
 
@@ -1410,39 +1376,7 @@ const useRecordStore = create<RecordStoreState & RecordStoreActions>((set, get) 
         { workspaceId: activeWorkspaceId, boardId: activeBoardId },
       );
       if (stopIfStale()) return false;
-      const mergedContent = mergeHumanDraftWithAiSynthesis(result.content, synthesisSourceDraft.content);
-      const mergeViolations = getMeetingSynthesisMergeViolations(result.content, mergedContent);
-      if (mergeViolations.length > 0) {
-        throw new Error('AI 整理結果在合併後未通過完整性檢查，原始草稿已保留，請重試。');
-      }
-      const quickNoteReconcile = reconcileMeetingTaskQuickNoteMetadata(
-        synthesisSourceDraft.content,
-        mergedContent,
-        preservedDraft.metadata,
-      );
-      if (quickNoteReconcile.status === 'invalid' || quickNoteReconcile.detachedIds.length > 0) {
-        throw new Error('AI 整理結果無法唯一重定位任務會議補記，原始草稿已保留，請重試。');
-      }
-      const nextDraft = syncDraftContentLinks(
-        {
-          ...preservedDraft,
-          status: 'draft',
-          metadata: {
-            ...(preservedDraft.metadata ?? {}),
-            ...quickNoteReconcile.metadata,
-            meetingSynthesis: createMeetingSynthesisTraceMetadata(
-              result,
-              synthesisSourceDraft.content,
-              mergedContent,
-            ),
-          },
-          legacyTaskLinkNodeIds: Array.from(new Set([
-            ...(preservedDraft.legacyTaskLinkNodeIds ?? []),
-            ...result.linkedTaskIds,
-          ])),
-        },
-        mergedContent,
-      );
+      const {draft:nextDraft,mergedContent}=projectMeetingSynthesisDraft(preservedDraft,synthesisSourceDraft.content,result);
       const aiIntegratedDraft = activeBoardId && nextDraft.type === 'meeting'
         ? { ...nextDraft, metadata: markMeetingProjectChangeImportAiIntegrated(nextDraft.metadata, activeBoardId) }
         : nextDraft;

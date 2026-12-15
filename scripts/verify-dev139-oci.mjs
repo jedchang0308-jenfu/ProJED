@@ -824,6 +824,7 @@ const result = {
   expectedMigrationCount: binding ? Object.keys(binding.migrationSha256).length : 0,
   profileSha256: binding?.profileSha256, migrationSha256: binding?.migrationSha256,
   staticFixtureSha256: binding?.staticFixtureSha256, checks,
+  binding,
   legacyClientFence: legacyClientFenceProof ?? { status: 'NOT_RUN' },
   dockerExecution: status, browserSmoke: 'NOT_RUN', productionIdentity: 'NOT_RUN',
   metadataProvider: 'FIXTURE_ONLY', cloudIamAuthentication: 'NOT_RUN', proxyAuthentication: 'NOT_RUN',

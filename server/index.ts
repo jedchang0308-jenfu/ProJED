@@ -28,7 +28,7 @@ async function main(): Promise<void> {
   });
   const database = new RuntimeDatabase(config);
   const auth = createRuntimeSessionAuth(config, database);
-  const migrationPolicy = runtimeMigrationPolicy(auth.originSwitchCampaign);
+  const migrationPolicy = runtimeMigrationPolicy(auth.originSwitchCampaign,auth.ai!==undefined);
   await awaitDatabaseStartup(() => database.assertRuntimeBoundary(expectedMigrations, migrationPolicy), {
     onWait: info => console.log(JSON.stringify({ event: 'projed_kernel_database_startup_wait', ...info })),
   });

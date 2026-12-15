@@ -70,7 +70,9 @@ test('empty, resumable and replay plans preserve the atomic group even after a n
     } };
     await applySourceMigrations(client, source, 'projed_owner_disposable');
     assert.deepEqual(writes.flat(), source.slice(count).map((_, i) => i + count + 1));
-    assert.deepEqual(writes.filter(batch => batch.length > 1), count <= 55 ? [[56, 57, 58, 59]] : []);
+    const groups=[];if(count<=55)groups.push([56,57,58,59]);
+    const continuity=[60,61,62,63,64,65].filter(n=>n>count);if(continuity.length>1)groups.push(continuity);
+    assert.deepEqual(writes.filter(batch=>batch.length>1),groups);
   }
 });
 
@@ -84,4 +86,23 @@ test('all S3 profiles require the exact ordered paths and matching version names
       assert.equal(matchesMigrationList(invalid, S3_MIGRATION_PATHS), false);
     }
   }
+});
+
+
+test('the original complete DEV144 ledger upgrades without reset, duplicate writes or loss of main continuity',async()=>{
+ const source=sourceMigrations();
+ const excluded=new Set(['0060_local_persistent_session_policy_v1','0061_remembered_device_continuity_v1','0063_ai_session_continuity_compat_v1']);
+ const original=source.filter(item=>!excluded.has(item.version));assert.equal(original.length,62);
+ for(const fault of [undefined,'missing','checksum']){
+  const ledger=original.map(item=>({version:item.version,checksum:item.checksum}));const applied=[];
+  if(fault==='missing')ledger.splice(60,1);if(fault==='checksum')ledger[59].checksum='0'.repeat(64);
+  const client={async query(sql,values){
+   if(sql.startsWith('SELECT to_regclass'))return {rows:[{ledger:true}]};
+   if(sql.startsWith('SELECT version'))return {rows:[...ledger].sort((a,b)=>a.version.localeCompare(b.version))};
+   if(sql.startsWith('INSERT INTO projed_core.schema_migrations')){assert.ok(!ledger.some(row=>row.version===values[0]));ledger.push({version:values[0],checksum:values[1]});applied.push(values[0]);}
+   return {rows:[]};
+  }};
+  if(fault){await assert.rejects(applySourceMigrations(client,source,'projed_owner_disposable'),/prefix mismatch/);assert.deepEqual(applied,[]);}
+  else{await applySourceMigrations(client,source,'projed_owner_disposable');assert.deepEqual(applied,[...excluded]);assert.equal(ledger.length,65);assert.deepEqual(ledger.filter(row=>!excluded.has(row.version)),original.map(({version,checksum})=>({version,checksum})));}
+ }
 });

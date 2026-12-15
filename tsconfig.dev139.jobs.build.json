@@ -7,7 +7,8 @@
     "scripts/dev139-data-migration.ts",
     "shared/dev139ManagedDatabase.mjs",
     "shared/dev139MigrationPaths.mjs",
-    "shared/dev139DeploymentTarget.mjs"
+    "shared/dev139DeploymentTarget.mjs",
+    "vendor/ai-app-v1/local-workload.mjs"
   ],
   "exclude": [
     "qa",

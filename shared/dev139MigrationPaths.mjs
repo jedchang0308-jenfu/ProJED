@@ -66,6 +66,10 @@ export const S3_MIGRATION_PATHS = Object.freeze([
   'db/migrations/0059_session_admission_principal_fence_v1.sql',
   'db/migrations/0060_local_persistent_session_policy_v1.sql',
   'db/migrations/0061_remembered_device_continuity_v1.sql',
+  'db/migrations/0060_ai_connections_v1.sql',
+  'db/migrations/0061_session_control_empty_context_v1.sql',
+  'db/migrations/0062_ai_effect_receipts_v1.sql',
+  'db/migrations/0063_ai_session_continuity_compat_v1.sql',
 ]);
 
 export function matchesMigrationList(entries, paths) {

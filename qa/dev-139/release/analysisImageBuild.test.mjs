@@ -57,7 +57,7 @@ test('builds only asr-job and verifies immutable source, worker command, ffmpeg,
   assert.ok(metadata.includes('ffmpeg'));
   const proof = request.body.steps[3].args.join('\n');
   for (const value of ['CURRENT_RAG_BINDING,null', 'CURRENT_MEETING_LLM_BINDING,null',
-    "profile.migrations.length,53", '0053_origin_switch_intents_v1', 'PROJED_ANALYSIS_IMAGE_PROOF=']) {
+    './dist-server/shared/dev139MigrationPaths.mjs', 'profile.migrations.map(item=>item.path),S3_MIGRATION_PATHS', 'PROJED_ANALYSIS_IMAGE_PROOF=']) {
     assert.ok(proof.includes(value));
   }
   assert.equal(JSON.stringify(request.body).includes('projed-prod-jobs:'), false);

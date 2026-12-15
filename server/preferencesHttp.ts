@@ -100,7 +100,7 @@ function errorResult(error: unknown, requestId: string): PreferencesHttpResult {
   };
 }
 
-function normalizeLayout(value: unknown, partial = false): LayoutPreferences {
+export function normalizeLayout(value: unknown, partial = false): LayoutPreferences {
   if (!isRecord(value)) throw new KernelError('DOMAIN_DATA_INVALID', 'Layout preferences are invalid', 400);
   const allowed = new Set([
     'workspaceSidebarWidth', 'taskWorkbenchWidth', 'taskWorkbenchUnplacedRatio', 'goalCollapsedColumns',
@@ -155,7 +155,7 @@ function layoutFromProfile(value: unknown): LayoutPreferences {
   return result;
 }
 
-async function readOrUpdateLayout(port: ActorQueryPort, updates?: LayoutPreferences): Promise<LayoutPreferences> {
+export async function readOrUpdateLayout(port: ActorQueryPort, updates?: LayoutPreferences): Promise<LayoutPreferences> {
   const result = await port.query<{ ui_preferences: unknown }>(`
     SELECT ui_preferences FROM projed_core.profiles
      WHERE id = projed_core.current_actor_user_id_v1()
@@ -200,7 +200,7 @@ function preferenceData(row: PreferenceRow, project: ProjectIdentity) {
   };
 }
 
-async function readTaskFilter(port: ActorQueryPort, boardRef: string) {
+export async function readTaskFilter(port: ActorQueryPort, boardRef: string) {
   const project = await resolveVisibleProject(port, boardRef);
   const result = await port.query<PreferenceRow>(`
     SELECT account_id::text, preference_version, filters, created_at, updated_at
@@ -210,7 +210,7 @@ async function readTaskFilter(port: ActorQueryPort, boardRef: string) {
   return result.rows[0] ? preferenceData(result.rows[0], project) : null;
 }
 
-function parseFilterUpdate(value: unknown): {
+export function parseFilterUpdate(value: unknown): {
   expectedVersion: 4 | 5 | 6 | null;
   expectedUpdatedAt?: string;
   filters: Record<string, unknown>;
@@ -237,7 +237,7 @@ function parseFilterUpdate(value: unknown): {
   };
 }
 
-async function upsertTaskFilter(port: ActorQueryPort, boardRef: string, input: ReturnType<typeof parseFilterUpdate>) {
+export async function upsertTaskFilter(port: ActorQueryPort, boardRef: string, input: ReturnType<typeof parseFilterUpdate>) {
   const project = await resolveVisibleProject(port, boardRef);
   if (input.expectedVersion === null) {
     const inserted = await port.query(`
@@ -261,7 +261,7 @@ async function upsertTaskFilter(port: ActorQueryPort, boardRef: string, input: R
   return null;
 }
 
-async function removeTaskFilter(port: ActorQueryPort, boardRef: string, expectedVersion?: 6) {
+export async function removeTaskFilter(port: ActorQueryPort, boardRef: string, expectedVersion?: 6) {
   const project = await resolveVisibleProject(port, boardRef);
   const removed = await port.query(`
     DELETE FROM projed_core.account_board_task_filter_preferences

@@ -1,4 +1,4 @@
-import type { TaskNode } from '../types';
+import type { TaskNode } from '../types/index.js';
 
 const uniqueNonEmptyIds = (ids: readonly (string | null | undefined)[]) => Array.from(
   new Set(ids.filter((id): id is string => typeof id === 'string' && id.trim().length > 0))
@@ -9,7 +9,7 @@ export type TaskAssignmentSelection = {
   collaboratorIds: string[];
 };
 
-export const getTaskAssigneeIds = (node: Pick<TaskNode, 'assigneeId' | 'assigneeIds'> | null | undefined) =>
+export const getTaskAssigneeIds = (node: {assigneeId?: string; assigneeIds?: readonly string[]} | null | undefined) =>
   uniqueNonEmptyIds(node?.assigneeIds?.length ? node.assigneeIds : node?.assigneeId ? [node.assigneeId] : []);
 
 export const getTaskAssignmentIds = (

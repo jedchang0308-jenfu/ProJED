@@ -5,6 +5,7 @@ import ts from 'typescript';
 
 const tempRoot = join(process.cwd(), 'node_modules', '.cache', 'verify-dev-021');
 const sources = [
+  'src/utils/recordTaskMentionSyntax.ts',
   'src/utils/recordContentMentions.ts',
   'src/utils/meetingActivitySummary.ts',
   'src/utils/meetingRecordSynthesis.ts',
@@ -116,20 +117,19 @@ assert('RecordSidebar wraps project change preview before insertion', sidebarSou
 assert('RecordSidebar no longer inserts raw preview content directly', !sidebarSource.includes('[draft.content.trim(), projectChangeImport.previewContent.trim()]'));
 
 const storeSource = readFileSync('src/store/useRecordStore.ts', 'utf8');
+const projectionSource=readFileSync('src/utils/meetingSynthesisProjection.ts','utf8');
 const humanMergeSource = readFileSync('src/utils/humanDraftSynthesisMerge.ts', 'utf8');
 assert(
   'useRecordStore imports a synthesis merge guard',
-  storeSource.includes('mergeHumanDraftWithAiSynthesis') || storeSource.includes('mergeProjectChangeImportBlocks'),
+  storeSource.includes('projectMeetingSynthesisDraft') && projectionSource.includes('mergeHumanDraftWithAiSynthesis'),
 );
 assert(
   'AI synthesis result is merged with preserved draft content',
-  storeSource.includes('mergeHumanDraftWithAiSynthesis(result.content, preservedDraft.content)') ||
-    storeSource.includes('mergeProjectChangeImportBlocks(result.content, preservedDraft.content)') ||
-    storeSource.includes('mergeHumanDraftWithAiSynthesis(result.content, synthesisSourceDraft.content)'),
+  storeSource.includes('projectMeetingSynthesisDraft(preservedDraft,synthesisSourceDraft.content,result)') && projectionSource.includes('mergeHumanDraftWithAiSynthesis(result.content,sourceContent)'),
 );
 assert('repeat synthesis source snapshot remains guarded', storeSource.includes('getMeetingSynthesisSourceDraft(preservedDraft)'));
 assert('human draft merge guard keeps project change merge', humanMergeSource.includes('mergeProjectChangeImportBlocks(aiContent, preservedDraftContent)'));
-assert('syncDraftContentLinks receives merged content', /syncDraftContentLinks\([\s\S]*mergedContent[\s\S]*\)/.test(storeSource));
+assert('syncDraftContentLinks receives merged content', projectionSource.includes('syncTaskLinksFromRecordContent(mergedContent,preserved.taskLinks,legacyTaskLinkNodeIds)'));
 assert('cursor offset uses merged content length', storeSource.includes('contentCursorOffset: mergedContent.length'));
 assert('raw AI content is not used as cursor length', !storeSource.includes('contentCursorOffset: result.content.length'));
 assert('saveDraft persists current draft content', storeSource.includes('content: draft.content.trim()'));

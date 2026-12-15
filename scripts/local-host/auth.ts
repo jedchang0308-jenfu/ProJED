@@ -18,6 +18,7 @@ import { readApplicationAdministrator, type ApplicationAdministratorGrant } from
 import {assertLoginPrincipalFence} from '../../server/loginPrincipalFence.js';
 import {assertCentralAuthority} from './central-authority.js';
 import { isIP } from 'node:net';
+import {createFixtureBrowser} from '../ai/fixture-browser.js';
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const nonce = () => randomBytes(32).toString('base64url');
@@ -38,10 +39,12 @@ function localSessionMode(config:RuntimeConfig,origin:string,central?:CentralBin
 }
 
 export function createLocalAuth(config: RuntimeConfig, database: RuntimeDatabase, origin: string, central?: CentralBinding) {
+  const fixture=config.env==='disposable'&&config.binding.databaseName==='jenfu_local_dev023'&&process.env.PROJED_AI_ENABLED==='1'
+    ? createFixtureBrowser(database,origin):undefined;
   if (central) validateCentralBinding(central);
   const launcherMode:'joint'|'solo'=central?'joint':'solo';
   const eligibleMode=localSessionMode(config,origin,central);
-  const cookieContext = { environment: 'development' as const, publicOrigin: origin, localSessionMode:launcherMode };
+  const cookieContext = { environment: 'development' as const, publicOrigin: origin, ...(fixture?{}:{localSessionMode:launcherMode}) };
   const store = new PostgresAppSessionStore(database);
   async function transaction<T>(tokenHash: string, operation: (client: import('pg').PoolClient) => Promise<T>) {
     const lease = await database.checkout();
@@ -61,7 +64,7 @@ export function createLocalAuth(config: RuntimeConfig, database: RuntimeDatabase
     } finally { trace.finish(outcome); lease.release(); }
   }
   async function resolveActor(request: IncomingMessage): Promise<ServerActorV1> {
-    const token = parseSessionCookie(request,launcherMode).sessionToken;
+    const token = parseSessionCookie(request,cookieContext).sessionToken;
     if (!token) throw invalid();
     return transaction(hash(token), async client => {
       const result = await client.query(`
@@ -106,7 +109,7 @@ export function createLocalAuth(config: RuntimeConfig, database: RuntimeDatabase
     intent?: {tokenHash:string;claimHash:string}) {
     const token = nonce();
     const tokenHash = hash(token);
-    const previous = parseSessionCookie(request,launcherMode).sessionToken;
+    const previous = parseSessionCookie(request,cookieContext).sessionToken;
     const mode=eligibleMode;
     // Platform issues v2 only when its Portal profile allowlist enables this app.
     // The allowlist belongs to Platform, never to a ProJED app environment file.
@@ -186,12 +189,13 @@ export function createLocalAuth(config: RuntimeConfig, database: RuntimeDatabase
       ...(actor.localSessionPolicy==='local-unbounded'?{setCookie:setSessionCookie({...cookieContext,
         sessionToken:parseSessionCookie(_request,launcherMode).sessionToken!,expiresAtMs:actor.expiresAtMs,localPersistent:true})}:{})}),
     destroySession: async request => {
-      const token = parseSessionCookie(request,launcherMode).sessionToken;
+      const token = parseSessionCookie(request,cookieContext).sessionToken;
       if (token) await store.revokeSession(hash(token),origin,Date.now());
       return { clearCookie:clearSessionCookie(cookieContext) };
     },
     dispatchAuth: async (request, requestId): Promise<{matched:boolean;status?:number;body?:unknown;headers?:Record<string,string>}> => {
       if (request.url === '/api/local-host/config' && request.method === 'GET') {
+        if(fixture){const choices=await fixture.choices();if(choices.length)return {matched:true,body:{mode:'standalone',people:choices,source:'DEV023 isolated fixture; not real Google'}};}
         return { matched:true,body:central ? {mode:'integrated'} : { mode:'standalone',people:people.map(person => ({ id:person.key,label:person.label })) } };
       }
       if (central && request.url === '/api/v1/session/login') {
@@ -203,11 +207,11 @@ export function createLocalAuth(config: RuntimeConfig, database: RuntimeDatabase
         const returnPath = body.returnPath;
         if (typeof returnPath !== 'string' || !returnPath.startsWith('/') || returnPath.startsWith('//')
           || returnPath.includes('\\') || returnPath.includes('#') || new URL(returnPath,origin).origin !== origin
-          || returnPath.length > 1024 || /[\u0000-\u001f\u007f]/.test(returnPath)
+          || returnPath.length > 1024 || Array.from(returnPath).some(c=>c.charCodeAt(0)<32||c.charCodeAt(0)===127)
           || decodeURIComponent(returnPath).includes('\\') || decodeURIComponent(returnPath).startsWith('//')
-          || /[\u0000-\u001f\u007f]/.test(decodeURIComponent(returnPath))
+          || Array.from(decodeURIComponent(returnPath)).some(c=>c.charCodeAt(0)<32||c.charCodeAt(0)===127)
           || decodeURIComponent(new URL(returnPath,origin).pathname).startsWith('/api/')) throw invalid();
-        const previous = parseSessionCookie(request,launcherMode).sessionToken;
+        const previous = parseSessionCookie(request,cookieContext).sessionToken;
         if (previous) await store.revokeSession(hash(previous),origin,Date.now());
         const token = nonce(), state = nonce(), verifier = nonce();
         await store.begin({tokenHash:hash(token),stateHash:hash(state),entry:'main',publicOrigin:origin,
@@ -223,7 +227,7 @@ export function createLocalAuth(config: RuntimeConfig, database: RuntimeDatabase
       if (central && request.url?.startsWith('/api/auth/jenfu-sso/callback?')) {
         try {
           const target = new URL(request.url,origin);
-          const token = parseSessionCookie(request,launcherMode).loginToken;
+          const token = parseSessionCookie(request,cookieContext).loginToken;
           const code = target.searchParams.get('code'), state = target.searchParams.get('state');
           if (request.method !== 'GET' || !token || !code || !/^[A-Za-z0-9_-]{43}$/.test(code) || !state
             || request.headers.host !== new URL(origin).host
@@ -275,6 +279,10 @@ export function createLocalAuth(config: RuntimeConfig, database: RuntimeDatabase
           throw new KernelError('ACCESS_DENIED','Local login requires the configured origin',403);
         }
         const body = await readJsonBody(request,2048);
+        if(fixture&&Object.keys(body).join()==='person'&&typeof body.person==='string'
+          &&(await fixture.choices()).some(person=>person.id===body.person)){
+          return{matched:true,body:{data:null},headers:{'set-cookie':await fixture.login(body.person)}};
+        }
         if (Object.keys(body).join() !== 'person' || !people.some(person => person.key === body.person)) throw invalid();
         return { matched:true,body:{ data:null },headers:{ 'set-cookie':await login('projed:standalone:' + body.person,request) } };
       } catch (error) {

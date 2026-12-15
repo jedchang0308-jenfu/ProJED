@@ -516,7 +516,7 @@ function parseStoredPlacementResult(value: unknown, operationId: string): MoveTa
   return result as unknown as MoveTaskSubtreeResult;
 }
 
-async function authorizePlacementReplay(
+export async function authorizePlacementReplay(
   port: ActorQueryPort,
   command: MoveTaskSubtreeCommand,
 ): Promise<void> {

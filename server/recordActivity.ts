@@ -11,13 +11,13 @@ const RECORD_STATUSES = new Set(['draft', 'published', 'archived']);
 const RECORD_VISIBILITIES = new Set(['private', 'project', 'tenant']);
 const LINK_ROLES = new Set(['main', 'related', 'decision', 'blocker', 'follow_up']);
 const MAX_RECORD_CONTENT_CODE_UNITS = 4 * 1024 * 1024;
-const ACTIVITY_TYPES = new Set([
+export const ACTIVITY_TYPES = new Set([
   'task_created', 'task_assigned', 'task_collaborators_changed', 'task_status_changed',
   'task_moved', 'task_dates_changed', 'task_archived', 'task_collected', 'task_restored',
   'task_tags_changed', 'dependency_created',
   'dependency_updated', 'dependency_deleted', 'project_workspace_transferred',
 ]);
-const AUDIT_ACTIONS = new Set([
+export const AUDIT_ACTIONS = new Set([
   'invite_created', 'invite_revoked', 'invite_accepted', 'member_invited', 'member_removed',
   'member_role_changed', 'board_deleted', 'workspace_deleted', 'board_workspace_transferred',
 ]);

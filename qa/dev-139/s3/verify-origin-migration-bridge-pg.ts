@@ -15,12 +15,12 @@ export async function verifyOriginMigrationBridgePostgres(
   const expected: ExpectedMigration[] = config.profile.migrations.map(({ version, path }) => ({
     version, checksum: sha256(readFileSync(path)),
   }));
-  assert.ok([53, 54, 55, 56, 57, 58, 59, 60, 61].includes(expected.length));
+  assert.ok(expected.length >= 53); // loadRuntimeConfig pins the complete ordered ledger.
   const lease = await database.checkout();
   try {
     const ledger = await lease.client.query<ExpectedMigration>(
       'SELECT version, checksum FROM projed_core.schema_migrations ORDER BY version');
-    assert.deepEqual(ledger.rows, expected.slice(0, expectedCount));
+    assert.deepEqual(ledger.rows, expected.slice(0, expectedCount).sort((a,b)=>a.version.localeCompare(b.version)));
     const table = await lease.client.query<{ present: boolean }>(
       "SELECT to_regclass('projed_core.origin_switch_intents') IS NOT NULL AS present");
     assert.equal(table.rows[0]?.present, expectedCount >= 53, 'Probe requires the real schema, not a shortened ledger');
