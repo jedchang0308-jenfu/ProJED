@@ -641,7 +641,13 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
   const resolveSessionInfo = async (request: IncomingMessage, actor: ServerActorV1) => {
     const resolved = await resolveRequest(request);
     if (resolved.actor !== actor) changedSession();
+    // A new v4 callback has already validated the grant and set the device
+    // cookie. Do not turn an ordinary session read into a sliding renewal.
+    const age = nowFrom(now) - resolved.session.identity.issuedAtMs;
+    const interval = 12 * 60 * 60_000;
     return { expiresAtMs: resolved.expiresAtMs,
+      ...(resolved.session.continuousDevice && age >= 0 && age < interval
+        ? { deviceRenewalDelayMs: interval - age } : {}),
       ...(resolved.session.rememberedDevice ? { rememberedDevice: true as const } : {}),
       ...(resolved.session.localSessionPolicy==='local-unbounded'?{setCookie:setSessionCookie({
         ...cookieContext(resolved.publicOrigin),sessionToken:resolved.sessionToken,expiresAtMs:resolved.expiresAtMs,

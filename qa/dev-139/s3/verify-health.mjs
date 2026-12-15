@@ -292,6 +292,13 @@ async function directEntry(ctx, view, cold, diagnose = false) {
     const ms = clock() - start;
     await wait(400);
     assert.ok(!responses.some(([, , status]) => status >= 400));
+    if (view === 'board' && process.env.PROJED_HEALTH_CHECK_BOOTSTRAP === '1') {
+      const count = path => responses.filter(([, value]) => value === '/api/v1/' + path).length;
+      assert.equal(count('session'), 1, 'one identity read per page');
+      assert.equal(count('session/renew'), 0, 'fresh v4 cookie');
+      assert.equal(count('scope-revisions'), 1, 'one initial revision and workspace request');
+      assert.equal(count('workspaces'), 0, 'no second workspace request');
+    }
     if (diagnose) {
       const browserMarks = await page.evaluate(() => {
         const times = { ...window.boardTiming };

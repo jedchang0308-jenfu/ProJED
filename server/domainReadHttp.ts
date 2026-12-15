@@ -110,10 +110,16 @@ export function createDomainReadHttpDispatcher(
     try {
       const actor = await resolveActor(request);
       assertExpectedActor(request, actor);
+      const initialIndex = operation.kind === 'scope-revisions' && request.headers['x-projed-include-workspaces'] === '1';
       const data = await runActorTransaction(database, config, actor, async (port) => {
         switch (operation.kind) {
           case 'workspaces': return repository.listWorkspaces(port);
-          case 'scope-revisions': return collaborationRepository.listResourceRevisions(port);
+          case 'scope-revisions': {
+            // Observe revisions first so a concurrent edit can only trigger a
+            // later refresh, never advance our baseline past an older index.
+            const revisions = await collaborationRepository.listResourceRevisions(port);
+            return initialIndex ? { data: revisions, workspaces: await repository.listWorkspaces(port) } : revisions;
+          }
           case 'workspace-members': return repository.listWorkspaceMembers(port, operation.workspaceRef);
           case 'tags': return repository.listTags(port, operation.workspaceRef);
           case 'board-members': return repository.listBoardMembers(port, operation.workspaceRef, operation.boardRef);
@@ -124,7 +130,7 @@ export function createDomainReadHttpDispatcher(
           case 'invites': return collaborationRepository.listPendingInvites(port, operation.workspaceRef, operation.boardRef);
         }
       }, { readOnly: true });
-      return { matched: true, status: 200, body: { data } };
+      return { matched: true, status: 200, body: initialIndex ? data : { data } };
     } catch (error) {
       return errorResult(error, requestId);
     }

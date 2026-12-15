@@ -10,6 +10,7 @@ export interface HttpApiRequestOptions {
   readonly body?: unknown;
   readonly signal?: AbortSignal;
   readonly expectedActor?: HttpExpectedActor;
+  readonly includeWorkspaces?: boolean;
 }
 
 export class HttpApiError extends Error {
@@ -291,9 +292,12 @@ export class HttpApiClient {
     return true;
   }
 
-  snapshotExpectedActor(): Readonly<HttpExpectedActor> {
+  snapshotExpectedActor(accountId?: string): Readonly<HttpExpectedActor> {
     if (!this.expectedActor || !this.expectedActor.accountId || !this.expectedActor.contextId) {
       throw new HttpApiError('ACTOR_REQUIRED', 401, null, false);
+    }
+    if (accountId !== undefined && this.expectedActor.accountId !== accountId) {
+      throw new HttpApiError('ACTOR_CHANGED', 409, null, false);
     }
     return this.expectedActor;
   }
@@ -416,6 +420,8 @@ export class HttpApiClient {
     }
     const headers = new Headers({ accept: 'application/json' });
     const sessionLookup = method === 'GET' && url === '/api/v1/session';
+    const initialIndex = method === 'GET' && url === '/api/v1/scope-revisions' && options.includeWorkspaces === true;
+    if (initialIndex) headers.set('x-projed-include-workspaces', '1');
     const initialRevision = this.bindingRevision;
     const expectedActor = options.expectedActor ?? (sessionLookup ? null : this.expectedActor);
     const bindingChanged = () => (!sessionLookup || expectedActor !== null) && this.bindingRevision !== initialRevision;
@@ -470,14 +476,14 @@ export class HttpApiClient {
 
     if (method !== 'GET') this.sharedReads.clear();
     const shareKey = method === 'GET' && expectedActor && !options.signal && !decode && SHARED_READ_PATH.test(url)
-      ? JSON.stringify([initialRevision, expectedActor.accountId, expectedActor.contextId, url]) : null;
+      ? JSON.stringify([initialRevision, expectedActor.accountId, expectedActor.contextId, url, initialIndex]) : null;
     if (shareKey !== null) {
       const existing = this.sharedReads.get(shareKey);
       if (existing) return existing as Promise<T>;
     }
     const secondary = method === 'GET' && (url === '/api/v1/preferences/layout'
       || url === '/api/v1/origin-switch/config' || url.startsWith('/api/v1/preferences/task-filters/'));
-    const primary = method === 'GET' && (url === '/api/v1/workspaces'
+    const primary = method === 'GET' && (initialIndex || url === '/api/v1/workspaces'
       || /^\/api\/v1\/workspaces\/[^/]+\/boards\/[^/]+\/(?:tasks|dependencies|access)$/u.test(url));
     const result = this.scheduleJsonRequest(execute, primary ? 'primary' : secondary ? 'secondary' : 'normal', options.signal);
     if (shareKey !== null) {

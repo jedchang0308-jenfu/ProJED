@@ -1345,6 +1345,27 @@ async function rememberedLogin(f: Fixture, entry: 'main' | 'quick' = 'main') {
   assert.equal(completed.status,303);
   return cookieValue(completed);
 }
+test('only newly issued v4 sessions defer foreground renewal, and a read never extends the window', async () => {
+  const f = fixture();
+  const cookie = await rememberedLogin(f);
+  const hash = digest(tokensFromCookie(cookie).sessionToken!);
+  const stored = f.store.sessions.get(hash)!;
+  const read = async () => {
+    const req = request('GET', '/api/v1/session', { host: host(MAIN_ORIGIN), cookie });
+    return f.service.resolveSessionInfo(req, await f.service.resolveActor(req));
+  };
+  assert.equal((await read()).deviceRenewalDelayMs, undefined, 'old devices still upgrade');
+  f.store.seedSession({ ...stored, continuousDevice: true });
+  const dueAt = stored.identity.issuedAtMs + 12 * 60 * 60_000;
+  assert.equal((await read()).deviceRenewalDelayMs, dueAt - f.now());
+  f.setNow(dueAt - 1);
+  assert.equal((await read()).deviceRenewalDelayMs, 1);
+  f.setNow(dueAt);
+  assert.equal((await read()).deviceRenewalDelayMs, undefined);
+  f.store.seedSession({ ...stored, continuousDevice: true, revokedAtMs: f.now() });
+  await assert.rejects(read(), { code: 'IDENTITY_INVALID' });
+});
+
 function renewRequest(origin:string,cookie:string,headers:Record<string,string>={}) {
   return request('POST','/api/v1/session/renew',{host:host(origin),origin,cookie,'content-type':'application/json',
     'x-projed-expected-account-id':USER_ID,'x-projed-expected-context-id':CONTEXT_ID,...headers},'{}');

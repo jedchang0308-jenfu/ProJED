@@ -1,4 +1,4 @@
-/* global window, document */
+/* global window, document, caches, indexedDB */
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -111,6 +111,7 @@ const profile = path.join(output, 'browser-profile');
 let context;
 const diagnostics = [];
 const timings = {};
+const expectedChecks = 22;
 try {
   const launch = async () => {
     const browserContext = await chromium.launchPersistentContext(profile, { channel: 'msedge', headless: true,
@@ -222,6 +223,15 @@ try {
   await page.waitForTimeout(300);
   check('foreground-burst-does-not-repeat-renewal', renewals === after);
 
+  user.deviceRenewalDelayMs = 60_000;
+  await page.reload();
+  await page.locator('#quick-task-auth-status').filter({ hasText: '此快速 App 已登入' }).waitFor();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.getByRole('textbox', { name: '任務名稱' }).click();
+  await page.waitForTimeout(300);
+  check('fresh-v4-quick-uses-session-without-an-immediate-renewal', renewals === after);
+  delete user.deviceRenewalDelayMs;
+
   renewalStatus = 503;
   await page.reload();
   await page.locator('#quick-task-auth-status').filter({ hasText: '此快速 App 已登入' }).waitFor();
@@ -326,7 +336,7 @@ try {
   if (context) await context.close();
   await new Promise(resolve => server.close(resolve));
   fs.writeFileSync(path.join(output, 'result.json'), JSON.stringify({
-    status: checks.length === 21 ? 'PASS' : 'INCOMPLETE',
+    status: checks.length === expectedChecks ? 'PASS' : 'INCOMPLETE',
     evidenceLevel: 'ISOLATED_HEADLESS_EDGE_SYNTHETIC_HTTP_REAL_PWA_INDEXEDDB',
     production: 'NOT_RUN', checks, timings, diagnostics,
     artifact: Object.fromEntries(['index.html', 'quick-task/index.html', 'sw.js'].map(file => [file,
@@ -336,4 +346,5 @@ try {
   // screenshots and result so failed and successful runs remain reviewable.
   cleanupOwnedProfile(profile, output);
 }
+assert.equal(checks.length, expectedChecks, 'incomplete remembered-device browser coverage');
 console.log('DEV143_BROWSER_RESULT=' + path.join(output, 'result.json'));

@@ -1,5 +1,7 @@
 # ProJED Documentation Map
 
+- [DEV-139 登入後開啟看板與裝置續期驗收](specs/SPEC-139-projed-jenfu-platform-onboarding.md#login-first-board-1215)
+
 - [DEV-145 ProJet 無縫品牌更名（原網址保留）](dev_task.md#dev-145-projet-seamless-rebrand) · [SPEC-145 規格與無縫邊界](specs/SPEC-145-projet-seamless-rebrand.md)
 - [DEV-142 正式資料搬遷（獨立交付點／已規劃未執行）](dev_task.md#dev-142-production-data-migration) · [範圍、晚間窗口與完成判定](specs/SPEC-142-projed-production-data-migration.md)
 - [DEV-141 新版先通知，由使用者手動更新](dev_task.md#dev-141-manual-app-updates) · [工程契約與驗收](specs/SPEC-041-pwa-update-notification-cache-recovery.md#dev-141-manual-app-updates)

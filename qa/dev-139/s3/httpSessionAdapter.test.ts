@@ -4,6 +4,56 @@ import test from 'node:test';
 import { HttpApiClient, type HttpApiFetch } from '../../../src/services/httpApi/httpApiClient.js';
 import { createHttpSessionAdapter, validateLoginAuthorizationUrl } from '../../../src/services/httpApi/sessionAdapter.js';
 
+import { createHttpCollaborationAdapter } from '../../../src/services/httpApi/collaborationAdapter.js';
+
+test('device renewal delay is bounded and cannot carry over to another account or context', async t => {
+  let now = 5000;
+  t.mock.method(Date, 'now', () => now);
+  let delay: unknown = 1000;
+  const client = new HttpApiClient(async () => Response.json({ data: {
+    localUserId: 'a', email: null, displayName: null, createdAt: 1, expiresAt: 99_999,
+    entry: 'main', authContextId: 'initial', rememberedDevice: true, deviceRenewalDelayMs: delay,
+  } }));
+  const adapter = createHttpSessionAdapter(client);
+  await adapter.getSession();
+  assert.equal(adapter.deviceRenewalDue(), false);
+  client.bindExpectedActor({ accountId: 'a', contextId: 'changed' });
+  assert.equal(adapter.deviceRenewalDue(), true);
+  await adapter.getSession();
+  now += 1000;
+  assert.equal(adapter.deviceRenewalDue(), true);
+  for (delay of [undefined, '1000', -1, 43_200_001]) {
+    await adapter.getSession();
+    assert.equal(adapter.deviceRenewalDue(), true);
+  }
+});
+
+test('initial authorized index is distinct from revision polling and supports old servers', async () => {
+  const seen: Array<string | null> = [];
+  let index: unknown = [{ id: 'w', title: 'Workspace', boards: [] }];
+  const client = new HttpApiClient(async (path, init) => {
+    assert.equal(path, '/api/v1/scope-revisions');
+    const headers = new Headers(init?.headers);
+    assert.equal(headers.get('x-projed-expected-context-id'), 'session');
+    const include = headers.get('x-projed-include-workspaces');
+    seen.push(include);
+    return Response.json({ data: [{ workspaceId: 'w', revision: '2', updatedAt: 1 }],
+      ...(include ? { workspaces: index } : {}) });
+  });
+  client.bindExpectedActor({ accountId: 'a', contextId: 'session' });
+  const adapter = createHttpCollaborationAdapter(client);
+  const [initial, revisions] = await Promise.all([adapter.loadInitialScope(), adapter.listResourceRevisions()]);
+  assert.deepEqual(seen, ['1', null]);
+  assert.deepEqual(initial.revisions, revisions);
+  assert.deepEqual(initial.workspaces, index);
+  index = undefined;
+  assert.equal((await adapter.loadInitialScope()).workspaces, undefined);
+  index = [];
+  assert.deepEqual((await adapter.loadInitialScope()).workspaces, []);
+  index = [{ id: 'w', title: 'invalid' }];
+  await assert.rejects(adapter.loadInitialScope(), /INVALID_WORKSPACE_BOARDS/);
+});
+
 const future = Date.now() + 60_000;
 const appOrigin = 'https://projed.example.test';
 const state = 'S'.repeat(43);
