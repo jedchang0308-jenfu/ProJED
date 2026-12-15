@@ -310,7 +310,7 @@ export const subscribeQuickAuth = async (onChange: (snapshot: QuickAuthSnapshot 
   });
   const stop = installForegroundSessionRenewal(async signal => {
     const expected = getQuickAuthSnapshot();
-    if (!rememberedDevice || !expected) return false;
+    if (!rememberedDevice || !expected || !httpSessionService.deviceRenewalDue()) return false;
     const revision = sessionLoadRevision;
     const isCurrent = () => getQuickAuthSnapshot() === expected && sessionLoadRevision === revision;
     const observed = await getQuickAuthContext();

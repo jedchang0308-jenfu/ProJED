@@ -1,6 +1,6 @@
 import type { InboxItem, TaskNode } from '../../types';
 import { isHttpBackend, isSupabaseBackend } from '../../services/dataBackend';
-import { httpSessionService, httpTaskWorkbenchService } from '../../services/httpApi/backend';
+import { httpApiClient, httpSessionService, httpTaskWorkbenchService } from '../../services/httpApi/backend';
 import type { HttpExpectedActor } from '../../services/httpApi/taskWorkbenchAdapter';
 import { supabaseTaskWorkbenchUnplacedService } from '../../services/supabase/taskWorkbenchUnplacedService';
 import { createBlankTaskNode } from '../taskCreation/createBlankTaskNode';
@@ -135,7 +135,11 @@ export const loadTaskWorkbenchUnplacedTasks = async (
   }
 
   try {
-    const expectedActor = isHttpBackend ? await getHttpExpectedActor(accountId) : null;
+    // The unplaced GET verifies the main entry and bound account/context
+    // itself. Keep the extra probe when local data may be migrated.
+    const expectedActor = !isHttpBackend ? null : localTasks.length
+      ? await getHttpExpectedActor(accountId)
+      : httpApiClient.snapshotExpectedActor(accountId);
     const remoteTasks = isHttpBackend
       ? await httpTaskWorkbenchService.list(expectedActor!, signal)
       : await supabaseTaskWorkbenchUnplacedService.list();

@@ -67,6 +67,7 @@ export default function AuthGate({ children }: AuthGateProps) {
       return current?.uid === userId && current && 'authContextId' in current && current.authContextId === userContext;
     };
     return installForegroundSessionRenewal(async signal => {
+      if (!httpSessionService.deviceRenewalDue()) return false;
       const renewed = await httpSessionService.renew(signal);
       if (!signal.aborted && sameSession()) useAuthStore.setState({ user: renewed });
     });

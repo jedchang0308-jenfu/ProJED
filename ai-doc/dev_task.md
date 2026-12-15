@@ -110,6 +110,7 @@ Active repo：`C:\VIBE CODING\ProJED\ProJED`。不要從 `C:\VIBE CODING\ProJED`
 
 ## DEV-139：ProJED 納入 Jenfu-Platform，Cloud Run／Cloud SQL 對齊並保留 Vite
 
+- **2026-12-15 · 登入與看板**　[首次讀取、裝置續期與驗收](specs/SPEC-139-projed-jenfu-platform-onboarding.md#login-first-board-1215)。6 次看板重開各一次 Session、一次版本與清單，無立即續期。隔離瀏覽器開啟 18/18、裝置 22/22。保留首輪 4 次計數失敗。未驗正式 Google 或跨站加速，停在草稿 PR。
 - **2026-12-14 · 連線配額**　[七站共用資料庫與本站量測](specs/SPEC-139-projed-jenfu-platform-onboarding.md#seven-site-connections)。正式 Web 與分析 Job 原先各可連 5 條。草稿 #104 改為 Web 4、分析 Job 1，連線前取得唯一執行資格。隔離 PG 峰值 5，340/340 次就緒請求成功，關池後 0。會議兩項逾時已保留，行事曆過濾器點擊修正已在本機驗證。`f72d5e72` 隔離 CI 成功，`812716dd` 合成 HTTP 登入回呼 10/10。[分析 Job 配對與復原](specs/SPEC-139-projed-jenfu-platform-onboarding.md#analysis-admission-recovery)已驗本機工具 12 項。桶權限成立，runtime 自動接手權限未確認，保留既有維運身分的條件復原。未改正式。
 - **2026-12-14 · P1**　[DEV-139／143 看板與 Quick 開啟、持續登入及 503 回歸](specs/SPEC-139-projed-jenfu-platform-onboarding.md#board-and-quick-health)。以已發布 #103 為起點，分開驗本站裝置、Platform、Google 與冷暖容器。草稿 #104 已配對看板和 Quick 操作，原冷開看板中位數超標 60 ms，渲染修訂交替短測為 769.5／903 ms。6 小時耐久採渲染修訂前固定版本，334/334 次恢復，原定 72 小時程序按新時限停止。Luna 另驗 10 人併發 HTTP 登入 10/10，無 503 或逾時，逐人核對身分。記憶體走勢、退出狀態與跨站範圍另列。
 

@@ -67,6 +67,7 @@ export interface ProjedCollaborationAdapter {
   ): Promise<BoardInvite>;
   revokeInvite(workspaceRef: string, boardRef: string, inviteId: string, signal?: AbortSignal): Promise<{ externalNotificationPending: boolean }>;
   acceptInvite(input: BoardInviteAcceptInput, signal?: AbortSignal): Promise<BoardInvite>;
+  loadInitialScope(signal?: AbortSignal): Promise<{ revisions: ResourceRevision[]; workspaces?: Workspace[] }>;
   listResourceRevisions(signal?: AbortSignal): Promise<ResourceRevision[]>;
 }
 
@@ -241,6 +242,16 @@ export function createHttpCollaborationAdapter(client: HttpApiClient): ProjedCol
         method: 'POST', body: { token: input.token }, signal,
       });
       return parseInvite(data(response, 'INVITE_ACCEPT'));
+    },
+    async loadInitialScope(signal) {
+      const response = await client.request<unknown>('/api/v1/scope-revisions', { signal, includeWorkspaces: true });
+      const revisions = items(response, 'REVISIONS').map(parseRevision);
+      const index = record(response, 'REVISIONS').workspaces;
+      // A compatible older server returns only revisions. The caller will
+      // then fetch the workspace list in the original order.
+      if (index === undefined) return { revisions };
+      if (!Array.isArray(index)) throw new Error('HTTP_API_INVALID_WORKSPACES_DATA');
+      return { revisions, workspaces: index.map(parseHttpWorkspace) };
     },
     async listResourceRevisions(signal) {
       const response = await client.request<unknown>('/api/v1/scope-revisions', { signal });

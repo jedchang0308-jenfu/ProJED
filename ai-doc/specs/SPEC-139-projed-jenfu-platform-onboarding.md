@@ -1,5 +1,23 @@
 # SPEC-139：ProJED 納入 Jenfu-Platform 的產品與技術交接契約
 
+<a id="login-first-board-1215"></a>
+
+## DEV-139 · 登入後開啟看板（2026-12-15）
+
+沿 [DEV-143 裝置規則](SPEC-143-projed-remembered-device-session.md#device-health-20261213) 和[看板與 Quick 驗收](#board-and-quick-health)，基底 `99e07d5c`。每次開頁用本站 Session 確認當下身分。按一般登入時再確認是否已在另一頁登入，沒有有效 Session 才直接送 Platform authorize。只有明確切換帳號才要求選擇。此處沒有取得正式重新轉往 Google 的原因。
+
+- 主站與 Quick 在新 v4 裝置完成回呼時已驗資格並更新 Cookie。Session GET 按原交接簽發時間回傳 12 小時內的剩餘毫秒 `deviceRenewalDelayMs`，相同帳號和 context 在這段時間內免再次前景續期。讀取不重設期限。沒有提示、舊 v2 裝置或時限已到仍走原續期。登出、撤權、到期、外部協作與本機 solo／joint 規則不變。
+- 首次 `GET /api/v1/scope-revisions` 帶 `x-projed-include-workspaces: 1`，同一受保護唯讀交易先讀版本再讀可見工作區，避免漏掉並行變更。舊伺服器只回版本時照原順序讀清單。一般輪詢、切換帳號、版本變更與撤權維持原檢查。優先排程首次讀取，已存 ID 仍須在清單內才載入看板。
+- 首輪隔離驗證 4 次看板開啟都有第二次 Session 查詢。追到未安排任務清單。無本機任務時，直接使用現有綁定呼叫清單，由後端核對主站入口、帳號與 context，切換身分後捨棄舊回應。移轉本機資料、認領或寫入仍保留原檢查。首輪 8 次行事曆正常，4 次看板計數失敗，依既有測具上限停止。見 `output/health/347b15b6-6122-4447-9ab7-463f4c5b4cec/samples.jsonl`。
+
+### 隔離驗收
+
+以 `dev139-fast-1215-b` HTTP 建置測 PostgreSQL 18.4、無視窗 Edge 159、合成 SSO producer。一次登入回呼 303。沿同一登入 Cookie 開啟看板、行事曆與訂閱頁，三種各冷暖 3 次，共 18/18。6 次看板分別確認 Session 1、renew 0、版本與工作區合併 1、另讀工作區 0。開頁至點開任務並讀到標題，冷開 985、707、562 ms，暖開 787、973、580 ms。冷暖指瀏覽器 context，含測具等待。樣本少且無同條件改前配對，未證明整體加速或達原 p95 門檻。未執行正式帳號、Google、跨站與雲端驗收。
+
+- `qa/dev-139/s3/verify-isolated.ps1 -HealthOnly` 使用 `PROJED_HEALTH_DIRECT=1`、`PROJED_HEALTH_CHECK_BOOTSTRAP=1`、樣本 3、成長及耐久 0。[測具](../../qa/dev-139/s3/verify-health.mjs)與本機 `output/health/3380eb24-0c27-4afd-bdc5-b56239290074/samples.jsonl`、`output/qa/dev-139/s3/20261215T020735Z-909e6356/result.json`。主站入口 SHA-256 `c2e9edea6410eff14afc9deddc2754f2f382252efed3fd7600670360593363a8`。兩次測試服務及資料庫埠皆已釋放。
+- 針對性單元測試 114/114。合成 HTTP、實際 PWA／IndexedDB [裝置測具](../../scripts/verify-dev143-remembered-session.mjs)原先只預期 21 項，新增 Quick 首次續期檢查後，首份收據 `d8abd841-5466-43b5-96f2-44ac99091b4f` 為 INCOMPLETE。修正計數與退出檢查後 22/22，含切換帳號、503、撤權及草稿復原，見本機 `output/playwright/dev-143/bd313e06-dd3c-4ca0-b4d7-99c1d4add63f/result.json`。
+- 無 schema 或跨站交接變動。可退回支援 0061 的前版，舊客戶端與舊伺服器仍可按原路徑運作。保留先前超標與耐久結果。只交付草稿 PR。
+
 <a id="seven-site-connections"></a>
 
 ## DEV-139 · 七站共用資料庫的 ProJED 連線額度（2026-12-14）

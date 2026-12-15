@@ -32,6 +32,24 @@ const expectedActor = {
   contextId: '51111111-1111-4111-8111-111111111111',
 };
 
+test('read-only workbench hydration pins the owner and rejects replies after a context change', async () => {
+  let complete!: (response: Response) => void;
+  const client = new HttpApiClient(async (path, init) => {
+    assert.equal(path, '/api/v1/task-workbench/unplaced');
+    const headers = new Headers(init?.headers);
+    assert.equal(headers.get('x-projed-expected-account-id'), expectedActor.accountId);
+    assert.equal(headers.get('x-projed-expected-context-id'), expectedActor.contextId);
+    return new Promise<Response>(resolve => { complete = resolve; });
+  });
+  assert.throws(() => client.snapshotExpectedActor('other'), { code: 'ACTOR_REQUIRED' });
+  client.bindExpectedActor(expectedActor);
+  assert.throws(() => client.snapshotExpectedActor('other'), { code: 'ACTOR_CHANGED' });
+  const pending = createHttpTaskWorkbenchAdapter(client).list(client.snapshotExpectedActor(expectedActor.accountId));
+  client.bindExpectedActor({ ...expectedActor, contextId: 'changed' });
+  complete(Response.json({ data: [task] }));
+  await assert.rejects(pending, { code: 'ACTOR_CHANGED' });
+});
+
 test('task workbench adapter uses owner-free same-origin CRUD and placement commands', async () => {
   const requests: Array<{ path: string; init?: RequestInit }> = [];
   const adapter = createHttpTaskWorkbenchAdapter(new HttpApiClient(async (input, init) => {

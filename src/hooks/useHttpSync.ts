@@ -18,7 +18,7 @@ import { createCoalescedAsyncRefresh } from '../utils/coalescedAsyncRefresh';
 import { filterReadIdentity } from '../features/taskFilters/optionSource';
 import { protectRecordEditorOnIdentityChange, restoreParkedRecordEditor } from '../services/httpApi/recordSessionBoundary';
 import { cancelRecordSessionLogout } from '../services/recordSessionProtection';
-import type { Dependency } from '../types';
+import type { Dependency, Workspace } from '../types';
 
 type BoardSnapshots = Map<string, { workspaceId: string; dependencies: Dependency[] }>;
 
@@ -67,10 +67,10 @@ function clearPublishedReads(preserveSelection: boolean) {
   useRecordStore.getState().resetRecordList();
 }
 
-async function refreshWorkspaceIndex(isCurrent: () => boolean, snapshots: BoardSnapshots) {
+async function refreshWorkspaceIndex(isCurrent: () => boolean, snapshots: BoardSnapshots, initial?: Workspace[]) {
   let workspaces;
   try {
-    workspaces = await httpDomainReadService.listWorkspaces();
+    workspaces = initial ?? await httpDomainReadService.listWorkspaces();
   } catch (error) {
     if (isCurrent()) useBoardStore.setState({ workspaceLoadStatus: 'error' });
     throw error;
@@ -216,7 +216,8 @@ export function useHttpSync(options: { enabled?: boolean } = {}) {
     const isCurrent = () => !cancelled && epoch === readEpoch.current
       && filterReadIdentity(useAuthStore.getState().user) === identity;
     const poll = createCoalescedAsyncRefresh(async () => {
-      const revisions = await httpCollaborationService.listResourceRevisions();
+      const initial = revisionSnapshot === null ? await httpCollaborationService.loadInitialScope() : undefined;
+      const revisions = initial?.revisions ?? await httpCollaborationService.listResourceRevisions();
       if (!isCurrent()) return;
       const nextSnapshot = createRevisionSnapshot(revisions);
       const context = useBoardStore.getState();
@@ -233,7 +234,7 @@ export function useHttpSync(options: { enabled?: boolean } = {}) {
       if (observed && activity.refreshActiveScope) scheduler.changed();
       observed = nextSnapshot;
       if (!decision.changed && !retrySelection.current) return;
-      if (decision.refreshWorkspaces) await refreshWorkspaceIndex(isCurrent, boardSnapshots.current);
+      if (decision.refreshWorkspaces) await refreshWorkspaceIndex(isCurrent, boardSnapshots.current, initial?.workspaces);
       if (!isCurrent()) return;
       if (decision.refreshActiveScope || retrySelection.current) {
         const selection = selectionEpoch.current;
@@ -248,7 +249,9 @@ export function useHttpSync(options: { enabled?: boolean } = {}) {
       revisionSnapshot = nextSnapshot;
     }, {
       onError: error => {
-        if (isCurrent()) handleReadError(error, boardSnapshots.current, false);
+        if (!isCurrent()) return;
+        if (revisionSnapshot === null) useBoardStore.setState({ workspaceLoadStatus: 'error' });
+        handleReadError(error, boardSnapshots.current, false);
       },
     });
 

@@ -15,7 +15,7 @@ export type TrustedSessionLogoutIdentityResolver = (
 export type TrustedSessionInfoResolver = (
   request: IncomingMessage,
   actor: ServerActorV1,
-) => Promise<{ expiresAtMs: number; rememberedDevice?: true; setCookie?: string }>;
+) => Promise<{ expiresAtMs: number; rememberedDevice?: true; deviceRenewalDelayMs?: number; setCookie?: string }>;
 
 export interface SessionHttpResult {
   readonly matched: boolean;
@@ -160,7 +160,10 @@ export function createSessionHttpDispatcher(
         return {
           matched: true,
           status: 200,
-          body: { data: await readSessionProfile(database, config, actor, undefined, expiresAtMs, sessionInfo?.rememberedDevice) },
+          body: { data: {
+            ...await readSessionProfile(database, config, actor, undefined, expiresAtMs, sessionInfo?.rememberedDevice),
+            ...(sessionInfo?.deviceRenewalDelayMs ? { deviceRenewalDelayMs: sessionInfo.deviceRenewalDelayMs } : {}),
+          } },
           ...(sessionInfo?.setCookie ? { headers: { 'set-cookie': sessionInfo.setCookie } } : {}),
         };
       }

@@ -6,6 +6,7 @@ export interface HttpSessionProfile extends FirestoreUser {
   authContextId: string;
   entry: 'main' | 'quick';
   rememberedDevice?: boolean;
+  deviceRenewalDelayMs?: number;
   session?: { expiresAt: null; persistence: 'local-unbounded'; policyVersion: 'jenfu.local-session-policy.v1' };
 }
 
@@ -15,6 +16,7 @@ export interface ProjedSessionAdapter {
   getSession(signal?: AbortSignal): Promise<HttpSessionProfile>;
   verifyBoundActor(accountId: string, entry: ProjedAppEntry, signal?: AbortSignal): Promise<Readonly<HttpExpectedActor>>;
   startLogin(entry: ProjedAppEntry, returnPath?: string, signal?: AbortSignal, rememberDevice?: boolean, accountSelection?: boolean): Promise<string>;
+  deviceRenewalDue(): boolean;
   renew(signal?: AbortSignal): Promise<HttpSessionProfile>;
   updateDisplayName(displayName: string, signal?: AbortSignal): Promise<HttpSessionProfile>;
   logout(signal?: AbortSignal): Promise<void>;
@@ -141,6 +143,9 @@ function parseSession(value: unknown): HttpSessionProfile {
     authContextId: data.authContextId,
     entry: data.entry,
     ...(data.rememberedDevice !== undefined ? { rememberedDevice: data.rememberedDevice } : {}),
+    ...(data.rememberedDevice === true && !persistentLocal && Number.isSafeInteger(data.deviceRenewalDelayMs)
+        && Number(data.deviceRenewalDelayMs) > 0 && Number(data.deviceRenewalDelayMs) <= 12 * 60 * 60_000
+      ? { deviceRenewalDelayMs: Number(data.deviceRenewalDelayMs) } : {}),
     ...(persistentLocal ? { session: {
       expiresAt: null, persistence: 'local-unbounded' as const,
       policyVersion: 'jenfu.local-session-policy.v1' as const,
@@ -151,7 +156,13 @@ function parseSession(value: unknown): HttpSessionProfile {
 export function createHttpSessionAdapter(client: HttpApiClient): ProjedSessionAdapter {
   let nextRead = 0;
   let appliedRead = 0;
+  let renewal: { accountId: string; contextId: string; dueAt: number } | undefined;
   return {
+    deviceRenewalDue() {
+      const actor = client.getExpectedActor();
+      return !renewal || actor?.accountId !== renewal.accountId || actor.contextId !== renewal.contextId
+        || Date.now() >= renewal.dueAt;
+    },
     async verifyBoundActor(accountId, entry, signal) {
       const expectedActor = client.snapshotExpectedActor();
       if (expectedActor.accountId !== accountId) throw new HttpApiError('ACTOR_CHANGED', 409, null, false);
@@ -178,6 +189,9 @@ export function createHttpSessionAdapter(client: HttpApiClient): ProjedSessionAd
       }
       if (read < appliedRead) throw new HttpApiError('ACTOR_CHANGED', 409, null, false);
       appliedRead = read;
+      renewal = session.deviceRenewalDelayMs ? {
+        accountId: session.uid, contextId: session.authContextId, dueAt: Date.now() + session.deviceRenewalDelayMs,
+      } : undefined;
       client.bindExpectedActor({ accountId: session.uid, contextId: session.authContextId });
       return session;
     },
