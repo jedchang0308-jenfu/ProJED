@@ -106,7 +106,7 @@ if (import.meta.main) {
       && x.sourceRevision === next.images.sourceRevision && x.releaseId === proofs[0].releaseId
       && x.staticFixtureSha256 === proofs[0].staticFixtureSha256));
     const approved = {
-      base: { ...old.images, revision: p.traffic.revision, releaseId: p.traffic.revision.slice(CLOUD_RUN_TARGET.service.length + 1),
+      base: { ...old.images, analysisEntryStage: cfg.analysisEntryStage, revision: p.traffic.revision, releaseId: p.traffic.revision.slice(CLOUD_RUN_TARGET.service.length + 1),
         serviceUid: cfg.serviceUid, jobUid: cfg.jobUid },
       release: { ...next.images, releaseId: proofs[0].releaseId, staticFixtureSha256: proofs[0].staticFixtureSha256 },
     };

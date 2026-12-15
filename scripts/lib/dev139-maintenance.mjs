@@ -1,3 +1,4 @@
+import { LEGACY_ENTRY_ORIGINS } from './dev139-legacy-entry-plan.mjs';
 import { isDeepStrictEqual as equal } from 'node:util';
 import { CLOUD_RUN_TARGET as c, renderProjedCloudRun } from './dev139-cloud-run-plan.mjs';
 import { MANAGED_DATABASE } from '../../shared/dev139ManagedDatabase.mjs';
@@ -76,10 +77,21 @@ function buildPair(input) {
   const oldBinding = JSON.parse(row.value);
   const binding = { ...oldBinding, staticFixtureSha256 };
   row.value = JSON.stringify(binding);
-  const originalJob = renderProjedCloudRun({ deploymentScope: 'candidate',
+  // Pin the previous Job shape before the first change and retain it for rollback.
+  const entryStage = base.analysisEntryStage === undefined ? 'legacy' : base.analysisEntryStage;
+  guard(entryStage === 'legacy' || entryStage === 'direct', 'analysis baseline');
+  const originalJob = renderProjedCloudRun({ deploymentScope: 'candidate', entryStage,
     sourceRevision: base.sourceRevision, releaseId: base.releaseId, binding: oldBinding,
     runtimeImage: base.webImage, analysisImage: base.analysisImage, audioBucket: MANAGED_MEETING_AUDIO_BUCKET,
     jobsImage: c.repository + '/projed-prod-jobs@sha256:' + '0'.repeat(64) }).jobs.analysis;
+  if (entryStage === 'direct') {
+    for (const entry of ['main', 'quick']) {
+      originalJob.template.template.containers[0].env.push({
+        name: 'PROJED_' + entry.toUpperCase() + '_ADDITIONAL_PUBLIC_ORIGINS',
+        value: JSON.stringify([LEGACY_ENTRY_ORIGINS[entry]]),
+      });
+    }
+  }
   guard(originalJob.template.template.serviceAccount === old.serviceAccount, 'service account');
   const hold = { revision: c.service + '-hold-' + releaseId, serviceAccount: old.serviceAccount,
     executionEnvironment: old.executionEnvironment, scaling: { maxInstanceCount: 1 },
