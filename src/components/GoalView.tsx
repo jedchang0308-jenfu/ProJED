@@ -1,3 +1,4 @@
+import { GoalTaskWidthHandle } from './GoalTaskWidthHandle';
 import { changedAssignmentFields } from '../utils/taskAssignments';
 import { dateEdit, dateIssue, durationOf } from '../utils/taskDateEdit';
 import React from 'react';
@@ -62,7 +63,7 @@ import {
 import TaskAssignmentPicker, { type TaskAssignmentOption } from './TaskAssignmentPicker';
 import { TagChip } from './Tags/TagChip';
 import { useGoalCellSession } from './GoalCellSessionProvider';
-import { getTaskPurposeText } from '../utils/taskNoteRichContent';
+import { getTaskDetailNotesWithCanonicalPurpose, getTaskPurposeText, taskNoteToPlainText } from '../utils/taskNoteRichContent';
 import {
   hydrateAccountLayoutPreferences,
   persistAccountLayoutPreferences,
@@ -177,7 +178,7 @@ const safeTaskDomId = (taskId: string) => `goal-task-${Array.from(taskId)
 
 type GoalCellColumn = 'description' | 'meeting';
 type GoalContentScope = 'active' | 'descendant';
-type GoalColumnKey = 'description' | 'meeting' | 'owner' | 'status' | 'start-date' | 'end-date' | 'duration';
+type GoalColumnKey = 'description' | 'meeting' | 'owner' | 'status' | 'start-date' | 'end-date' | 'duration' | 'notes';
 
 const GOAL_COLUMN_LABELS: Record<GoalColumnKey, string> = {
   description: '任務目的',
@@ -187,24 +188,26 @@ const GOAL_COLUMN_LABELS: Record<GoalColumnKey, string> = {
   'start-date': '開始日期',
   'end-date': '結束日期',
   duration: '工期(天)',
+  notes: '備註',
 };
 
 const normalizeGoalCollapsedColumns = (value: unknown): Set<GoalColumnKey> => {
   if (!Array.isArray(value)) return new Set();
-  const allowed = new Set<GoalColumnKey>(['description', 'meeting', 'owner', 'status', 'start-date', 'end-date', 'duration']);
+  const allowed = new Set<GoalColumnKey>(['description', 'meeting', 'owner', 'status', 'start-date', 'end-date', 'duration', 'notes']);
   return new Set(value.filter((column): column is GoalColumnKey => typeof column === 'string' && allowed.has(column as GoalColumnKey)));
 };
 
 const GoalColumnHeader: React.FC<{
   id: string;
   column: GoalColumnKey;
+  label?: string;
   collapsed: boolean;
   onToggle: () => void;
   className: string;
   collapsedClassName?: string;
   override?: { label: string; hint: string; control: React.ReactNode };
   hint?: string;
-}> = ({ id, column, collapsed, onToggle, className, collapsedClassName = 'w-[22.4px] min-w-[22.4px] px-0 text-center', override, hint }) => (
+}> = ({ id, column, label = GOAL_COLUMN_LABELS[column], collapsed, onToggle, className, collapsedClassName = 'w-[22.4px] min-w-[22.4px] px-0 text-center', override, hint }) => (
   <th
     id={id}
     scope="col"
@@ -213,16 +216,16 @@ const GoalColumnHeader: React.FC<{
     title={override?.hint ?? hint}
   >
     <span className={`flex w-full min-w-0 items-center ${collapsed ? 'justify-center' : 'justify-between gap-1'}`}>
-      <span className={collapsed ? 'sr-only' : 'shrink-0 whitespace-nowrap leading-none'} data-goal-column-label={column}>{override?.label ?? GOAL_COLUMN_LABELS[column]}</span>
+      <span className={collapsed ? 'sr-only' : 'min-w-0 truncate leading-tight'} data-goal-column-label={column}>{override?.label ?? label}</span>
       {override ? <>
         <span className="sr-only" role="status">{override.hint}</span>
         {override.control}
       </> : <button
         type="button"
         className={`group inline-grid ${collapsed ? 'h-5 w-5' : 'h-6 w-6'} shrink-0 place-items-center rounded-md text-slate-400 transition-transform duration-150 ease-out hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/35 focus-visible:ring-offset-1 focus-visible:ring-offset-surface-panel active:scale-95 motion-reduce:transform-none motion-reduce:transition-none`}
-        aria-label={collapsed ? `展開${GOAL_COLUMN_LABELS[column]}欄` : `收合${GOAL_COLUMN_LABELS[column]}欄`}
+        aria-label={collapsed ? `展開${label}欄` : `收合${label}欄`}
         aria-expanded={!collapsed}
-        title={collapsed ? `展開${GOAL_COLUMN_LABELS[column]}欄` : `收合${GOAL_COLUMN_LABELS[column]}欄`}
+        title={collapsed ? `展開${label}欄` : `收合${label}欄`}
         data-goal-column-toggle={column}
         data-goal-column-toggle-state={collapsed ? 'collapsed' : 'expanded'}
         data-goal-description-column-toggle={column === 'description' ? 'true' : undefined}
@@ -269,6 +272,11 @@ const OwnedCell: React.FC<{
   const goalSession = useGoalCellSession();
   const isDescriptionOwner = column === 'description' && cell.kind === 'owner' && Boolean(ownerTaskId);
   const isSessionCell = Boolean(ownerTaskId && goalSession.isCellActive(ownerTaskId, column));
+  const canFillPurpose = isDescriptionOwner && canEdit && cell.kind === 'owner' && !cell.value && !isSessionCell;
+  const beginPurposeEdit = () => {
+    const node = ownerTaskId && useWbsStore.getState().nodes[ownerTaskId];
+    if (node) goalSession.beginEditing(node);
+  };
   const draftNote = isSessionCell ? goalSession.session.draftNote : null;
   const isEditorVisible = isDescriptionOwner && isSessionCell && Boolean(draftNote);
   const cellLabel = column === 'description' ? '任務目的' : '會議紀錄';
@@ -349,11 +357,10 @@ const OwnedCell: React.FC<{
       goalSession.cancel();
       return;
     }
-    if (event.key === 'F2' && isDescriptionOwner && canEdit && ownerTaskId) {
+    if ((event.key === 'F2' || (canFillPurpose && event.key === 'Enter')) && isDescriptionOwner && canEdit && ownerTaskId) {
       event.preventDefault();
       event.stopPropagation();
-      const node = useWbsStore.getState().nodes[ownerTaskId];
-      if (node) goalSession.beginEditing(node);
+      beginPurposeEdit();
       return;
     }
     if (event.shiftKey && event.key === 'F10') {
@@ -365,13 +372,16 @@ const OwnedCell: React.FC<{
   return (
     <td
       rowSpan={cell.kind === 'owner' ? cell.rowSpan : undefined}
-      className={[className, selected && !isEditorVisible ? 'outline outline-2 outline-inset outline-primary/70' : ''].filter(Boolean).join(' ')}
+      className={[className, canFillPurpose && 'cursor-text', selected && !isEditorVisible ? 'outline outline-2 outline-inset outline-primary/70' : ''].filter(Boolean).join(' ')}
       headers={headers}
       tabIndex={cell.kind === 'owner' ? 0 : undefined}
       aria-label={cell.kind === 'owner' ? `${cellLabel}${ownerTaskId ? `：${ownerTaskId}` : ''}` : undefined}
       data-goal-cell-key={cellKey}
       data-goal-cell-selected={selected ? 'true' : undefined}
-      onClick={cell.kind === 'owner' ? onSelect : undefined}
+      onClick={cell.kind === 'owner' ? () => {
+        onSelect();
+        if (canFillPurpose) beginPurposeEdit();
+      } : undefined}
       onDoubleClick={cell.kind === 'owner' ? handleDoubleClick : undefined}
       onKeyDown={cell.kind === 'owner' ? handleKeyDown : undefined}
       data-goal-column={dataGoalColumn}
@@ -408,7 +418,7 @@ const OwnedCell: React.FC<{
           data-goal-content-line-aligned={lineAlignedViewportHeight ? 'true' : 'false'}
           onDoubleClick={handleContentDoubleClick}
         >
-          {isDescriptionOwner && !isSessionCell && (
+          {isDescriptionOwner && !isSessionCell && !canFillPurpose && (
             <button
               type="button"
               data-purpose-toggle={expanded ? '收合' : '展開'}
@@ -436,7 +446,7 @@ const OwnedCell: React.FC<{
               />
             </React.Suspense>
           ) : content}
-          {isSessionCell && goalSession.session.status === 'saving' ? <span className="mt-1 block text-[11px] text-slate-400" role="status" data-goal-cell-saving="true">儲存中…</span> : null}
+          {isSessionCell && goalSession.session.status === 'saving' ? <span className="mt-1 block text-[11px] text-slate-400" role="status" data-goal-cell-saving="true"><span className="projed-wait">儲存中…</span></span> : null}
           {isSessionCell && goalSession.session.status === 'unknown' ? <span className="mt-1 block text-[11px] text-amber-700" role="status" data-goal-cell-unknown="true">儲存結果未確認</span> : null}
           {isSessionCell && goalSession.session.status === 'error' ? (
             <span className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-red-600" role="alert" data-goal-cell-save-error="true">
@@ -513,8 +523,9 @@ const GoalRow: React.FC<{
   onNavigateDependency: (dependencyId: string, role: 'active' | 'passive') => void;
   collapsed: boolean;
   onToggle: () => void;
-  showDescriptionColumn: boolean;
   showMeetingColumn: boolean;
+  notes: readonly { id: string; title: string; content: string }[];
+  showNoteTitles: boolean;
   collapsedColumns: ReadonlySet<GoalColumnKey>;
   meetingStatus: 'ready' | 'loading' | 'error' | 'partial' | 'empty';
   isFirstRow: boolean;
@@ -546,8 +557,9 @@ const GoalRow: React.FC<{
   onNavigateDependency,
   collapsed,
   onToggle,
-  showDescriptionColumn,
   showMeetingColumn,
+  notes,
+  showNoteTitles,
   collapsedColumns,
   meetingStatus,
   isFirstRow,
@@ -629,6 +641,9 @@ const GoalRow: React.FC<{
     applyDates({ endDate: dayjs(localStartDate).add(days, 'day').format('YYYY-MM-DD') });
   };
 
+  const descriptionCell = row.descriptionCell.kind === 'empty' && !node.reference && permissions.canEditTask
+    ? { kind: 'owner' as const, rowSpan: 1, value: '' }
+    : row.descriptionCell;
   const dndStyle = {
     position: 'relative' as const,
     zIndex: isDragging ? 40 : 1,
@@ -713,7 +728,7 @@ const GoalRow: React.FC<{
       <th
         scope="row"
         id={safeTaskDomId(node.rowId)}
-        className="relative sticky left-0 z-[2] border-r border-t-0 border-slate-200 bg-white py-0 align-middle text-left font-normal min-w-[252px] px-[10px]"
+        className="relative sticky left-0 z-[2] border-r border-t-0 border-slate-200 bg-white py-0 align-middle text-left font-normal pl-[10px] pr-0"
         data-goal-task-cell="true"
         data-goal-task-cell-located={hierarchyScope}
       >
@@ -736,11 +751,11 @@ const GoalRow: React.FC<{
           ) : null}
         </TaskListNameRow>
       </th>
-      {showDescriptionColumn && !descriptionColumnCollapsed ? (
-        <OwnedCell cell={row.descriptionCell} column="description" ownerTaskId={row.descriptionCell.kind === 'owner' ? node.id : undefined} headers={`goal-column-description ${safeTaskDomId(node.rowId)}`} ownerAttribute={row.descriptionCell.kind === 'owner' ? node.id : undefined} activeScope={activeDescriptionScope} className="max-w-[360px] border-r border-slate-200 px-3 py-0 align-top text-xs text-slate-600" selected={selectedCellKey === `description:${node.rowId}`} expanded={!cellExpansionOverrides.has(`description:${node.rowId}`)} canEdit={permissions.canEditTask} onSelect={() => onSelectCell(`description:${node.rowId}`)} onHierarchyScopeChange={onHierarchyScopeChange} onToggleExpanded={() => onToggleCell(`description:${node.rowId}`)} onOpenMenu={event => onOpenCellMenu(`description:${node.rowId}`, 'description', node.id, event)} data-goal-column="description">
-          {row.descriptionCell.kind === 'owner' ? row.descriptionCell.value : ''}
+      {!descriptionColumnCollapsed ? (
+        <OwnedCell cell={descriptionCell} column="description" ownerTaskId={descriptionCell.kind === 'owner' ? node.id : undefined} headers={`goal-column-description ${safeTaskDomId(node.rowId)}`} ownerAttribute={descriptionCell.kind === 'owner' ? node.id : undefined} activeScope={activeDescriptionScope} className="max-w-[360px] border-r border-slate-200 px-3 py-0 align-top text-xs text-slate-600" selected={selectedCellKey === `description:${node.rowId}`} expanded={!cellExpansionOverrides.has(`description:${node.rowId}`)} canEdit={permissions.canEditTask} onSelect={() => onSelectCell(`description:${node.rowId}`)} onHierarchyScopeChange={onHierarchyScopeChange} onToggleExpanded={() => onToggleCell(`description:${node.rowId}`)} onOpenMenu={event => onOpenCellMenu(`description:${node.rowId}`, 'description', node.id, event)} data-goal-column="description">
+          {descriptionCell.kind === 'owner' ? descriptionCell.value : ''}
         </OwnedCell>
-      ) : descriptionColumnCollapsed ? (
+      ) : (
         <td
           className="w-[22.4px] min-w-[22.4px] border-r border-slate-200 px-0 py-0"
           data-goal-column="description"
@@ -748,7 +763,7 @@ const GoalRow: React.FC<{
           data-goal-description-column-collapsed="true"
           aria-hidden="true"
         />
-      ) : null}
+      )}
       {showMeetingColumn && !meetingColumnCollapsed ? (
         <OwnedCell cell={row.meetingCell} column="meeting" ownerTaskId={row.meetingCell.kind === 'owner' ? node.id : undefined} headers={`goal-column-meeting ${safeTaskDomId(node.rowId)}`} ownerAttribute={row.meetingCell.kind === 'owner' ? node.id : undefined} activeScope={activeMeetingScope} className="max-w-[380px] border-r border-slate-200 px-3 py-0 align-top text-xs text-slate-600" selected={selectedCellKey === `meeting:${node.rowId}`} expanded={cellExpansionOverrides.has(`meeting:${node.rowId}`)} lineAlignedScroll canEdit={false} onSelect={() => onSelectCell(`meeting:${node.rowId}`)} onHierarchyScopeChange={onHierarchyScopeChange} onToggleExpanded={() => onToggleCell(`meeting:${node.rowId}`)} onOpenMenu={event => onOpenCellMenu(`meeting:${node.rowId}`, 'meeting', node.id, event)} data-goal-column="meeting">
           {isFirstRow && meetingStatus === 'partial' ? <span role="status" data-goal-record-warning="partial" className="block text-amber-700">部分會議紀錄無法辨識，已略過。</span> : null}
@@ -879,6 +894,22 @@ const GoalRow: React.FC<{
           {durationDays === '' ? <span className="pointer-events-none absolute inset-y-0 left-12 flex items-center px-1 text-xs text-slate-400 peer-focus:hidden">—</span> : null}
         </div>
       </td>
+      )}
+      {collapsedColumns.has('notes') ? (
+        <td data-goal-column="notes" data-goal-column-collapsed="true" aria-hidden="true" className="border-l border-slate-200 p-0" />
+      ) : (
+        <td data-goal-column="notes" className="border-l border-slate-200 px-2 py-1 align-top text-xs text-slate-700">
+          {notes.length > 0 && (
+            <div className="max-h-40 divide-y divide-slate-200 overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere]">
+              {notes.map(note => (
+                <div key={note.id} className="py-0.5">
+                  {showNoteTitles && <strong className="mr-1 text-slate-500">{note.title}</strong>}
+                  {note.content}
+                </div>
+              ))}
+            </div>
+          )}
+        </td>
       )}
     </tr>
   );
@@ -1083,6 +1114,22 @@ const GoalView: React.FC<GoalViewProps> = ({ boardId }) => {
       meeting: !row.reference && meetingNotesByTaskId.has(row.id) ? 'meeting-notes' : null,
     })),
   ), [goalSession, hierarchy, meetingNotesByTaskId]);
+  const noteColumn = React.useMemo(() => {
+    const titles = new Set<string>();
+    const rows = hierarchy.map(task => {
+      if (task.reference || !task.detailNotes?.length) return [];
+      return getTaskDetailNotesWithCanonicalPurpose(task).slice(1).map(note => {
+        const title = note.title.trim() || GOAL_COLUMN_LABELS.notes;
+        titles.add(title);
+        return { id: note.id, title, content: taskNoteToPlainText(note) };
+      });
+    });
+    return {
+      rows,
+      label: titles.size === 1 ? [...titles][0] : GOAL_COLUMN_LABELS.notes,
+      showTitles: titles.size > 1,
+    };
+  }, [hierarchy]);
   const activeContentScopes = React.useMemo(() => {
     const description = new Map<string, GoalContentScope>();
     const meeting = new Map<string, GoalContentScope>();
@@ -1103,10 +1150,7 @@ const GoalView: React.FC<GoalViewProps> = ({ boardId }) => {
     }
     return { description, meeting };
   }, [visibleHierarchyScopeId, projection.rows]);
-  const hasDescriptionColumn = projection.hasDescriptionColumn;
-  const showDescriptionColumn = hasDescriptionColumn;
   const showMeetingColumn = projection.hasMeetingColumn || meetingStatus === 'loading' || meetingStatus === 'error' || meetingStatus === 'partial';
-  const visibleContentColumnCount = Number(hasDescriptionColumn) + Number(showMeetingColumn);
   const renderedCollapsedColumns = dependency.selection
     ? new Set([...collapsedColumns].filter(column => column !== 'start-date' && column !== 'end-date'))
     : collapsedColumns;
@@ -1116,16 +1160,17 @@ const GoalView: React.FC<GoalViewProps> = ({ boardId }) => {
   const startDateColumnCollapsed = renderedCollapsedColumns.has('start-date');
   const endDateColumnCollapsed = renderedCollapsedColumns.has('end-date');
   const durationColumnCollapsed = collapsedColumns.has('duration');
-  const fixedWidth = (hasDescriptionColumn && descriptionColumnCollapsed ? GOAL_COLLAPSED_COLUMN_WIDTH_PX : 0)
+  const notesCollapsed = collapsedColumns.has('notes');
+  const fixedWidth = (descriptionColumnCollapsed ? GOAL_COLLAPSED_COLUMN_WIDTH_PX : 0)
     + (showMeetingColumn && meetingColumnCollapsed ? GOAL_COLLAPSED_COLUMN_WIDTH_PX : 0)
     + (ownerColumnCollapsed ? GOAL_COLLAPSED_COLUMN_WIDTH_PX : GOAL_PLANNING_WIDTHS.owner)
     + (statusColumnCollapsed ? GOAL_COLLAPSED_COLUMN_WIDTH_PX : GOAL_PLANNING_WIDTHS.status)
     + (showStartDate ? (startDateColumnCollapsed ? GOAL_COLLAPSED_COLUMN_WIDTH_PX : GOAL_PLANNING_WIDTHS.start) : 0)
     + (endDateColumnCollapsed ? GOAL_COLLAPSED_COLUMN_WIDTH_PX : GOAL_PLANNING_WIDTHS.end)
+    + (notesCollapsed ? GOAL_COLLAPSED_COLUMN_WIDTH_PX : 0)
     + (durationColumnCollapsed ? GOAL_COLLAPSED_COLUMN_WIDTH_PX : GOAL_PLANNING_WIDTHS.duration);
-  const hasElasticContentColumn = visibleContentColumnCount > 0;
-  const expandedContentCount = Number(hasDescriptionColumn && !descriptionColumnCollapsed)
-    + Number(showMeetingColumn && !meetingColumnCollapsed);
+  const expandedContentCount = Number(!descriptionColumnCollapsed)
+    + Number(showMeetingColumn && !meetingColumnCollapsed) + Number(!notesCollapsed);
   const taskWidth = `var(--goal-task-width, ${GOAL_TASK_COLUMN_WIDTH_PX}px)`;
   const goalTableMinWidth = `calc(${taskWidth} + ${fixedWidth}px + ${expandedContentCount} * var(--goal-content-width, ${GOAL_CONTENT_COLUMN_MIN_WIDTH_PX}px))`;
   const assigneeOptions = React.useMemo<TaskAssignmentOption[]>(
@@ -1356,7 +1401,7 @@ const GoalView: React.FC<GoalViewProps> = ({ boardId }) => {
   const sourceIsVisible = Boolean(
     goalSession.session.taskId
     && hierarchy.some(item => item.rowId === goalSession.session.taskId)
-    && projection.rows.some(row => row.taskId === goalSession.session.taskId && row.descriptionCell.kind === 'owner'),
+    && projection.rows.some(row => row.taskId === goalSession.session.taskId && row.descriptionCell.kind !== 'covered'),
   );
   React.useEffect(() => {
     if (goalSession.session.taskId) goalSession.setSourceVisible(goalSession.session.taskId, sourceIsVisible);
@@ -1476,38 +1521,38 @@ const GoalView: React.FC<GoalViewProps> = ({ boardId }) => {
             style={{ width: goalTableMinWidth, minWidth: goalTableMinWidth }}
             data-goal-task-table="true"
             data-goal-collapsed-columns={Array.from(collapsedColumns).join(',')}
-            data-goal-description-column-state={hasDescriptionColumn ? (descriptionColumnCollapsed ? 'collapsed' : 'expanded') : 'absent'}
+            data-goal-description-column-state={descriptionColumnCollapsed ? 'collapsed' : 'expanded'}
           >
-            <caption className="sr-only">任務名稱、任務目的、會議紀錄、負責人、狀態、開始日期、結束日期與工期</caption>
+            <caption className="sr-only">任務名稱、任務目的、會議紀錄、負責人、狀態、開始日期、結束日期、工期與{noteColumn.label}</caption>
             <colgroup>
-              <col style={{ width: hasElasticContentColumn ? taskWidth : undefined }} />
-              {hasDescriptionColumn ? <col style={descriptionColumnCollapsed ? { width: GOAL_COLLAPSED_COLUMN_WIDTH_PX } : undefined} /> : null}
+              <col style={{ width: taskWidth }} />
+              <col style={descriptionColumnCollapsed ? { width: GOAL_COLLAPSED_COLUMN_WIDTH_PX } : undefined} />
               {showMeetingColumn ? <col style={meetingColumnCollapsed ? { width: GOAL_COLLAPSED_COLUMN_WIDTH_PX } : undefined} /> : null}
               <col style={{ width: ownerColumnCollapsed ? GOAL_COLLAPSED_COLUMN_WIDTH_PX : GOAL_PLANNING_WIDTHS.owner }} />
               <col style={{ width: statusColumnCollapsed ? GOAL_COLLAPSED_COLUMN_WIDTH_PX : GOAL_PLANNING_WIDTHS.status }} />
               {showStartDate ? <col style={{ width: startDateColumnCollapsed ? GOAL_COLLAPSED_COLUMN_WIDTH_PX : GOAL_PLANNING_WIDTHS.start }} /> : null}
               <col style={{ width: endDateColumnCollapsed ? GOAL_COLLAPSED_COLUMN_WIDTH_PX : GOAL_PLANNING_WIDTHS.end }} />
               <col style={{ width: durationColumnCollapsed ? GOAL_COLLAPSED_COLUMN_WIDTH_PX : GOAL_PLANNING_WIDTHS.duration }} />
+              <col style={notesCollapsed ? { width: GOAL_COLLAPSED_COLUMN_WIDTH_PX } : undefined} />
             </colgroup>
             <thead className="text-left text-[11px] font-semibold text-slate-600" data-goal-sticky-header="true">
               <tr>
                 <th
                   id="goal-column-task"
                   scope="col"
-                  className="sticky left-0 top-0 z-[8] min-w-[252px] border-b border-r border-slate-200 bg-surface-panel py-1.5 pl-[30px] pr-[38px]"
+                  className="sticky left-0 top-0 z-[8] border-b border-r border-slate-200 bg-surface-panel py-1.5 pl-[30px] pr-3"
                   data-goal-column-header="task"
                 >
                   任務名稱
+                  <GoalTaskWidthHandle key={accountId} accountId={accountId} />
                 </th>
-                {hasDescriptionColumn ? (
-                  <GoalColumnHeader
-                    id="goal-column-description"
-                    column="description"
-                    collapsed={descriptionColumnCollapsed}
-                    onToggle={() => toggleGoalColumn('description')}
-                    className="sticky top-0 z-[7] border-b border-r border-slate-200 bg-surface-panel px-3 py-1.5"
-                  />
-                ) : null}
+                <GoalColumnHeader
+                  id="goal-column-description"
+                  column="description"
+                  collapsed={descriptionColumnCollapsed}
+                  onToggle={() => toggleGoalColumn('description')}
+                  className="sticky top-0 z-[7] border-b border-r border-slate-200 bg-surface-panel px-3 py-1.5"
+                />
                 {showMeetingColumn ? (
                   <GoalColumnHeader
                     id="goal-column-meeting"
@@ -1534,6 +1579,9 @@ const GoalView: React.FC<GoalViewProps> = ({ boardId }) => {
                   } : undefined}
                 />
                 <GoalColumnHeader id="goal-column-duration" column="duration" collapsed={durationColumnCollapsed} onToggle={() => toggleGoalColumn('duration')} className="sticky top-0 z-[7] border-b border-r border-slate-200 bg-surface-panel px-1 py-1.5" />
+                <GoalColumnHeader id="goal-column-notes" column="notes" label={noteColumn.label} hint={noteColumn.label}
+                  collapsed={notesCollapsed} onToggle={() => toggleGoalColumn('notes')}
+                  className="sticky top-0 z-[7] border-b border-l border-slate-200 bg-surface-panel px-2 py-1.5" />
               </tr>
             </thead>
             <tbody>
@@ -1544,6 +1592,8 @@ const GoalView: React.FC<GoalViewProps> = ({ boardId }) => {
                     <GoalRow
                       key={node.rowId}
                       row={row}
+                      notes={noteColumn.rows[index]}
+                      showNoteTitles={noteColumn.showTitles}
                       node={node}
                       hasChildren={node.hasChildren}
                       dependency={dependency}
@@ -1556,7 +1606,6 @@ const GoalView: React.FC<GoalViewProps> = ({ boardId }) => {
                         if (next.has(node.rowId)) next.delete(node.rowId); else next.add(node.rowId);
                         return next;
                       })}
-                      showDescriptionColumn={showDescriptionColumn}
                       collapsedColumns={renderedCollapsedColumns}
                       showMeetingColumn={showMeetingColumn}
                       meetingStatus={meetingStatus}

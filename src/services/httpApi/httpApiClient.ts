@@ -1,3 +1,5 @@
+import { trackWait } from '../../utils/trackWait';
+
 export type HttpApiFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
 export type HttpExpectedActor = {
@@ -312,7 +314,11 @@ export class HttpApiClient {
     try{this.assertExpectedActorUnchanged(snapshot);}catch(error){await cancelResponseBody(response);throw error;}
   }
 
-  async putMeetingAudio<T>(path: string, blob: Blob, sourceVersion: number, signal?: AbortSignal): Promise<T> {
+  putMeetingAudio<T>(path: string, blob: Blob, sourceVersion: number, signal?: AbortSignal): Promise<T> {
+    return trackWait(this.putMeetingAudioRequest<T>(path, blob, sourceVersion, signal));
+  }
+
+  private async putMeetingAudioRequest<T>(path: string, blob: Blob, sourceVersion: number, signal?: AbortSignal): Promise<T> {
     const url = checkedMeetingAudioPath(path);
     const actor = this.snapshotExpectedActor();
     if (!(blob instanceof Blob) || !Number.isSafeInteger(blob.size) || blob.size < 1 || blob.size > MAX_MEETING_AUDIO_BYTES
@@ -357,7 +363,11 @@ export class HttpApiClient {
     return payload as T;
   }
 
-  async getMeetingAudio(path: string, recordId: string, signal?: AbortSignal): Promise<{ blob: Blob; expiresAt: number }> {
+  getMeetingAudio(path: string, recordId: string, signal?: AbortSignal): Promise<{ blob: Blob; expiresAt: number }> {
+    return trackWait(this.getMeetingAudioRequest(path, recordId, signal));
+  }
+
+  private async getMeetingAudioRequest(path: string, recordId: string, signal?: AbortSignal): Promise<{ blob: Blob; expiresAt: number }> {
     const url = checkedMeetingAudioPath(path);
     const actor = this.snapshotExpectedActor();
     if (typeof recordId !== 'string' || recordId.length === 0 || recordId.length > 512
@@ -486,6 +496,8 @@ export class HttpApiClient {
     const primary = method === 'GET' && (initialIndex || url === '/api/v1/workspaces'
       || /^\/api\/v1\/workspaces\/[^/]+\/boards\/[^/]+\/(?:tasks|dependencies|access)$/u.test(url));
     const result = this.scheduleJsonRequest(execute, primary ? 'primary' : secondary ? 'secondary' : 'normal', options.signal);
+    // Background revision polling does not block the user.
+    if (url !== '/api/v1/scope-revisions' || initialIndex) trackWait(result);
     if (shareKey !== null) {
       this.sharedReads.set(shareKey, result);
       const release = () => {

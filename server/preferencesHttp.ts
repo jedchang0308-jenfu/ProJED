@@ -16,6 +16,8 @@ type LayoutPreferences = {
   workspaceSidebarWidth?: number;
   taskWorkbenchWidth?: number;
   taskWorkbenchUnplacedRatio?: number;
+  goalTaskWidthDesktop?: number;
+  goalTaskWidthMobile?: number;
   goalCollapsedColumns?: string[];
 };
 
@@ -103,7 +105,7 @@ function errorResult(error: unknown, requestId: string): PreferencesHttpResult {
 export function normalizeLayout(value: unknown, partial = false): LayoutPreferences {
   if (!isRecord(value)) throw new KernelError('DOMAIN_DATA_INVALID', 'Layout preferences are invalid', 400);
   const allowed = new Set([
-    'workspaceSidebarWidth', 'taskWorkbenchWidth', 'taskWorkbenchUnplacedRatio', 'goalCollapsedColumns',
+    'workspaceSidebarWidth', 'taskWorkbenchWidth', 'taskWorkbenchUnplacedRatio', 'goalCollapsedColumns', 'goalTaskWidthDesktop', 'goalTaskWidthMobile',
   ]);
   if (Object.keys(value).some(key => !allowed.has(key))) {
     throw new KernelError('DOMAIN_DATA_INVALID', 'Layout preference field is unsupported', 400);
@@ -118,6 +120,8 @@ export function normalizeLayout(value: unknown, partial = false): LayoutPreferen
     }
     (result as Record<string, unknown>)[key] = candidate;
   };
+  numberField('goalTaskWidthDesktop', 112, 640);
+  numberField('goalTaskWidthMobile', 112, 640);
   numberField('workspaceSidebarWidth', 154, 520);
   numberField('taskWorkbenchWidth', 182, 560);
   numberField('taskWorkbenchUnplacedRatio', 0.18, 0.82);
@@ -146,6 +150,10 @@ function layoutFromProfile(value: unknown): LayoutPreferences {
   if (typeof stored.taskWorkbenchUnplacedRatio === 'number' && Number.isFinite(stored.taskWorkbenchUnplacedRatio)
       && stored.taskWorkbenchUnplacedRatio >= 0.18 && stored.taskWorkbenchUnplacedRatio <= 0.82) {
     result.taskWorkbenchUnplacedRatio = stored.taskWorkbenchUnplacedRatio;
+  }
+  for (const key of ['goalTaskWidthDesktop', 'goalTaskWidthMobile'] as const) {
+    const width = stored[key];
+    if (typeof width === 'number' && width >= 112 && width <= 640) result[key] = width;
   }
   if (Array.isArray(stored.goalCollapsedColumns)) {
     result.goalCollapsedColumns = [...new Set(stored.goalCollapsedColumns.filter(

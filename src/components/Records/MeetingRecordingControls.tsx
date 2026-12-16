@@ -541,7 +541,7 @@ const MeetingRecordingControls: React.FC<Props> = ({ tenantId, projectId, scope,
               disabled={recoveryBusy || isWorking}
               className="shrink-0 rounded bg-amber-700 px-1.5 py-1 font-semibold text-white hover:bg-amber-800 disabled:opacity-50"
             >
-              {recoveryBusy ? '續傳中…' : '續傳已封存音訊'}
+              {recoveryBusy ? <span className="projed-wait">續傳中…</span> : '續傳已封存音訊'}
             </button>
           ) : null}
         </div>

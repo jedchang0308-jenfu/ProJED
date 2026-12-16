@@ -220,7 +220,7 @@ const WorkbenchUnclassifiedSection: React.FC<{
             <button type="button" onClick={onRetry} className="font-semibold text-primary underline">重新載入未歸位</button>
           </div>
         ) : tasks.length === 0 && loadStatus === 'loading' ? (
-          <div className="px-1 py-1 text-sm text-slate-500" role="status">載入未歸位任務中…</div>
+          <div className="px-1 py-1 text-sm text-slate-500" role="status"><span className="projed-wait">載入未歸位任務中…</span></div>
         ) : tasks.length === 0 ? (
           <div
             className={`px-1 py-1 text-sm font-semibold text-slate-500 ${isOver ? 'invisible' : ''}`}
@@ -1528,7 +1528,7 @@ const TaskWorkbenchPanel: React.FC<{
           data-task-workbench-lane-stack="true"
         >
           {filterWarning && !panelPrefs.filtersOpen ? <div role="alert" className="m-3 text-xs text-amber-800">{filterWarning} <button type="button" onClick={() => filtersLocked ? void loadFilterPreferences() : retrySave()}>重試</button></div> : null}
-          {!boardsReady ? <div role="status" className="m-3 text-sm text-slate-500">{workspaceLoadStatus === 'error' ? '看板清單載入失敗' : '載入看板清單中…'}</div> : null}
+          {!boardsReady ? <div role="status" className="m-3 text-sm text-slate-500">{workspaceLoadStatus === 'error' ? '看板清單載入失敗' : <span className="projed-wait">載入看板清單中…</span>}</div> : null}
           {filtersLocked ? (
             <div
               className="m-3 flex min-h-32 items-center justify-center rounded-md border border-amber-300 bg-amber-50 px-4 text-center text-sm font-semibold text-amber-800"
@@ -1632,7 +1632,7 @@ const TaskWorkbenchPanel: React.FC<{
                 />
               ))}
               {workbenchSourceStatus === 'loading' ? (
-                <div className="px-1 py-1 text-sm font-semibold text-slate-500" data-task-workbench-source-state="loading">載入任務中…</div>
+                <div className="px-1 py-1 text-sm font-semibold text-slate-500" data-task-workbench-source-state="loading"><span className="projed-wait">載入任務中…</span></div>
               ) : workbenchSourceStatus === 'error' ? (
                 <div className="px-1 py-1 text-sm font-semibold text-amber-700" data-task-workbench-source-state="error">部分看板任務載入失敗。</div>
               ) : sortedPlacedTasks.length === 0 ? (

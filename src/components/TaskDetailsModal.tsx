@@ -1883,7 +1883,7 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
                 </span>
               ) : taskDetailsHasLocalChanges ? <span className="text-slate-500" data-task-details-local-status={localDraftStatus}>
                 {localDraftStatus === 'local' ? '已存本機，待儲存至雲端'
-                  : localDraftStatus === 'failed' ? '本機保存失敗，請保留此頁' : '本機保存中…'}
+                  : localDraftStatus === 'failed' ? '本機保存失敗，請保留此頁' : <span className="projed-wait">本機保存中…</span>}
               </span> : null}
               {!submissionPending && discardDraftButton}
             </div>
