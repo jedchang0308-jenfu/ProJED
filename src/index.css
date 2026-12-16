@@ -2075,6 +2075,11 @@ body[data-kanban-mouse-pan-active="true"] * {
 }
 
 @media (pointer: coarse), (max-width: 640px) {
+  /* DEV-146: the compact task list uses status text and does not need row progress dots. */
+  [data-goal-view] [data-task-progress-indicator] {
+    display: none;
+  }
+
   /* Keep the touch target inside the tree gutter, clear of the first character. */
   [data-goal-task-cell] .goal-task-hierarchy-row > button[data-goal-collapse-toggle] {
     --goal-hierarchy-node-control-anchor: 20px;
