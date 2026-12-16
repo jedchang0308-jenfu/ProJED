@@ -2063,3 +2063,156 @@ body[data-kanban-mouse-pan-active="true"] * {
 .task-details-date-native-input:read-only::-webkit-calendar-picker-indicator {
   opacity: 0;
 }
+
+/* DEV-146: retain one table and one horizontal scroll owner. */
+[data-goal-view] [data-goal-task-table] th[data-goal-task-cell] {
+  /* The guides start at the cell edge, while title indentation starts after padding. */
+  padding-left: 14px;
+}
+
+[data-purpose-toggle] {
+  display: none;
+}
+
+@media (pointer: coarse), (max-width: 640px) {
+  /* DEV-146: the compact task list uses status text and does not need row progress dots. */
+  [data-goal-view] [data-task-progress-indicator] {
+    display: none;
+  }
+
+  /* Keep the touch target inside the tree gutter, clear of the first character. */
+  [data-goal-task-cell] .goal-task-hierarchy-row > button[data-goal-collapse-toggle] {
+    --goal-hierarchy-lane-start: 14px;
+    --goal-hierarchy-node-control-anchor: 14px;
+    --goal-hierarchy-branch-width: 8px;
+    --task-hierarchy-indent: 7px;
+    min-width: 24px;
+  }
+
+  [data-goal-view] {
+    container-type: inline-size;
+    container-name: goal-grid;
+  }
+
+  [data-goal-description-owner] [data-goal-content-scroll] {
+    overflow-wrap: anywhere;
+  }
+
+  [data-goal-description-owner] [data-goal-content-expanded="false"] {
+    padding-right: 40px;
+  }
+
+  [data-goal-content-expanded="false"] [data-purpose-toggle] {
+    margin-right: -40px;
+  }
+
+  [data-purpose-toggle]::after {
+    content: attr(data-purpose-toggle);
+  }
+
+  [data-purpose-toggle] {
+    display: block;
+    float: right;
+    position: sticky;
+    top: 0;
+    margin-left: 4px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    color: #0369a1;
+    background: #e0f2fe;
+  }
+
+  [data-goal-view] tr > th:first-child {
+    --goal-header-surface: #0f172a;
+    --goal-hierarchy-parent-task-blue: #cad5fe;
+  }
+
+  /* Keep the task visible and fit one complete content column beside it. */
+  @container goal-grid (width < 472px) {
+    [data-goal-task-table] {
+      --goal-task-width: max(38cqi, calc(100cqi - 220px));
+      --goal-content-width: calc(100cqi - var(--goal-task-width));
+    }
+
+    [data-goal-task-table] tr > th:first-child {
+      min-width: 0;
+      padding-left: 5px;
+      padding-right: 1px;
+    }
+
+    [data-goal-task-table] thead th:first-child {
+      padding-left: 5px;
+      padding-right: 24px;
+    }
+
+    [data-goal-task-cell] .goal-task-hierarchy-row {
+      padding-right: 0;
+    }
+  }
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .app-main-nav .app-board-switcher {
+    flex: 1 1 auto;
+    overflow: hidden;
+  }
+
+  .app-main-nav [data-topbar-context-group] {
+    flex: none;
+  }
+
+  .app-main-nav [data-topbar-board-title] {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+@media (pointer: coarse), (max-width: 640px) {
+  /* A zoom must scale the same tree, never reflow the tree into the scaled stage. */
+  [data-mindmap-viewport].app-compact-canvas {
+    padding: 0 !important;
+    overflow-anchor: none;
+  }
+
+  [data-mindmap-scene] {
+    width: max-content;
+    --mindmap-node-gap: 28px !important;
+  }
+
+  [data-mindmap-center] {
+    max-width: min(34vw, 240px);
+    padding-inline: 12px;
+  }
+
+  [data-mindmap-toggle] {
+    opacity: 1;
+    pointer-events: auto;
+    width: 24px;
+    height: 24px;
+  }
+
+  [data-mindmap-toolbar] .app-compact-toolbar-left {
+    display: none;
+  }
+
+  [data-mindmap-toolbar] .app-compact-toolbar-right {
+    flex: 1;
+    min-width: 0;
+  }
+
+  [data-mindmap-toolbar] .app-compact-toolbar-right > div {
+    flex: 1;
+    justify-content: space-between;
+    gap: 2px;
+  }
+
+  [data-mindmap-toolbar] [data-mindmap-note-relationship-tool] {
+    padding-inline: 6px;
+  }
+}
+
+@media (max-width: 380px) {
+  [data-mindmap-toolbar] [data-mindmap-note-relationship-tool] span {
+    display: none;
+  }
+}

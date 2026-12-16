@@ -109,7 +109,7 @@ async (page) => {
   const openApp = async () => {
     await setCoarsePointer();
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto('http://localhost:1040/', { waitUntil: 'domcontentloaded' });
+    await page.goto(new URL('/', page.url()).href, { waitUntil: 'domcontentloaded' });
     await page.evaluate(({ account, workspace, nodes }) => {
       localStorage.clear();
       localStorage.setItem('projed-local-test.selected-account', account.id);
@@ -182,7 +182,9 @@ async (page) => {
     await assertMainChromeDensity('initial');
     await assertMobileNavRedundantInfoHidden('initial');
 
-    step = 'mobile should not render mode switcher controls';
+    step = 'mobile exposes three task modes';
+    await page.locator('[data-mode-switcher-trigger]').click();
+    const goalModeCount = await page.locator('[data-mode-switcher-value="goal"]').count();
     const boardModeCount = await page.locator('[data-mode-switcher-value="board"]').count();
     const listModeCount = await page.locator('[data-mode-switcher-value="list"]').count();
     const mindMapModeCount = await page.locator('[data-mode-switcher-value="mindmap"]').count();
@@ -190,11 +192,12 @@ async (page) => {
     const calendarModeCount = await page.locator('[data-mode-switcher-value="calendar"]').count();
     const recordsModeCount = await page.locator('[data-mode-switcher-value="records"]').count();
     assert(
-      boardModeCount + listModeCount + mindMapModeCount + ganttModeCount + calendarModeCount + recordsModeCount === 0,
-      'mobile should hide all mode switcher entries',
-      { boardModeCount, listModeCount, mindMapModeCount, ganttModeCount, calendarModeCount, recordsModeCount },
+      boardModeCount === 1 && goalModeCount === 1 && mindMapModeCount === 1 && listModeCount + ganttModeCount + calendarModeCount + recordsModeCount === 0,
+      'mobile should expose only board, goal and mindmap',
+      { boardModeCount, goalModeCount, listModeCount, mindMapModeCount, ganttModeCount, calendarModeCount, recordsModeCount },
     );
 
+    await page.locator('[data-mode-switcher-trigger]').click();
     step = 'board density';
     await page.locator('[data-mobile-pan-surface="board"]').waitFor({ state: 'visible', timeout: 15000 });
     const boardColumnWidth = await page.locator('[data-kanban-column]').first().evaluate((element) => element.getBoundingClientRect().width);
@@ -297,54 +300,34 @@ async (page) => {
           : -1,
       };
     });
-    assert(!noteActionMetrics.addButton, 'task purpose should not expose a duplicate add-note action', noteActionMetrics);
-    const noteCardWithAddAction = modal.locator('[data-task-detail-note-card="true"]').nth(1);
-    await noteCardWithAddAction.scrollIntoViewIfNeeded();
-    const addNoteActionMetrics = await noteCardWithAddAction.evaluate((card) => {
-      const titleControl = card.querySelector('[data-task-detail-note-title-input="true"], [data-task-detail-note-title="true"]');
-      const addButton = card.querySelector('[data-task-detail-note-add="true"]');
-      const deleteButton = card.querySelector('[data-task-detail-note-delete="true"]');
-      const toRect = (element) => {
-        const rect = element?.getBoundingClientRect();
-        return rect ? { top: rect.top, left: rect.left, right: rect.right, width: rect.width, height: rect.height } : null;
-      };
-      return {
-        titleControl: toRect(titleControl),
-        addButton: toRect(addButton),
-        deleteButton: toRect(deleteButton),
-      };
-    });
-    assert(addNoteActionMetrics.addButton, 'additional note fields should expose the add-note action', addNoteActionMetrics);
+    assert(noteActionMetrics.addButton && noteActionMetrics.addButton.width <= 34 &&
+      noteActionMetrics.addButton.height <= 34 && noteActionMetrics.addButton.top >= noteActionMetrics.header.top &&
+      noteActionMetrics.addButton.top < noteActionMetrics.header.top + noteActionMetrics.header.height,
+      'purpose header should have a compact add-note action', noteActionMetrics);
     assert(
-      addNoteActionMetrics.addButton.width <= 34 && addNoteActionMetrics.addButton.height <= 34,
-      'add-note action should use a compact icon button on mobile',
-      addNoteActionMetrics,
-    );
-    assert(
-      Math.abs(addNoteActionMetrics.addButton.top - addNoteActionMetrics.titleControl.top) <= 1 &&
-        Math.abs(addNoteActionMetrics.addButton.top - addNoteActionMetrics.deleteButton.top) <= 1,
+      Math.abs(noteActionMetrics.addButton.top - noteActionMetrics.deleteButton.top) <= 1 &&
+        noteActionMetrics.addButton.top < noteActionMetrics.titleControl.top + noteActionMetrics.titleControl.height,
       'add-note action should share the note title row instead of occupying a standalone row',
-      addNoteActionMetrics,
+      noteActionMetrics,
     );
     assert(
       noteActionMetrics.sectionDirectAddButtonCount === 0 && noteActionMetrics.gridDirectAddButtonCount === 0,
       'notes section should not render a standalone add-note toolbar row',
       noteActionMetrics,
     );
-    const descriptionPlaceholder = await firstNoteCard.locator('[data-task-detail-note-placeholder="true"]').innerText();
+    const guidance = firstNoteCard.locator('[data-task-purpose-guidance-trigger]');
     const firstNoteTitle = await firstNoteCard.locator('[data-task-detail-note-title="true"], [data-task-detail-note-title-input="true"]').first().evaluate((element) => (
       element instanceof HTMLInputElement ? element.value : (element.textContent || '').trim()
     ));
-    assert(firstNoteTitle === '任務目的', 'the fixed first note should be labeled as task purpose', { firstNoteTitle });
-    assert(
-      descriptionPlaceholder.trim() === '說明任務的目的、要解決的問題、要達成的目標。',
-      'task description should expose the purpose-and-goal placeholder',
-      { descriptionPlaceholder },
-    );
+    assert(firstNoteTitle === '目的/目標', 'the fixed first note should be labeled as task purpose', { firstNoteTitle });
+    await guidance.click();
+    const questions = await page.locator('[data-task-purpose-guidance]').innerText();
+    assert(questions.includes('要解決什麼問題') && questions.includes('希望達到什麼結果'), 'purpose guidance', { questions });
+    await page.keyboard.press('Escape');
     await page.screenshot({ path: 'output/playwright/dev-031-task-details-mobile-note-actions.png', fullPage: true });
 
     const noteCountBeforeAdd = await modal.locator('[data-task-detail-note-card="true"]').count();
-    await noteCardWithAddAction.locator('[data-task-detail-note-add="true"]').click();
+    await firstNoteCard.locator('[data-task-detail-note-add="true"]').click();
     await page.waitForFunction((expectedCount) => (
       document.querySelectorAll('[data-task-details-modal="true"] [data-task-detail-note-card="true"]').length === expectedCount
     ), noteCountBeforeAdd + 1, { timeout: 10000 });
@@ -354,24 +337,27 @@ async (page) => {
       noteCountAfterAdd,
     });
     const addActionCountAfterAdd = await modal.locator('[data-task-detail-note-card="true"] [data-task-detail-note-add="true"]').count();
-    assert(addActionCountAfterAdd === noteCountAfterAdd - 1, 'task purpose should remain the only note card without an add-note action', {
+    assert(addActionCountAfterAdd === noteCountAfterAdd, 'each note header should contain one add action', {
       addActionCountAfterAdd,
       noteCountAfterAdd,
     });
+    const headerActions = await modal.locator('[data-task-detail-note-card="true"]').evaluateAll(cards => cards.map(card => {
+      const header = card.querySelector('[data-task-detail-note-header]');
+      const buttons = header.querySelectorAll('[data-task-detail-note-add]');
+      const rect = buttons[0]?.getBoundingClientRect();
+      return buttons.length === 1 && rect.width > 0 && rect.width <= 34 && rect.height > 0 && rect.height <= 34;
+    }));
+    assert(headerActions.every(Boolean), 'every note should have one compact add action in its header', headerActions);
     const notePlaceholdersAfterAdd = await modal.locator('[data-task-detail-note-placeholder="true"]').allInnerTexts();
     const noteTitlesAfterAdd = await modal.locator('[data-task-detail-note-card="true"]').evaluateAll(cards => cards.map(card => {
       const titleControl = card.querySelector('[data-task-detail-note-title="true"], [data-task-detail-note-title-input="true"]');
       return titleControl instanceof HTMLInputElement ? titleControl.value : (titleControl?.textContent || '').trim();
     }));
-    assert(noteTitlesAfterAdd[0] === '任務目的' && noteTitlesAfterAdd.slice(1).every(title => title === '備註'), 'new note fields should use the purpose and note labels', {
+    assert(noteTitlesAfterAdd[0] === '目的/目標' && noteTitlesAfterAdd.slice(1).every(title => title === '備註'), 'new note fields should use the purpose and note labels', {
       noteTitlesAfterAdd,
     });
-    assert(
-      notePlaceholdersAfterAdd[0]?.trim() === '說明任務的目的、要解決的問題、要達成的目標。' &&
-        notePlaceholdersAfterAdd.slice(1).every(text => text.trim() === '輸入備註內容'),
-      'additional note fields should retain the generic note placeholder',
-      { notePlaceholdersAfterAdd },
-    );
+    assert(notePlaceholdersAfterAdd.length === 0 && await modal.locator('[data-task-purpose-guidance-trigger]').count() === 1,
+      'guidance should only appear on the purpose header and replace legacy placeholders', { notePlaceholdersAfterAdd });
     await page.locator('[data-task-details-modal="true"] button[aria-label="關閉任務詳情"]').click();
     await page.locator('[data-task-details-modal="true"]').waitFor({ state: 'hidden', timeout: 10000 });
 

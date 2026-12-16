@@ -330,12 +330,7 @@ async (page) => {
   ]) {
     await page.setViewportSize(viewport);
     await page.waitForTimeout(250);
-    if (await page.locator('[data-mindmap-view]').count() === 0) {
-      assert(viewport.width === 390, 'mindmap must remain available at non-mobile responsive viewports', { viewport });
-      assert(await page.locator('.inline-error, [role="alert"]').count() === 0, 'mobile board-only fallback must not show visible error state', viewport);
-      await page.screenshot({ path: `output/playwright/dev-073-mindmap-mobile-scope-${viewport.width}x${viewport.height}.png` });
-      continue;
-    }
+    await page.locator('[data-mindmap-viewport]').waitFor({ state: 'visible' });
     const fitButton = page.locator('[data-mindmap-zoom-fit]');
     if (await fitButton.count() > 0) {
       await fitButton.click();
@@ -351,7 +346,9 @@ async (page) => {
     await responsiveToggle.waitFor({ state: 'attached', timeout: 10000 });
     const responsiveParentId = await responsiveToggle.getAttribute('data-mindmap-toggle-parent-id');
     assert(Boolean(responsiveParentId), 'responsive collapse toggle must identify its parent task', { viewport });
-    assert(await responsiveToggle.evaluate((element) => getComputedStyle(element).opacity === '0'), 'responsive collapse toggle must be hidden before hover', { viewport });
+    const touchLayout = await page.evaluate(() => matchMedia('(pointer: coarse), (max-width: 640px)').matches);
+    assert(await responsiveToggle.evaluate(element => getComputedStyle(element).opacity) === (touchLayout ? '1' : '0'),
+      'collapse toggle must be visible without hover on mobile only', { viewport });
     const responsiveHoverTarget = page.locator(`[data-mindmap-toggle-hover-target="${responsiveParentId}"]`);
     await responsiveHoverTarget.hover();
     await page.waitForFunction((parentId) => {

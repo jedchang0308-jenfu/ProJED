@@ -103,16 +103,25 @@ const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
     && !shouldRenderCrossModeTaskWorkbench;
   const isSettingsScopeView = currentView === 'settings' || currentView === 'calendar_subscriptions';
   const isSystemPageView = isSettingsScopeView || currentView === 'records';
-  const isMobileBoardOnly = isMeetingRecordUnavailable;
-  const canPreviewPanels = !isMobileBoardOnly;
-  const mobileBlockedViews = React.useMemo(() => new Set<ViewMode>(['list', 'mindmap', 'goal', 'gantt', 'calendar']), []);
+  const isMobileLayout = isMeetingRecordUnavailable;
+  const canPreviewPanels = !isMobileLayout;
+  const mobileBlockedViews = React.useMemo(() => new Set<ViewMode>(['gantt', 'calendar']), []);
+
+  // Restoring a saved task view bypasses the mode switcher. Collapse the
+  // default workbench before the canvas measures its first viewport. An
+  // explicit Quick Task handoff below still opens the workbench.
+  const mobileTaskView = isMobileLayout && shouldRenderCrossModeTaskWorkbench
+    && !mobileBlockedViews.has(currentView) ? currentView : null;
+  React.useLayoutEffect(() => {
+    if (mobileTaskView && !quickWorkbenchIntentActive) closeTaskWorkbenchPanel();
+  }, [mobileTaskView, quickWorkbenchIntentActive]);
 
   React.useEffect(() => {
     if (!consumeQuickWorkbenchIntent()) return;
     setQuickWorkbenchIntentActive(true);
     openTaskWorkbenchPanel();
-    if (isMobileBoardOnly) setSidebarOpen(false);
-  }, [isMobileBoardOnly, setSidebarOpen]);
+    if (isMobileLayout) setSidebarOpen(false);
+  }, [isMobileLayout, setSidebarOpen]);
 
   React.useEffect(() => {
     if (!quickWorkbenchIntentActive) return;
@@ -125,7 +134,11 @@ const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
   }, [canPreviewPanels]);
 
   const handleModeChange = (nextView: ViewMode) => {
-    if (isMobileBoardOnly && nextView !== 'board') return;
+    if (isSelectingMode || (isMobileLayout && mobileBlockedViews.has(nextView))) return;
+    if (isMobileLayout) {
+      setSidebarOpen(false);
+      if (nextView === 'board' || quickWorkbenchIntentActive) closeTaskWorkbenchPanel();
+    }
     setView(nextView);
   };
 
@@ -181,15 +194,15 @@ const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
   }, [activeBoard, guardRecordDraft, isSettingsScopeView, setSidebarOpen, setView]);
 
   const handleToggleMobileTaskWorkbench = useCallback(() => {
-    if (isMobileBoardOnly) setSidebarOpen(false);
+    if (isMobileLayout) setSidebarOpen(false);
     if (!isTaskFilterView) setView(activeWorkspace && activeBoard ? 'board' : 'home');
     toggleTaskWorkbenchPanel();
-  }, [activeBoard, activeWorkspace, isMobileBoardOnly, isTaskFilterView, setSidebarOpen, setView]);
+  }, [activeBoard, activeWorkspace, isMobileLayout, isTaskFilterView, setSidebarOpen, setView]);
 
   const handleToggleWorkspaceSidebar = useCallback(() => {
-    if (isMobileBoardOnly && !isSidebarOpen) closeTaskWorkbenchPanel();
+    if (isMobileLayout && !isSidebarOpen) closeTaskWorkbenchPanel();
     setSidebarOpen(!isSidebarOpen);
-  }, [isMobileBoardOnly, isSidebarOpen, setSidebarOpen]);
+  }, [isMobileLayout, isSidebarOpen, setSidebarOpen]);
 
   const handleStartMeetingRecord = () => {
     if (isMeetingRecordUnavailable) return;
@@ -215,14 +228,15 @@ const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
     },
     { value: 'goal', label: '清單模式', icon: <Target size={13} /> },
   ];
-  const visibleModeSwitcherOptions = isMeetingMode
-    ? modeSwitcherOptions.filter(option => isMeetingContinuityView(option.value))
-    : modeSwitcherOptions;
+  const visibleModeSwitcherOptions = modeSwitcherOptions.filter(option =>
+    (!isMobileLayout || !mobileBlockedViews.has(option.value))
+    && (!isMeetingMode || isMeetingContinuityView(option.value)),
+  );
   useEffect(() => {
-    if (!isMobileBoardOnly || !activeWorkspace || !activeBoard) return;
+    if (!isMobileLayout || !activeWorkspace || !activeBoard) return;
     if (!mobileBlockedViews.has(currentView)) return;
     setView('board');
-  }, [activeBoard, activeWorkspace, currentView, isMobileBoardOnly, mobileBlockedViews, setView]);
+  }, [activeBoard, activeWorkspace, currentView, isMobileLayout, mobileBlockedViews, setView]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
@@ -393,15 +407,13 @@ const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
                   className="ml-0 flex shrink-0 items-center gap-1 sm:ml-[10px]"
                   data-topbar-board-controls="true"
                 >
-                  {!isMobileBoardOnly ? (
-                    <ModeSwitcher
-                      value={currentView}
-                      options={visibleModeSwitcherOptions}
-                      onChange={handleModeChange}
-                      disabled={isSelectingMode}
-                      disabledTitle="選取模式中無法切換檢視"
-                    />
-                  ) : null}
+                  <ModeSwitcher
+                    value={currentView === 'list' ? 'goal' : currentView}
+                    options={visibleModeSwitcherOptions}
+                    onChange={handleModeChange}
+                    disabled={isSelectingMode}
+                    disabledTitle="選取模式中無法切換檢視"
+                  />
 
                   {isTaskFilterView ? (
                     <StatusFilterBar

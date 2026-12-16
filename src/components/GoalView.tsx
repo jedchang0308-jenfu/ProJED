@@ -408,6 +408,20 @@ const OwnedCell: React.FC<{
           data-goal-content-line-aligned={lineAlignedViewportHeight ? 'true' : 'false'}
           onDoubleClick={handleContentDoubleClick}
         >
+          {isDescriptionOwner && !isSessionCell && (
+            <button
+              type="button"
+              data-purpose-toggle={expanded ? '收合' : '展開'}
+              aria-label={expanded ? '收合任務目的' : '展開任務目的'}
+              aria-expanded={expanded}
+              onDoubleClick={event => event.stopPropagation()}
+              onClick={event => {
+                event.stopPropagation();
+                onToggleExpanded();
+                if (contentRef.current) contentRef.current.scrollTop = 0;
+              }}
+            />
+          )}
           {isEditorVisible && draftNote ? (
             <React.Suspense fallback={<span data-goal-cell-editor-fallback="true">{draftNote.content}</span>}>
               <TaskDetailNoteEditor
@@ -1102,15 +1116,18 @@ const GoalView: React.FC<GoalViewProps> = ({ boardId }) => {
   const startDateColumnCollapsed = renderedCollapsedColumns.has('start-date');
   const endDateColumnCollapsed = renderedCollapsedColumns.has('end-date');
   const durationColumnCollapsed = collapsedColumns.has('duration');
-  const goalTableMinWidth = GOAL_TASK_COLUMN_WIDTH_PX
-    + (hasDescriptionColumn ? (descriptionColumnCollapsed ? GOAL_COLLAPSED_COLUMN_WIDTH_PX : GOAL_CONTENT_COLUMN_MIN_WIDTH_PX) : 0)
-    + (showMeetingColumn ? (meetingColumnCollapsed ? GOAL_COLLAPSED_COLUMN_WIDTH_PX : GOAL_CONTENT_COLUMN_MIN_WIDTH_PX) : 0)
+  const fixedWidth = (hasDescriptionColumn && descriptionColumnCollapsed ? GOAL_COLLAPSED_COLUMN_WIDTH_PX : 0)
+    + (showMeetingColumn && meetingColumnCollapsed ? GOAL_COLLAPSED_COLUMN_WIDTH_PX : 0)
     + (ownerColumnCollapsed ? GOAL_COLLAPSED_COLUMN_WIDTH_PX : GOAL_PLANNING_WIDTHS.owner)
     + (statusColumnCollapsed ? GOAL_COLLAPSED_COLUMN_WIDTH_PX : GOAL_PLANNING_WIDTHS.status)
     + (showStartDate ? (startDateColumnCollapsed ? GOAL_COLLAPSED_COLUMN_WIDTH_PX : GOAL_PLANNING_WIDTHS.start) : 0)
     + (endDateColumnCollapsed ? GOAL_COLLAPSED_COLUMN_WIDTH_PX : GOAL_PLANNING_WIDTHS.end)
     + (durationColumnCollapsed ? GOAL_COLLAPSED_COLUMN_WIDTH_PX : GOAL_PLANNING_WIDTHS.duration);
   const hasElasticContentColumn = visibleContentColumnCount > 0;
+  const expandedContentCount = Number(hasDescriptionColumn && !descriptionColumnCollapsed)
+    + Number(showMeetingColumn && !meetingColumnCollapsed);
+  const taskWidth = `var(--goal-task-width, ${GOAL_TASK_COLUMN_WIDTH_PX}px)`;
+  const goalTableMinWidth = `calc(${taskWidth} + ${fixedWidth}px + ${expandedContentCount} * var(--goal-content-width, ${GOAL_CONTENT_COLUMN_MIN_WIDTH_PX}px))`;
   const assigneeOptions = React.useMemo<TaskAssignmentOption[]>(
     () => boardMembers.map(member => ({
       id: member.userId,
@@ -1463,7 +1480,7 @@ const GoalView: React.FC<GoalViewProps> = ({ boardId }) => {
           >
             <caption className="sr-only">任務名稱、任務目的、會議紀錄、負責人、狀態、開始日期、結束日期與工期</caption>
             <colgroup>
-              <col style={{ width: hasElasticContentColumn ? GOAL_TASK_COLUMN_WIDTH_PX : undefined }} />
+              <col style={{ width: hasElasticContentColumn ? taskWidth : undefined }} />
               {hasDescriptionColumn ? <col style={descriptionColumnCollapsed ? { width: GOAL_COLLAPSED_COLUMN_WIDTH_PX } : undefined} /> : null}
               {showMeetingColumn ? <col style={meetingColumnCollapsed ? { width: GOAL_COLLAPSED_COLUMN_WIDTH_PX } : undefined} /> : null}
               <col style={{ width: ownerColumnCollapsed ? GOAL_COLLAPSED_COLUMN_WIDTH_PX : GOAL_PLANNING_WIDTHS.owner }} />

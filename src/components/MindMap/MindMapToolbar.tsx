@@ -30,7 +30,7 @@ const MindMapToolbar: React.FC<MindMapToolbarProps> = ({
   onZoomReset,
   onZoomFit,
 }) => (
-  <div className={compactClassNames.toolbar}>
+  <div data-mindmap-toolbar className={compactClassNames.toolbar}>
     <div className={compactClassNames.toolbarLeft}>
       <div className="flex min-w-0 items-center gap-2">
         <Network size={16} className="shrink-0 text-blue-500" />
@@ -52,6 +52,7 @@ const MindMapToolbar: React.FC<MindMapToolbarProps> = ({
           variant="secondary"
           onClick={onToggleRelationshipTool}
           disabled={!canEditTask}
+          aria-label={relationshipToolActive ? '取消關聯線' : '建立筆記型關聯線'}
           title={relationshipToolActive ? '取消關聯線' : '建立筆記型關聯線'}
           className={`flex h-[30px] items-center gap-1.5 px-[10px] py-[5px] text-xs ${relationshipToolActive ? 'border-sky-300 bg-sky-50 text-sky-700 shadow-[0_0_0_3px_rgba(99,102,241,0.22)]' : ''}`}
           data-mindmap-note-relationship-tool

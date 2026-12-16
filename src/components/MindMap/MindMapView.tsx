@@ -1253,7 +1253,9 @@ const MindMapView: React.FC = () => {
   const flushPendingZoomIntent = React.useCallback(() => {
     const intent = pendingZoomIntentRef.current;
     const surface = mapSurfaceRef.current;
-    if (!intent || !surface) return;
+    // A newer touch move can arrive before the previous zoom has committed.
+    // Never consume its anchor against the previous frame's transform.
+    if (!intent || !surface || sceneLayoutRef.current.scale !== intent.targetZoom) return;
     const viewport = getMindMapViewportSnapshot(surface);
     if (intent.anchor) {
       const rawScroll = getAnchoredMindMapScroll(
@@ -1313,6 +1315,64 @@ const MindMapView: React.FC = () => {
   const resetZoom = React.useCallback(() => {
     setZoom(1);
   }, [setZoom]);
+
+  // Native scrolling handles one finger. Keep the initial world point under
+  // the moving midpoint, even when React batches several touch moves.
+  React.useEffect(() => {
+    const surface = mapSurfaceRef.current;
+    if (!surface) return;
+    let pinch: { distance: number; zoom: number; world: MindMapZoomAnchor['world'] } | undefined;
+    let multiTouch = false;
+    const measure = (touches: TouchList) => {
+      const [a, b] = [touches[0], touches[1]];
+      return {
+        x: (a.clientX + b.clientX) / 2,
+        y: (a.clientY + b.clientY) / 2,
+        distance: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY),
+      };
+    };
+    const start = (event: TouchEvent) => {
+      if (event.touches.length < 2) {
+        multiTouch = false;
+        return;
+      }
+      if (!Array.from(event.touches).every(t => surface.contains(t.target as Node))) return;
+      multiTouch = true;
+      if (event.cancelable) event.preventDefault();
+      pinch = undefined;
+      const mapper = getCurrentCoordinateMapper();
+      if (!mapper || event.touches.length !== 2) return;
+      const center = measure(event.touches);
+      if (center.distance > 0) {
+        pinch = { distance: center.distance, zoom: zoomLevelRef.current, world: mapper.clientToWorld(center) };
+      }
+    };
+    const move = (event: TouchEvent) => {
+      if (!multiTouch) return;
+      if (event.cancelable) event.preventDefault();
+      if (!pinch || event.touches.length !== 2) return;
+      const center = measure(event.touches);
+      commitZoom(pinch.zoom * center.distance / pinch.distance, {
+        world: pinch.world, clientX: center.x, clientY: center.y,
+      });
+    };
+    const finish = (event: TouchEvent) => {
+      if (multiTouch && event.cancelable) event.preventDefault();
+      pinch = undefined;
+      if (!event.touches.length) multiTouch = false;
+    };
+    const options = { passive: false, capture: true };
+    surface.addEventListener('touchstart', start, options);
+    surface.addEventListener('touchmove', move, options);
+    surface.addEventListener('touchend', finish, options);
+    surface.addEventListener('touchcancel', finish, options);
+    return () => {
+      surface.removeEventListener('touchstart', start, options);
+      surface.removeEventListener('touchmove', move, options);
+      surface.removeEventListener('touchend', finish, options);
+      surface.removeEventListener('touchcancel', finish, options);
+    };
+  }, [commitZoom, getCurrentCoordinateMapper, activeBoard?.id]);
 
   const handleWheelZoom = React.useCallback((event: WheelEvent) => {
     if (marqueeSessionRef.current?.active) cancelMarquee(true);

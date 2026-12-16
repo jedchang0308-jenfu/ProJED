@@ -188,8 +188,8 @@ async (page) => {
   await page.evaluate(() => localStorage.setItem('projed-last-view', 'list'));
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload({ waitUntil: 'networkidle' });
-  await page.locator('[data-layout-region="board-canvas"]').waitFor();
-  check(await table.count() === 0 && await page.evaluate(() => localStorage.getItem('projed-last-view')) === 'board', 'A01 手機限制下開啟舊偏好回到看板');
+  await table.waitFor();
+  check(await table.count() === 1 && await page.evaluate(() => localStorage.getItem('projed-last-view')) === 'goal', 'A01 手機舊清單偏好開啟整合清單');
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.evaluate(({ account, workspace }) => {
     const viewer = { ...account, id: 'local-test-viewer', uid: 'local-test-viewer', displayName: 'DEV140 Viewer' };

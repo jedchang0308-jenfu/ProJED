@@ -27,7 +27,7 @@ async (page) => {
   };
   const visibleErrors = async () => page.locator('.inline-error, [role="alert"]').allTextContents();
   const surfaceSelectors = {
-    list: '[data-task-drag-surface-kind="wbs-list-row"][data-task-id]',
+    goal: '[data-goal-task-row][data-task-id]',
     mindmap: '[data-mindmap-node][role="treeitem"]',
     board: '[data-task-surface-source="true"][data-task-id]',
     gantt: '[data-gantt-task-bar="true"][data-task-id]',
@@ -112,7 +112,7 @@ async (page) => {
     const bodyText = await menu.innerText();
     assert(!/DEV-070|profile layer|source layer|raw action id/i.test(bodyText), `DEV-070 ${mode} task menu leaked interaction metadata`);
     const hasDependencyActions = actionIds.includes('task.dependency-start') && actionIds.includes('task.dependency-end');
-    const dependencyExpected = mode === 'list' || mode === 'board';
+    const dependencyExpected = mode === 'goal' || mode === 'board';
     assert(hasDependencyActions === dependencyExpected, `DEV-070 ${mode} dependency menu contract failed`, {
       actionIds,
       dependencyExpected,
@@ -158,7 +158,7 @@ async (page) => {
     const taskCount = await page.locator('[data-task-id]').count();
     const modeCount = await page.locator('[data-mode-switcher-trigger="true"]').count();
     assert(taskCount > 0, `DEV-070 ${viewport.name} data sanity failed`, { taskCount });
-    const expectedModeCount = viewport.name === 'mobile' ? 0 : 1;
+    const expectedModeCount = 1;
     assert(modeCount === expectedModeCount, `DEV-070 ${viewport.name} mode switcher contract failed`, { modeCount, expectedModeCount });
     if (modeCount === 1) {
       const modeTrigger = page.locator('[data-mode-switcher-trigger="true"]');
@@ -170,8 +170,8 @@ async (page) => {
     const modeEvidence = [];
     const menuEvidence = [];
     const modeValues = viewport.name === 'mobile'
-      ? ['board']
-      : ['list', 'mindmap', 'board', 'gantt', 'calendar'];
+      ? ['goal', 'mindmap', 'board']
+      : ['goal', 'mindmap', 'board', 'gantt', 'calendar'];
     if (modeCount === 1) {
       for (const mode of modeValues) {
         console.log(`DEV070_STEP=mode:${viewport.name}/${mode}:start`);
@@ -185,10 +185,6 @@ async (page) => {
         const surfaceCount = await page.locator(surfaceSelectors[mode]).count();
         modeEvidence.push({ mode, triggerLabel, surfaceCount, errors: modeErrors, menu, sidebarMenu });
       }
-    } else {
-      const modeErrors = await visibleErrors();
-      const surfaceCount = await page.locator(surfaceSelectors.board).count();
-      modeEvidence.push({ mode: 'board', triggerLabel: 'mobile-board-only', surfaceCount, errors: modeErrors });
     }
 
     if (modeCount === 1) await selectMode('board');

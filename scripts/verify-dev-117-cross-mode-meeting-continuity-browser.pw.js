@@ -236,11 +236,14 @@ async (page) => {
     return { open1024: true, collapsed1024: true, zoom200: true };
   });
 
-  await runCase('B06', 'coarse pointer mobile mode keeps meeting unavailable and does not expose cross-mode switching', async () => {
+  await runCase('B06', 'coarse pointer mobile mode allows task views and keeps meeting unavailable', async () => {
     await seed('board', 390);
-    assert(await page.locator('[data-mode-switcher-trigger]').count() === 0, 'mobile board-only mode should hide mode switcher');
-    assert(await page.getByRole('button', { name: '開始會議模式' }).count() === 0, 'mobile board-only mode should not expose meeting entry');
-    return { modeSwitcher: 0, meetingEntry: 0 };
+    await page.locator('[data-mode-switcher-trigger]').click();
+    const views = await page.locator('[data-mode-switcher-value]').evaluateAll(items => items.map(item => item.dataset.modeSwitcherValue).sort());
+    assert(views.join(',') === 'board,goal,mindmap', 'mobile task views only', views);
+    await page.keyboard.press('Escape');
+    assert(await page.getByRole('button', { name: '開始會議模式' }).count() === 0, 'mobile mode should not expose meeting entry');
+    return { modeSwitcher: 1, views, meetingEntry: 0 };
   });
 
   await runCase('B07', 'browser surface remains free of runtime and network errors', async () => {

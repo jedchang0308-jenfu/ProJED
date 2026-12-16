@@ -32,7 +32,7 @@ const sourceContracts: Array<[string, string[]]> = [
   ['src/hooks/useMobilePanBroker.ts', ['touchstart', 'touchmove', 'data-kanban-pinch-active', 'cancelActiveTaskDrag', 'wait-all-release']],
   ['src/features/kanbanViewSize/KanbanViewSizeProvider.tsx', ['readKanbanViewSize', 'writeKanbanViewSize', 'requestViewSize', 'requestAnimationFrame']],
   ['src/features/kanbanViewSize/kanbanViewSizeAnchor.ts', ['scrollLeft', 'scrollTop', 'scopeKey', 'driftPx']],
-  ['src/components/Wbs/KanbanChecklist.tsx', ['--kanban-checklist-depth']],
+  ['src/components/Wbs/TaskChecklistTree.tsx', ['--kanban-checklist-depth']],
   ['src/index.css', ['data-kanban-view-size="large"', '--kanban-column-width: 630px', '--kanban-l1-l2-title-size: 35px', '--kanban-l3-title-size: 30px', 'var(--task-hierarchy-indent, 6px)', 'var(--kanban-checklist-base, 4px)']],
 ];
 for (const [file, needles] of sourceContracts) {

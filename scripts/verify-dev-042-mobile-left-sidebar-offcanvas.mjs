@@ -104,7 +104,7 @@ assert(
   source.mainLayout.includes('data-mobile-task-workbench-nav-entry="true"') &&
     source.mainLayout.includes('data-task-workbench-nav-label="all"') &&
     source.mainLayout.includes('toggleTaskWorkbenchPanel') &&
-    source.mainLayout.includes('if (isMobileBoardOnly) setSidebarOpen(false);') &&
+    source.mainLayout.includes('if (isMobileLayout) setSidebarOpen(false);') &&
     !source.mainLayout.includes('sm:hidden"\n            title="開啟全域任務平台"') &&
     !source.taskWorkbench.includes('className="flex w-6 shrink-0'),
 );
