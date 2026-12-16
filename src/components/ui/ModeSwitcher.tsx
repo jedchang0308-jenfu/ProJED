@@ -1,6 +1,6 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { Check } from 'lucide-react';
+import { Check, ChevronDown } from 'lucide-react';
 import { cn } from '../../utils/cn';
 import { topbarClassNames } from './compactTokens';
 
@@ -113,6 +113,10 @@ export function ModeSwitcher<T extends string>({
         )}
       >
         <span data-mode-switcher-label="view">視角</span>
+        <span className="mobile-view-icon hidden" aria-hidden="true">
+          {activeOption?.icon}
+          <ChevronDown size={14} />
+        </span>
       </button>
 
       {isOpen && menuPosition ? createPortal(

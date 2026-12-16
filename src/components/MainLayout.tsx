@@ -1,9 +1,12 @@
 import React, { useCallback, useEffect } from 'react';
 import {
   CalendarDays,
+  ChevronDown,
   ChevronRight,
   Columns,
   LineChart,
+  List,
+  Menu,
   Network,
   Redo2,
   Target,
@@ -226,7 +229,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
       icon: <CalendarDays size={13} />,
       title: '日曆功能開發中，內容可能尚未穩定',
     },
-    { value: 'goal', label: '清單模式', icon: <Target size={13} /> },
+    { value: 'goal', label: '清單模式', icon: isMobileLayout ? <List size={13} /> : <Target size={13} /> },
   ];
   const visibleModeSwitcherOptions = modeSwitcherOptions.filter(option =>
     (!isMobileLayout || !mobileBlockedViews.has(option.value))
@@ -315,6 +318,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
         className="app-main-nav z-40 flex h-10 shrink-0 items-center justify-between gap-2 border-b border-slate-300/80 bg-white/95 px-2 shadow-[0_1px_8px_rgba(15,23,42,0.08)] backdrop-blur sm:px-3"
         data-layout-region="topbar"
         data-app-topbar="true"
+        data-mobile-toolbar={isMobileLayout}
       >
         <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
           <button
@@ -333,6 +337,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
             aria-label="開啟或收合所有任務"
             data-mobile-task-workbench-nav-entry="true"
           >
+            {isMobileLayout && <Menu size={20} aria-hidden="true" />}
             <span
               aria-hidden="true"
               className="min-w-0 truncate"
@@ -371,6 +376,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
             >
               {activeBoard?.title || '選擇看板'}
             </span>
+            {isMobileLayout && <ChevronDown size={15} className="shrink-0" aria-hidden="true" />}
           </button>
 
           <div
