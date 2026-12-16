@@ -160,7 +160,6 @@ async function runIndependent(name:string,verify:()=>Promise<void>):Promise<void
     console.error(error);
   }
 }
-await runIndependent('task-save', () => verifyTaskSavePostgres(config, actorB, actorA, actorD));
 await runIndependent('actor-serialization',()=>verifyActorSerializationPostgres(database,config,actorA,actorB));
 await runIndependent('production-sized-read-burst',()=>verifyReadBurstPostgres(database,config,actorB,actorA));
 await runIndependent('task-order-notes',()=>verifyTaskOrderNotesPostgres(config,actorB,actorA,actorD));
@@ -175,6 +174,8 @@ await runIndependent('meeting-upload',async()=>{
     realSpeechToken&&realSpeechWavBytes?{wavBytes:realSpeechWavBytes,getAccessToken:async()=>realSpeechToken}:undefined);
 });
 await runIndependent('meeting-review',()=>verifyMeetingReviewPostgres(database,config,actorB,actorA,actorD));
+// Keep the 1,000-task write workload out of preceding meeting fixture setup.
+await runIndependent('task-save', () => verifyTaskSavePostgres(config, actorB, actorA, actorD));
 const aWorkspaces = await runActorTransaction(database, config, actorA, port => repository.listWorkspaces(port));
 assert.deepEqual(aWorkspaces.map(workspace => workspace.id), ['ws-a', 'ws-b']);
 assert.deepEqual(aWorkspaces.find(workspace => workspace.id === 'ws-b')?.boards.map(board => board.id), ['board-shared']);
