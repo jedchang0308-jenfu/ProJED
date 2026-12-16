@@ -2103,10 +2103,21 @@ body[data-kanban-mouse-pan-active="true"] * {
     background: #e0f2fe;
   }
 
-  /* The fixed table allocates 252px to the tree and 220px to purpose. */
+  [data-goal-view] tr > th:first-child {
+    --goal-header-surface: #0f172a;
+    --goal-hierarchy-parent-task-blue: #cad5fe;
+  }
+
+  /* Keep the task visible and fit one complete content column beside it. */
   @container goal-grid (width < 472px) {
+    [data-goal-task-table] {
+      --goal-task-width: max(43cqi, calc(100cqi - 220px));
+      --goal-content-width: calc(100cqi - var(--goal-task-width));
+    }
+
     [data-goal-task-table] tr > th:first-child {
-      left: auto;
+      min-width: 0;
+      padding-inline: 5px;
     }
   }
 }

@@ -55,6 +55,8 @@ async function scenario(browser, width, viewer = false, empty = false, startView
       );
       await page.waitForTimeout(24);
     }
+    // Hold the endpoint briefly so a momentum scroll cannot consume the next tap.
+    if (from.length === 1 && !cancel) await page.waitForTimeout(240);
     await touch(cancel ? 'touchCancel' : 'touchEnd', []);
     // Avoid carrying a native scroll fling into the next independent tap.
     await page.waitForTimeout(from.length === 1 ? 1150 : 450);
@@ -233,8 +235,10 @@ async function scenario(browser, width, viewer = false, empty = false, startView
     const left = await firstX();
     assert.ok(before[3] > before[2], 'fixture overflows horizontally');
     if (width < 472) {
-      await gesture([[310, 195]], [[65, 195]]);
-      assert.ok((await firstX()) < left - 120, 'task name scrolls on narrow layout');
+      await gesture([[270, 305]], [[50, 305]]);
+      assert.ok((await offsets(grid))[0] > 120, 'content scrolls');
+      assert.ok(Math.abs((await firstX()) - left) < 1, 'pinned mobile name');
+      assert.ok(Math.abs((await el('thead th').boundingBox()).x - left) < 1, 'pinned mobile header');
     } else {
       await grid.evaluate((e) => (e.scrollLeft = 300));
       assert.ok(Math.abs((await firstX()) - left) < 1, 'pinned name');
@@ -251,11 +255,12 @@ async function scenario(browser, width, viewer = false, empty = false, startView
     if (width === 360) {
       const head = el('thead [data-goal-column-toggle="description"]');
       const headY = (await head.boundingBox()).y;
-      await grid.evaluate((e) => (e.scrollLeft = 200));
+      await grid.evaluate((e) => (e.scrollLeft = 0));
       const rect = await el(purpose).boundingBox();
-      assert.ok(rect.x >= 0 && rect.x + rect.width <= width);
+      assert.ok(rect.x >= left + (await el(first + ' th').boundingBox()).width - 1 && rect.x + rect.width <= left + before[2] + 1);
       await grid.evaluate((e) => (e.scrollLeft = e.scrollWidth));
       const last = await el('thead th:last-child').boundingBox();
+      assert.ok(Math.abs((await firstX()) - left) < 1, 'pinned at far end');
       assert.ok(last.x + last.width <= width && last.x > 0);
       await gesture([[240, 600]], [[240, 220]]);
       assert.ok((await offsets(grid))[1] > 180);
@@ -269,7 +274,7 @@ async function scenario(browser, width, viewer = false, empty = false, startView
       await tap('[data-goal-collapse-toggle="A"]');
       await el('[data-goal-task-row-id="A1"]').waitFor();
       assert.equal(await el(purpose).evaluate((e) => e.rowSpan), 2);
-      await grid.evaluate((e) => (e.scrollLeft = 200));
+      await grid.evaluate((e) => (e.scrollLeft = 0));
       await tap('[data-goal-column-toggle="description"]');
       assert.equal(
         await el('[data-goal-task-table]').getAttribute('data-goal-description-column-state'),
@@ -287,13 +292,14 @@ async function scenario(browser, width, viewer = false, empty = false, startView
       await shot('landscape');
       await page.setViewportSize({ width, height: 780 });
       await page.waitForTimeout(300);
-      await grid.evaluate((e) => e.scrollTo(200, e.scrollHeight));
+      await grid.evaluate((e) => e.scrollTo(0, e.scrollHeight));
       const longBox = await el(long).boundingBox();
-      await gesture([[longBox.x + 60, longBox.y + 70]], [[longBox.x + 150, longBox.y + 70]]);
-      assert.ok((await offsets(grid))[0] < 160, 'horizontal swipe on purpose');
-      await grid.evaluate((e) => (e.scrollLeft = 200));
+      await gesture([[longBox.x + 150, longBox.y + 70]], [[longBox.x + 60, longBox.y + 70]]);
+      assert.ok((await offsets(grid))[0] > 40, 'horizontal swipe on purpose');
+      await grid.evaluate((e) => (e.scrollLeft = 0));
       await page.waitForTimeout(700);
       await tap(long + ' [data-purpose-toggle]');
+      await el(long + '[data-goal-content-expanded="false"]').waitFor();
       const info = await offsets(el(long));
       assert.ok(info[5] > info[4]);
       const box = await el(long).boundingBox();
@@ -304,7 +310,7 @@ async function scenario(browser, width, viewer = false, empty = false, startView
       assert.ok(atEnd[1] + atEnd[4] >= atEnd[5] - 1);
       await shot('long');
       await tap(long + ' [data-purpose-toggle]');
-      assert.equal(await el(long).getAttribute('data-goal-content-expanded'), 'true');
+      await el(long + '[data-goal-content-expanded="true"]').waitFor();
       await grid.evaluate((e) => e.scrollTo(0, 0));
       await tap(filter);
       await tap('[data-task-filter-group="status"] button:has-text("完成")');
