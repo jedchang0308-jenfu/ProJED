@@ -29,3 +29,30 @@ export function requestPlatformLogout() {
   window.location.assign(portal + '/?action=logout')
   return true
 }
+
+export function watchSignedOut(path: string) {
+  let pending = false
+  const controller = new AbortController()
+  const verify = async () => {
+    if (document.hidden || pending) return
+    pending = true
+    try {
+      const result = await fetch(path, { cache: 'no-store', credentials: 'same-origin', signal: controller.signal })
+      if (result.status === 401 && !controller.signal.aborted) window.location.replace('https://jenfu-platform-prod-9536592944.asia-east1.run.app/login')
+    } catch { /* A network error does not prove logout. */ }
+    finally { pending = false }
+  }
+  const timer = window.setInterval(verify, 15000)
+  window.addEventListener('focus', verify)
+  window.addEventListener('pageshow', verify)
+  document.addEventListener('visibilitychange', verify)
+  return () => {
+    window.clearInterval(timer)
+    controller.abort()
+    window.removeEventListener('focus', verify)
+    window.removeEventListener('pageshow', verify)
+    document.removeEventListener('visibilitychange', verify)
+  }
+}
+
+export function isLinkedPortal() { return pairedPortal()?.startsWith('https://') === true }
