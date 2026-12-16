@@ -10,6 +10,8 @@
  * 遷移完成後寫入 Firestore users/{uid}.migrationVersion = 2，
  * 確保後續登入不再重複執行（Idempotent 設計）。
  */
+import { isLinkedPortal, watchSignedOut } from '../services/platformLogout'
+import { fromPlatformLaunch } from '../services/platformLogout'
 import React, { useState, useEffect, useRef } from 'react';
 import { APP_BRAND_NAME } from '../constants/brand';
 import { LocalHostLogin, type LocalHostPerson } from './LocalHostLogin';
@@ -56,6 +58,15 @@ export default function AuthGate({ children }: AuthGateProps) {
     return () => controller.abort();
   }, []);
   const { user, loading, signingIn, error, sessionCheckUnavailable, signInWithGoogle } = useAuthStore();
+  useEffect(() => {
+    if (isHttpBackend && !loading && !user && !error && !sessionCheckUnavailable && !signingIn && fromPlatformLaunch())
+      void signInWithGoogle(false, false);
+  }, [loading, user, error, sessionCheckUnavailable, signingIn, signInWithGoogle]);
+  useEffect(() => {
+    if (isLinkedPortal() && !!user && isHttpBackend) {
+      return watchSignedOut('/api/v1/session')
+    }
+  }, [user])
   const [rememberDevice, setRememberDevice] = useState(true);
   const userId = user?.uid ?? null;
   const userContext = user && 'authContextId' in user ? user.authContextId : null;

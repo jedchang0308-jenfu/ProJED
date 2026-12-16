@@ -1,3 +1,5 @@
+import { fromPlatformLaunch } from '../services/platformLogout'
+import { requestPlatformLogout } from '../services/platformLogout'
 import './quick-task.css';
 import {
   commitQuickCapture,
@@ -185,9 +187,10 @@ const setAuthStatus = (text: string, showLogin: boolean, showLogout = false) => 
   if (showLogout) {
     const logoutButton = document.createElement('button');
     logoutButton.type = 'button';
-    logoutButton.textContent = '登出此 App';
-    logoutButton.setAttribute('aria-label', '登出此快速建任務 App');
+    logoutButton.textContent = '登出';
+    logoutButton.setAttribute('aria-label', '登出');
     logoutButton.addEventListener('click', () => {
+      if (requestPlatformLogout()) return;
       draftEditor.hide();
       clearRetryTimer();
       authSnapshot = null;
@@ -195,7 +198,7 @@ const setAuthStatus = (text: string, showLogin: boolean, showLogout = false) => 
       pendingClaim = null;
       currentRecord = null;
       success.hidden = true;
-      setAuthStatus('已停止同步，正在登出此 App…', false);
+      setAuthStatus('已停止同步，正在登出…', false);
       void getAuthApi().then(auth => auth.signOutQuickSession())
         .then(() => { if (!authSnapshot) setAuthStatus('此快速 App 尚未登入', true); })
         .catch(error => {
@@ -692,7 +695,7 @@ const showNextRecovery = async (interactionRevision: number) => {
       && !records.some(item => item.captureId === currentRecord?.captureId) ? 1 : 0;
     const otherAccountPending = Math.max(0, allPending - scopedPending - currentPendingOutsideScope);
     if (otherAccountPending > 0) {
-      setMessage(authSnapshot ? '請先登出此 App，再登入建立這些待辦的原帳號。' : '請登入建立這些待辦的原帳號。');
+      setMessage(authSnapshot ? '請先登出，再登入建立這些待辦的原帳號。' : '請登入建立這些待辦的原帳號。');
       authStatus.querySelector<HTMLButtonElement>('button')?.focus();
     } else if (pending) {
       setMessage('任務已保留在本機；已綁定原帳號的任務會在網路可用時自動同步。');
@@ -959,7 +962,10 @@ void (async () => {
   authSnapshot = await auth.loadQuickSession().catch(() => null);
   if (isHttpBackend) updateDisplayedSession(authSnapshot);
   if (authSnapshot) setAuthStatus('正在確認登入狀態…', false);
-  else showMissingQuickSession(auth.getQuickSessionLoadState());
+  else if (isHttpBackend && auth.getQuickSessionLoadState() === 'unauthenticated' && fromPlatformLaunch()) {
+    await auth.startQuickGoogleSignIn(new URL('/quick-task/', window.location.origin).toString(),false,false)
+      .catch(() => showMissingQuickSession(auth.getQuickSessionLoadState()));
+  } else showMissingQuickSession(auth.getQuickSessionLoadState());
   await draftEditor.refresh().catch(() => undefined);
   void removeExpiredCaptures().catch(() => undefined);
   await finishClaimFromUrl();
