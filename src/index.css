@@ -2082,7 +2082,10 @@ body[data-kanban-mouse-pan-active="true"] * {
 
   /* Keep the touch target inside the tree gutter, clear of the first character. */
   [data-goal-task-cell] .goal-task-hierarchy-row > button[data-goal-collapse-toggle] {
-    --goal-hierarchy-node-control-anchor: 20px;
+    --goal-hierarchy-lane-start: 14px;
+    --goal-hierarchy-node-control-anchor: 14px;
+    --goal-hierarchy-branch-width: 8px;
+    --task-hierarchy-indent: 7px;
     min-width: 24px;
   }
 
@@ -2133,13 +2136,13 @@ body[data-kanban-mouse-pan-active="true"] * {
 
     [data-goal-task-table] tr > th:first-child {
       min-width: 0;
-      padding-left: 9px;
-      padding-right: 3px;
+      padding-left: 5px;
+      padding-right: 1px;
     }
 
     [data-goal-task-table] thead th:first-child {
-      padding-left: 9px;
-      padding-right: 28px;
+      padding-left: 5px;
+      padding-right: 24px;
     }
 
     [data-goal-task-cell] .goal-task-hierarchy-row {
