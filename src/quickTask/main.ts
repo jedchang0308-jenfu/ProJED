@@ -1,6 +1,7 @@
 import { fromPlatformLaunch } from '../services/platformLogout'
 import { requestPlatformLogout } from '../services/platformLogout'
 import './quick-task.css';
+import '../wait.css';
 import {
   commitQuickCapture,
   bindQuickCaptureClaim,
@@ -273,6 +274,7 @@ const verifyAndFlush = async (expected: NonNullable<typeof authSnapshot>) => {
   syncRequested = false;
   clearRetryTimer();
   syncInFlight = true;
+  authStatus?.classList.add('projed-wait');
   window.dispatchEvent(new Event('projed:quick-reload-state'));
   try {
     const auth = await getAuthApi();
@@ -345,6 +347,7 @@ const verifyAndFlush = async (expected: NonNullable<typeof authSnapshot>) => {
     }
   } finally {
     syncInFlight = false;
+    authStatus?.classList.remove('projed-wait');
     window.dispatchEvent(new Event('projed:quick-reload-state'));
     await renderRecovery();
     const latestSnapshot = authSnapshot;
@@ -856,6 +859,7 @@ form.addEventListener('submit', async event => {
   if (!isQuickTitleValid(title)) { setMessage('請輸入 1～500 個字元的任務名稱。'); titleInput.focus(); return; }
   submitButton.disabled = true;
   voiceButton.disabled = true;
+  submitButton.setAttribute('aria-busy', 'true');
   localCommitInFlight = true;
   titleInput.readOnly = true;
   try {
@@ -907,6 +911,7 @@ form.addEventListener('submit', async event => {
         ? '這筆待辦先前的保存尚未確認；請恢復原登入帳號後再重試，任務名稱會保留。'
         : '目前無法記下，請稍後重試。');
   } finally {
+    submitButton.removeAttribute('aria-busy');
     localCommitInFlight = false;
     titleInput.readOnly = false;
     submitButton.disabled = false;

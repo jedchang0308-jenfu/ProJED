@@ -222,7 +222,7 @@ async function scenario(browser, width, viewer = false, empty = false, startView
     assert.equal(await el('[data-goal-planning-control="status"] select').isDisabled(), viewer);
     assert.equal(
       await el('[data-goal-task-table]').getAttribute('data-goal-description-column-state'),
-      empty ? 'absent' : 'expanded',
+      'expanded',
     );
     const firstX = async () => (await el(first + ' th').boundingBox()).x;
     const checkGuides = async () => {

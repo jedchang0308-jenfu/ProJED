@@ -517,7 +517,7 @@ const Sidebar = () => {
                 disabled={isCreatingWorkspace || !newWorkspaceTitle.trim()}
                 className="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-white shadow-md transition-colors hover:bg-primary-dark disabled:cursor-not-allowed disabled:bg-slate-300 disabled:shadow-none"
               >
-                {isCreatingWorkspace ? '建立中...' : '建立'}
+                {isCreatingWorkspace ? <span className="projed-wait">建立中...</span> : '建立'}
               </button>
             </div>
           </form>

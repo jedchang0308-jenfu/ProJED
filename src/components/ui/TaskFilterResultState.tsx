@@ -56,7 +56,7 @@ export const TaskFilterResultState: React.FC<TaskFilterResultStateProps> = ({
       role={state === 'error' ? 'alert' : 'status'}
       aria-live={state === 'error' ? 'assertive' : 'polite'}
     >
-      {state === 'loading' ? <p>載入任務中…</p> : null}
+      {state === 'loading' ? <p><span className="projed-wait">載入任務中…</span></p> : null}
       {state === 'error' ? (
         <>
           <p>{error || '任務載入失敗'}</p>

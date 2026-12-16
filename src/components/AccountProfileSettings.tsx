@@ -137,7 +137,7 @@ const AccountProfileSettings: React.FC = () => {
             className="inline-flex h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-bold text-white shadow-sm transition hover:bg-primary/90 focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Save size={15} />
-            {isSaving ? '儲存中...' : '儲存變更'}
+            {isSaving ? <span className="projed-wait">儲存中...</span> : '儲存變更'}
           </button>
           {isSaved && (
             <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-600" role="status" data-account-profile-saved="true">

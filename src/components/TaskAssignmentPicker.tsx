@@ -173,7 +173,7 @@ export const TaskAssignmentPicker: React.FC<TaskAssignmentPickerProps> = ({
       : optionsWithSelected;
 
     if (visibleOptions.length === 0) {
-      return <div className="px-2 py-2 text-xs text-slate-400">{membersLoading ? '載入成員中...' : '沒有可選成員'}</div>;
+      return <div className="px-2 py-2 text-xs text-slate-400">{membersLoading ? <span className="projed-wait">載入成員中...</span> : '沒有可選成員'}</div>;
     }
 
     return visibleOptions.map(option => {

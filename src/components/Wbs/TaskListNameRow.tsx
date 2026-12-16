@@ -39,7 +39,7 @@ export const TaskListNameRow = ({
       taskId={task.id}
       taskTitle={title}
       surface={surface}
-      className="goal-task-hierarchy-row relative z-[1] pr-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40"
+      className="goal-task-hierarchy-row relative z-[1] pr-[4px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40"
       disclosureAttributes={{ 'data-goal-collapse-toggle': rowId }}
       containerProps={containerProps}
     >
@@ -52,7 +52,7 @@ export const TaskListNameRow = ({
       />
       {isTrackingReference ? <Link size={12} className="mr-1 shrink-0 text-slate-500" aria-label="追蹤副本" /> : null}
       {task.nodeType === 'milestone' ? <span className="mr-1 shrink-0 rounded border border-amber-300 bg-amber-50 px-1 py-0.5 text-[10px] leading-none text-amber-600">里程碑</span> : null}
-      <span className="flex min-w-0 flex-1 items-center gap-0.5 pr-1" data-task-title-slot="true">
+      <span className="flex min-w-0 flex-1 items-center gap-0.5 pr-[2px]" data-task-title-slot="true">
         <span className={`task-title-text min-w-0 truncate text-sm ${task.level === 0 ? 'font-semibold' : 'font-medium'} ${taskStatusTitleClass[task.status]}`}>
           {title}
         </span>

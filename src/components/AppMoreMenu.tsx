@@ -399,7 +399,7 @@ const AppMoreMenu: React.FC<AppMoreMenuProps> = ({
             onClick={handleCheck}
             data-app-update-check="true"
           >
-            立即檢查更新
+            {operation.pending && <span className="projed-wait" aria-hidden="true" />}立即檢查更新
           </button>
           {statusMessage ? (
             <p className="px-3 py-2 text-xs leading-5 text-slate-600" role="status" aria-live="polite" aria-atomic="true">

@@ -665,7 +665,7 @@ const CalendarSubscriptionBuilderPreview: React.FC<Props> = ({
         </div>
 
         {previewSource.loading ? (
-          <div className="m-3 border border-slate-200 bg-slate-50 px-3 py-3 text-sm text-slate-600">正在載入所有看板任務，完成後才能儲存。</div>
+          <div className="m-3 border border-slate-200 bg-slate-50 px-3 py-3 text-sm text-slate-600"><span className="projed-wait">正在載入所有看板任務，完成後才能儲存。</span></div>
         ) : previewSource.failedBoardIds.length > 0 ? (
           <div className="m-3 border border-rose-200 bg-rose-50 px-3 py-3 text-sm text-rose-800" role="alert">
             有 {previewSource.failedBoardIds.length} 張看板載入失敗，預覽不完整。請重新整理後再產生連結。

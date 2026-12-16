@@ -21,6 +21,8 @@ export type AccountLayoutPreferences = {
   workspaceSidebarWidth?: number;
   taskWorkbenchWidth?: number;
   taskWorkbenchUnplacedRatio?: number;
+  goalTaskWidthDesktop?: number;
+  goalTaskWidthMobile?: number;
   goalCollapsedColumns?: string[];
 };
 
@@ -49,6 +51,10 @@ const normalizeLayoutPreferences = (value: unknown): AccountLayoutPreferences =>
   }
   if (typeof value.taskWorkbenchUnplacedRatio === 'number' && Number.isFinite(value.taskWorkbenchUnplacedRatio)) {
     layout.taskWorkbenchUnplacedRatio = clampTaskWorkbenchUnplacedRatio(value.taskWorkbenchUnplacedRatio);
+  }
+  for (const key of ['goalTaskWidthDesktop', 'goalTaskWidthMobile'] as const) {
+    const width = value[key];
+    if (typeof width === 'number' && width >= 112 && width <= 640) layout[key] = width;
   }
   if (Array.isArray(value.goalCollapsedColumns)) {
     layout.goalCollapsedColumns = Array.from(new Set(

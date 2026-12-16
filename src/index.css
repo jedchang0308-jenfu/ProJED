@@ -661,7 +661,7 @@ body[data-kanban-mouse-pan-active="true"] * {
     + var(--task-hierarchy-base, 0px)
     + (var(--task-hierarchy-depth, 0) * var(--task-hierarchy-indent))
   );
-  padding-right: 10px;
+  padding-right: 4px;
 }
 
 [data-shared-task-sidebar="true"] .goal-task-hierarchy-row {
@@ -2080,13 +2080,59 @@ body[data-kanban-mouse-pan-active="true"] * {
     display: none;
   }
 
-  /* Keep the touch target inside the tree gutter, clear of the first character. */
-  [data-goal-task-cell] .goal-task-hierarchy-row > button[data-goal-collapse-toggle] {
+  /* Guides and disclosure dots must use the same origin and depth step. */
+  [data-goal-task-cell] .goal-task-hierarchy-row {
     --goal-hierarchy-lane-start: 14px;
     --goal-hierarchy-node-control-anchor: 14px;
-    --goal-hierarchy-branch-width: 8px;
-    --task-hierarchy-indent: 7px;
+    --task-hierarchy-indent: 9px;
+    --goal-hierarchy-branch-width: calc(var(--task-hierarchy-indent) + 4px);
+  }
+
+  [data-goal-task-cell] .goal-task-hierarchy-row > button[data-goal-collapse-toggle] {
+    --task-tree-dot-center: calc(var(--goal-hierarchy-node-control-anchor) + .5px);
     min-width: 24px;
+  }
+
+  /* Keep the full touch area while centering the track and thumb inside it. */
+  [data-goal-planning-control="duration"] button[role="switch"] {
+    background: transparent;
+    height: 34px;
+    width: 48px;
+    padding: 0;
+  }
+
+  [data-goal-planning-control="duration"] button[role="switch"]::before {
+    content: "";
+    position: absolute;
+    inset: 50% 0 auto;
+    height: 22px;
+    border-radius: 999px;
+    transform: translateY(-50%);
+    background: #64748b;
+  }
+
+  [data-goal-planning-control="duration"] button[aria-checked="true"]::before {
+    background: #0f766e;
+  }
+
+  [data-goal-planning-control="duration"] button[role="switch"] > span:last-child {
+    top: calc(50% - 8px);
+    left: 3px;
+  }
+
+  [data-goal-planning-control="duration"] button[aria-checked="true"] > span:last-child {
+    transform: translateX(26px);
+    translate: none;
+  }
+
+  [data-goal-planning-control="duration"] input[type="number"] {
+    padding-inline: 2px 5px;
+    text-align: center;
+  }
+
+  [data-goal-planning-control="duration"] input + span {
+    right: 0;
+    justify-content: center;
   }
 
   [data-goal-view] {
@@ -2142,7 +2188,7 @@ body[data-kanban-mouse-pan-active="true"] * {
 
     [data-goal-task-table] thead th:first-child {
       padding-left: 5px;
-      padding-right: 24px;
+      padding-right: 12px;
     }
 
     [data-goal-task-cell] .goal-task-hierarchy-row {
@@ -2189,6 +2235,31 @@ body[data-kanban-mouse-pan-active="true"] * {
     pointer-events: auto;
     width: 24px;
     height: 24px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    isolation: isolate;
+  }
+
+  /* Draw the circle independently of the larger touch target. */
+  [data-mindmap-toggle]::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    width: 16px;
+    height: 16px;
+    border: 1px solid #94a3b8;
+    border-radius: 50%;
+    background: white;
+    pointer-events: none;
+    z-index: -1;
+  }
+
+  [data-mindmap-toggle]:active::before {
+    background: #e2e8f0;
+    border-color: #475569;
   }
 
   [data-mindmap-toolbar] .app-compact-toolbar-left {
@@ -2281,4 +2352,37 @@ body[data-kanban-mouse-pan-active="true"] * {
   }
 
   & :is(button, summary):focus-visible { outline: 2px solid #2563eb; outline-offset: -3px; }
+}
+
+.goal-task-width-handle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  transform: translateX(50%);
+  display: grid;
+  justify-items: center;
+  width: 12px;
+  touch-action: pan-y;
+  user-select: none;
+  cursor: col-resize;
+  outline: none;
+}
+.goal-task-width-handle::before {
+  content: "";
+  width: 2px;
+  background: #8caaaF;
+  transition: background-color 120ms, box-shadow 120ms;
+}
+.goal-task-width-handle:is(:focus-visible, :active, [data-resizing])::before {
+  background: #0d9488;
+  box-shadow: 0 0 0 2px rgb(13 148 136 / 24%);
+}
+@media (hover: hover) {
+  .goal-task-width-handle:hover::before {
+    background: #0d9488;
+    box-shadow: 0 0 0 2px rgb(13 148 136 / 24%);
+  }
+}
+@media (pointer: coarse) {
+  .goal-task-width-handle { width: 20px; }
 }
