@@ -2216,3 +2216,69 @@ body[data-kanban-mouse-pan-active="true"] * {
     display: none;
   }
 }
+
+/* Mobile workspace toolbar. Keep menu panels outside the trigger styles. */
+.app-main-nav[data-mobile-toolbar="true"] {
+  height: 44px !important;
+  min-height: 44px !important;
+  padding-inline: 2px !important;
+  background: white;
+  box-shadow: none;
+
+  &, & > div, & [data-topbar-board-controls] {
+    gap: 0 !important;
+    margin-left: 0;
+  }
+
+  & [data-task-workbench-nav-label], & [data-mode-switcher-label] {
+    display: none;
+  }
+
+  & :is([data-mobile-task-workbench-nav-entry], [data-board-switcher], [data-mode-switcher-trigger],
+      [data-task-filter-active], [data-ai-analysis-open], summary > span[aria-hidden]) {
+    height: 43px;
+    width: 42px;
+    padding: 0;
+    color: #334155;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  & [data-board-switcher] {
+    flex: 1 1 0;
+    min-width: 0;
+    gap: 3px;
+    justify-content: flex-start;
+  }
+
+  & [data-topbar-board-title] {
+    font-size: 16px;
+    font-weight: 700;
+    color: #0f172a;
+  }
+
+  & [data-mode-switcher-trigger] { width: 48px; }
+  & .mobile-view-icon { display: inline-flex; align-items: center; gap: 1px; }
+  & :is(.mobile-view-icon, [data-task-filter-active], summary) svg:first-child {
+    width: 20px;
+    height: 20px;
+  }
+
+  & [data-task-filter-active="true"] {
+    position: relative;
+    color: #1d4ed8;
+  }
+
+  & [data-task-filter-active="true"] > span {
+    position: absolute;
+    top: 3px;
+    right: 1px;
+    height: 16px;
+    color: white;
+    background: #2563eb;
+    box-shadow: 0 0 0 2px white;
+  }
+
+  & :is(button, summary):focus-visible { outline: 2px solid #2563eb; outline-offset: -3px; }
+}
