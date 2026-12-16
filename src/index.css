@@ -2063,3 +2063,116 @@ body[data-kanban-mouse-pan-active="true"] * {
 .task-details-date-native-input:read-only::-webkit-calendar-picker-indicator {
   opacity: 0;
 }
+
+/* DEV-146: retain one table and one horizontal scroll owner. */
+[data-purpose-toggle] {
+  display: none;
+}
+
+@media (pointer: coarse), (max-width: 640px) {
+  [data-goal-view] {
+    container-type: inline-size;
+    container-name: goal-grid;
+  }
+
+  [data-goal-description-owner] [data-goal-content-scroll] {
+    overflow-wrap: anywhere;
+  }
+
+  [data-goal-description-owner] [data-goal-content-expanded="false"] {
+    padding-right: 40px;
+  }
+
+  [data-goal-content-expanded="false"] [data-purpose-toggle] {
+    margin-right: -40px;
+  }
+
+  [data-purpose-toggle]::after {
+    content: attr(data-purpose-toggle);
+  }
+
+  [data-purpose-toggle] {
+    display: block;
+    float: right;
+    position: sticky;
+    top: 0;
+    margin-left: 4px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    color: #0369a1;
+    background: #e0f2fe;
+  }
+
+  /* The fixed table allocates 252px to the tree and 220px to purpose. */
+  @container goal-grid (width < 472px) {
+    [data-goal-task-table] tr > th:first-child {
+      left: auto;
+    }
+  }
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .app-main-nav .app-board-switcher {
+    flex: 1 1 auto;
+    overflow: hidden;
+  }
+
+  .app-main-nav [data-topbar-context-group] {
+    flex: none;
+  }
+
+  .app-main-nav [data-topbar-board-title] {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+@media (pointer: coarse), (max-width: 640px) {
+  /* A zoom must scale the same tree, never reflow the tree into the scaled stage. */
+  [data-mindmap-viewport].app-compact-canvas {
+    padding: 0 !important;
+    overflow-anchor: none;
+  }
+
+  [data-mindmap-scene] {
+    width: max-content;
+    --mindmap-node-gap: 28px !important;
+  }
+
+  [data-mindmap-center] {
+    max-width: min(34vw, 240px);
+    padding-inline: 12px;
+  }
+
+  [data-mindmap-toggle] {
+    opacity: 1;
+    pointer-events: auto;
+    width: 24px;
+    height: 24px;
+  }
+
+  [data-mindmap-toolbar] .app-compact-toolbar-left {
+    display: none;
+  }
+
+  [data-mindmap-toolbar] .app-compact-toolbar-right {
+    flex: 1;
+    min-width: 0;
+  }
+
+  [data-mindmap-toolbar] .app-compact-toolbar-right > div {
+    flex: 1;
+    justify-content: space-between;
+    gap: 2px;
+  }
+
+  [data-mindmap-toolbar] [data-mindmap-note-relationship-tool] {
+    padding-inline: 6px;
+  }
+}
+
+@media (max-width: 380px) {
+  [data-mindmap-toolbar] [data-mindmap-note-relationship-tool] span {
+    display: none;
+  }
+}

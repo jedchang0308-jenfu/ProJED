@@ -505,9 +505,11 @@ const baseUrl = page.url().split('/').slice(0, 3).join('/');
       return { alertTexts, state };
     });
 
-    await runCase('QA-029-A03', 'mobile hides mode switcher controls', async () => {
+    await runCase('QA-029-A03', 'mobile exposes three task modes', async () => {
+      await page.locator('[data-mode-switcher-trigger]').click();
       const counts = {
         board: await page.locator('[data-mode-switcher-value="board"]').count(),
+        goal: await page.locator('[data-mode-switcher-value="goal"]').count(),
         list: await page.locator('[data-mode-switcher-value="list"]').count(),
         mindmap: await page.locator('[data-mode-switcher-value="mindmap"]').count(),
         gantt: await page.locator('[data-mode-switcher-value="gantt"]').count(),
@@ -515,10 +517,11 @@ const baseUrl = page.url().split('/').slice(0, 3).join('/');
         records: await page.locator('[data-mode-switcher-value="records"]').count(),
       };
       assert(
-        counts.board + counts.list + counts.mindmap + counts.gantt + counts.calendar + counts.records === 0,
-        'mobile mode switcher entries should be hidden',
+        counts.board === 1 && counts.goal === 1 && counts.mindmap === 1 && counts.list + counts.gantt + counts.calendar + counts.records === 0,
+        'mobile should expose only board, goal and mindmap',
         counts,
       );
+      await page.locator('[data-mode-switcher-trigger]').click();
       return counts;
     });
 

@@ -406,6 +406,20 @@ const OwnedCell: React.FC<{
           data-goal-content-line-aligned={lineAlignedViewportHeight ? 'true' : 'false'}
           onDoubleClick={handleContentDoubleClick}
         >
+          {isDescriptionOwner && !isSessionCell && (
+            <button
+              type="button"
+              data-purpose-toggle={expanded ? '收合' : '展開'}
+              aria-label={expanded ? '收合任務目的' : '展開任務目的'}
+              aria-expanded={expanded}
+              onDoubleClick={event => event.stopPropagation()}
+              onClick={event => {
+                event.stopPropagation();
+                onToggleExpanded();
+                if (contentRef.current) contentRef.current.scrollTop = 0;
+              }}
+            />
+          )}
           {isEditorVisible && draftNote ? (
             <React.Suspense fallback={<span data-goal-cell-editor-fallback="true">{draftNote.content}</span>}>
               <TaskDetailNoteEditor

@@ -10,6 +10,7 @@ const files = {
   kanbanColumn: 'src/components/Wbs/KanbanColumn.tsx',
   kanbanColumnPresentation: 'src/components/Wbs/KanbanColumnPresentation.tsx',
   taskDetailsModal: 'src/components/TaskDetailsModal.tsx',
+  purposeGuidance: 'src/components/TaskNotes/TaskPurposeGuidance.tsx',
   taskDetailNoteEditor: 'src/components/TaskNotes/TaskDetailNoteEditor.tsx',
   tagPicker: 'src/components/Tags/TagPicker.tsx',
   browserVerifier: 'scripts/verify-dev-031-mobile-density-browser.pw.js',
@@ -37,16 +38,16 @@ assert(
 );
 
 assert(
-  'main layout exposes density hooks and mobile board-only routing',
+  'main layout exposes density hooks and mobile three-mode routing',
     source.mainLayout.includes('data-mobile-density="compact"') &&
     source.mainLayout.includes('app-main-nav') &&
     source.mainLayout.includes('app-board-title') &&
     source.meetingRecordAvailability.includes("window.matchMedia('(pointer: coarse)'") &&
     source.meetingRecordAvailability.includes('MOBILE_MEETING_MAX_WIDTH = 640') &&
-    source.mainLayout.includes('isMobileBoardOnly') &&
-    source.mainLayout.includes("new Set<ViewMode>(['list', 'mindmap', 'goal', 'gantt', 'calendar'])") &&
-    source.mainLayout.includes("if (isMobileBoardOnly && nextView !== 'board') return;") &&
-    source.mainLayout.includes('{!isMobileBoardOnly ? (') &&
+    source.mainLayout.includes('isMobileLayout') &&
+    source.mainLayout.includes("new Set<ViewMode>(['gantt', 'calendar'])") &&
+    source.mainLayout.includes("isMobileLayout && mobileBlockedViews.has(nextView)") &&
+    source.mainLayout.includes('!isMobileLayout || !mobileBlockedViews.has(option.value)') &&
     source.mainLayout.includes('visibleModeSwitcherOptions') &&
     source.mainLayout.includes('options={visibleModeSwitcherOptions}'),
 );
@@ -64,7 +65,8 @@ assert(
     !source.mainLayout.includes('ClipboardList') &&
     source.mainLayout.includes('data-board-switcher="true"') &&
     source.mainLayout.includes('max-w-[48vw]') &&
-    source.mainLayout.includes('truncate text-xs font-bold') &&
+    source.mainLayout.includes('app-board-title min-w-0 truncate') &&
+    source.mainLayout.includes('sm:overflow-visible sm:text-clip') &&
     !source.mainLayout.includes('cursor-text truncate') &&
     !source.mainLayout.includes('data-board-share-open') &&
     source.appMoreMenu.includes('data-board-share-open') &&
@@ -122,23 +124,27 @@ assert(
     source.taskDetailNoteEditor.includes('data-task-detail-note-add="true"') &&
     source.taskDetailNoteEditor.includes('aria-label="新增備註欄"') &&
     source.taskDetailNoteEditor.includes('onClick={onAdd}') &&
-    source.taskDetailNoteEditor.includes('{!isDescription ? (') &&
-    source.taskDetailNoteEditor.includes('說明任務的目的、要解決的問題、要達成的目標。') &&
-    source.taskDetailNoteEditor.includes('輸入備註內容') &&
+    source.taskDetailNoteEditor.includes('props.isDescription ? <TaskPurposeGuidance /> : undefined') &&
+    source.purposeGuidance.includes('要解決什麼問題') &&
+    source.purposeGuidance.includes('希望達到什麼結果') &&
+    source.taskDetailNoteEditor.includes('aria-placeholder={notePlaceholder}') &&
+    source.taskDetailNoteEditor.includes("const notePlaceholder = '';") &&
     !source.taskDetailNoteEditor.includes('noteIndex === 0') &&
     !source.taskDetailsModal.includes('className="mb-3 flex justify-end"'),
 );
 
 assert(
-  'browser verifier checks mobile board-only contract and board density',
+  'browser verifier checks mobile three-mode contract and board density',
     source.browserVerifier.includes('setCoarsePointer') &&
     source.browserVerifier.includes('assertMobileNavRedundantInfoHidden') &&
     source.browserVerifier.includes('brandNodeCount === 0') &&
     source.browserVerifier.includes('desktopBrandNodeCount === 0') &&
     source.browserVerifier.includes('data-mobile-task-workbench-nav-entry="true"') &&
     source.browserVerifier.includes('data-board-share-open') &&
-    source.browserVerifier.includes('mobile should not render mode switcher controls') &&
+    source.browserVerifier.includes('mobile exposes three task modes') &&
     source.browserVerifier.includes('data-mode-switcher-value="board"') &&
+    source.browserVerifier.includes('data-mode-switcher-value="goal"') &&
+    source.browserVerifier.includes('data-mode-switcher-value="mindmap"') &&
     source.browserVerifier.includes('data-mode-switcher-value="list"') &&
     source.browserVerifier.includes('board density') &&
     source.browserVerifier.includes('desktop nav removes brand and shows full board title') &&
