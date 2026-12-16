@@ -1,5 +1,13 @@
 # ProJED Dev Task Control Board
 
+<a id="dev-146-mobile-list-mindmap"></a>
+
+## DEV-146 手機開放清單與心智圖模式
+
+- **2026-12-16｜規劃中**　已整理[產品需求與驗收案例](specs/SPEC-146-mobile-list-mindmap.md)。本次交付開發文件，產品尚未實作、驗收或發布。
+- **目標**　手機可在同一看板切換看板、清單與心智圖。清單保留桌機表格，以捲動閱讀任務名稱與目的的跨列對照。
+- **下一步**　進入開發時，ProJED 前端先核對三模式入口和手機觸控規則，以窄螢幕長目的案例驗證首欄固定策略，再分別驗證清單與心智圖。兩個模式都納入交付。
+
 - **2026-12-07 / DEV-139 中央有效員工登入修復**：managed Main／Quick／Calendar 統一讀取 OrgMaster 088 typed 中央員工關係，移除 immutable Principal kind 捷徑；中央有效員工無須逐人確認，原 082 已確認關係相容。登入快照、同交易撤權、期限上限及原 membership／角色能力仍有效；不搬移帳號、不改原 UUID／權限／業務資料。來源與驗證見 [SPEC-139](specs/SPEC-139-projed-jenfu-platform-onboarding.md#verified-employee-link)。RD 自查 S2＋S3 854 項與 native PostgreSQL／HTTP 通過；三人原 UUID／五個可見看板角色的隔離重登入驗證另由 OrgMaster fixture 記錄。這是系統端隔離驗證，非正式三人 Google 登入；新來源尚未正式發布。原 calendar 首次 fixture schema 共用失敗已修正；其後一次 57014 timeout 保留，未調高限時，乾淨 nonce 重跑通過。證據存於主專案 `output/central-employee-login-20261207/`。
 
 - **2026-12-07 DEV-021 日常 normal 初始化入口**：local:prepare -- <private-owner.json> --daily 以native managed marker/loopback/實際目標驗證後沿原59 migration，保留53461 fixture相容。產生.projed-local.env讓solo/joint同用daily backend，Windows路徑dotenv正斜線讀回；原UI dirty/舊1040資料保留。daily native solo登入/受保護read/logout PASS，權威Org projection缺口明列而不造view；詳README。
