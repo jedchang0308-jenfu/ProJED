@@ -360,11 +360,11 @@ const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
               previewedPanel === 'workspace-sidebar' && 'z-50 border-primary-500 bg-primary-100 ring-2 ring-primary-300 shadow-[0_0_0_4px_rgba(99,102,241,0.28)]',
             )}
             title={activeWorkspace && activeBoard
-              ? `${isSidebarOpen ? '收合' : '展開'}工作區與看板：${activeWorkspace.title} / ${activeBoard.title}`
-              : `${isSidebarOpen ? '收合' : '展開'}工作區與看板`}
+              ? `${isSidebarOpen ? '收合' : '展開'}看板：${activeBoard.title}`
+              : `${isSidebarOpen ? '收合' : '展開'}看板`}
             aria-label={activeBoard
-              ? `${isSidebarOpen ? '收合' : '展開'}工作區與看板，目前看板：${activeBoard.title}`
-              : `${isSidebarOpen ? '收合' : '展開'}工作區與看板，選擇看板`}
+              ? `${isSidebarOpen ? '收合' : '展開'}看板，目前看板：${activeBoard.title}`
+              : `${isSidebarOpen ? '收合' : '展開'}看板，選擇看板`}
             aria-expanded={isSidebarOpen}
             aria-controls="workspace-board-sidebar"
             data-main-sidebar-toggle="true"
@@ -458,7 +458,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
             {currentView === 'home' ? (
               <>
                 <ChevronRight size={14} className="hidden text-slate-300 sm:block" />
-                <span className="font-bold text-slate-700">工作區總覽</span>
+                <span className="font-bold text-slate-700">看板總覽</span>
               </>
             ) : null}
           </div>

@@ -99,6 +99,8 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialSection = 'backup' }
               <p className="mt-0.5 text-xs leading-4 text-slate-500">看板、資料、外部連結與裝置設定</p>
             </div>
           </div>
+          <button type="button" className="mt-3 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100"
+            onClick={() => useBoardStore.getState().setSidebarOpen(true, true)}>工作區管理</button>
         </header>
 
         <nav className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6" aria-label="設定分類">
@@ -198,7 +200,7 @@ const PermissionSettings: React.FC<{ hasActiveBoard: boolean }> = ({ hasActiveBo
           <div>
             <h3 className="text-sm font-bold text-slate-900">請先選擇看板</h3>
             <p className="mt-1 text-sm text-slate-500">
-              看板權限以目前看板為單位管理。請從左側工作區選單選擇一個看板後再回到設定中心。
+              看板權限以目前看板為單位管理。請從頂部看板選單選擇一個看板後再回到設定中心。
             </p>
           </div>
         </div>

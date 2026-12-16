@@ -1,18 +1,15 @@
 // @ts-nocheck
 import React from 'react';
-import { X } from 'lucide-react';
+import { Check, Columns, Layers, MoreHorizontal, Plus, X } from 'lucide-react';
 import useBoardStore from '../store/useBoardStore';
 import { useBoardPermissions } from '../hooks/useBoardPermissions';
 import { useRecordDraftGuard } from '../hooks/useRecordDraftGuard';
 import { toast } from '../store/useToastStore';
 import { markLeftPanelClosed, markLeftPanelOpened } from '../utils/leftPanelEscapeStack';
 import { usePanelPreview } from './panelPreviewContext';
-import {
-  clampTaskDetailsModalSize,
-  getTaskDetailsModalDefaultSize,
-  getTaskDetailsModalMaximumSize,
-  getTaskDetailsModalMinimumSize,
-} from './taskDetailsModalSizing';
+import './WorkspacePicker.css';
+import { AddBoardButton, boardChoices } from './BoardChoices';
+import { isHttpBackend } from '../services/dataBackend';
 import { isPrimaryPointerActivation } from '../interactions/pointerActivation';
 import { afterTaskDetailsSave } from './taskDetailsNavigation';
 
@@ -31,6 +28,8 @@ const Sidebar = () => {
   const {
     workspaces,
     activeBoardId,
+    managingWorkspaces,
+    requestCreateWorkspace,
     addWorkspace,
     switchBoard,
     isSidebarOpen,
@@ -55,27 +54,9 @@ const Sidebar = () => {
   const [newWorkspaceTitle, setNewWorkspaceTitle] = React.useState('');
   const [newWorkspaceError, setNewWorkspaceError] = React.useState('');
   const [isCreatingWorkspace, setIsCreatingWorkspace] = React.useState(false);
-  const getViewport = React.useCallback(() => ({
-    width: typeof window === 'undefined' ? 1120 : window.innerWidth,
-    height: typeof window === 'undefined' ? 720 : window.innerHeight,
-  }), []);
-  const [workspaceModalSize, setWorkspaceModalSize] = React.useState(() => (
-    getTaskDetailsModalDefaultSize(getViewport())
-  ));
-  const workspaceModalMinimumSize = getTaskDetailsModalMinimumSize(getViewport());
-  const workspaceModalMaximumSize = getTaskDetailsModalMaximumSize(getViewport());
   const isSettingsScopeView = SETTINGS_SCOPE_VIEWS.includes(currentView);
   const { canCreateBoard, canEditBoardSettings } = useBoardPermissions();
   const guardRecordDraft = useRecordDraftGuard();
-
-  React.useEffect(() => {
-    const handleViewportResize = () => {
-      setWorkspaceModalSize(previousSize => clampTaskDetailsModalSize(previousSize, getViewport()));
-    };
-
-    window.addEventListener('resize', handleViewportResize);
-    return () => window.removeEventListener('resize', handleViewportResize);
-  }, [getViewport]);
 
   React.useEffect(() => {
     if (!isSidebarOpen) {
@@ -237,9 +218,98 @@ const Sidebar = () => {
     return null;
   }
 
+  const title = managingWorkspaces ? '工作區管理' : '看板';
+  const choices = boardChoices(workspaces);
+  const renderBoard = (ws, board, ambiguous = false) => {
+    const isCurrentBoard = activeBoardId === board.id;
+    const isMainBoardActive = isCurrentBoard && (BOARD_WORKSPACE_VIEWS.includes(currentView) || isSettingsScopeView);
+    const isEditingBoard = editingBoard?.workspaceId === ws.id && editingBoard?.boardId === board.id;
+    const boardItemTitle = isSettingsScopeView && isCurrentBoard
+      ? '點擊回到看板'
+      : undefined;
+    const handleBoardClick = () => {
+      const switchToBoard = () => {
+        switchBoard(ws.id, board.id);
+        setSidebarOpen(false);
+      };
+      if (isCurrentBoard && isMainBoardActive) {
+        switchToBoard();
+        return;
+      }
+      void guardRecordDraft(() => afterTaskDetailsSave(switchToBoard), {
+        title: isCurrentBoard ? '返回看板？' : '切換看板？',
+        message: '切換看板會離開目前紀錄；若尚未完成本機保存，請先決定是否存草稿。',
+      });
+    };
+
+    return (
+      <div
+        key={JSON.stringify([ws.id, board.id])}
+        role="button"
+        tabIndex={0}
+        data-sidebar-board-row="true"
+        data-sidebar-current-settings-project={isSettingsScopeView && isCurrentBoard ? 'true' : undefined}
+        title={boardItemTitle}
+        onClick={handleBoardClick}
+        onContextMenu={(event) => handleBoardContextMenu(event, ws, board)}
+        onKeyDown={(event) => {
+          if (isTextInputEvent(event)) return;
+          if (event.key === 'F2') {
+            event.preventDefault();
+            if (canEditBoardSettings) {
+              startBoardTitleEdit(ws, board);
+            }
+            return;
+          }
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            handleBoardClick();
+          }
+        }}
+        aria-current={isCurrentBoard ? 'true' : undefined}
+        className="workspace-board"
+      >
+        <Columns size={16} aria-hidden="true" className="shrink-0" />
+        {isEditingBoard ? (
+          <input
+            value={boardTitleDraft}
+            autoFocus
+            onClick={(event) => event.stopPropagation()}
+            onChange={(event) => setBoardTitleDraft(event.target.value)}
+            onBlur={() => commitBoardTitleEdit(ws, board)}
+            onKeyDown={(event) => {
+              if (event.nativeEvent?.isComposing) return;
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                event.currentTarget.blur();
+              }
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                cancelBoardTitleEdit();
+              }
+            }}
+            className={`${TITLE_INPUT_CLASS} text-sm text-slate-700`}
+            aria-label="編輯看板名稱"
+            data-board-title-input="true"
+          />
+        ) : (
+          <span
+            data-sidebar-board-title="true"
+            className="min-w-0 flex-1 break-words text-left text-sm"
+            title={canEditBoardSettings ? '點擊開啟看板，右鍵開啟選單，F2 重新命名' : '點擊開啟看板'}
+          >
+            {board.title}
+              {ambiguous && <span className="block text-xs opacity-80">{ws.title}</span>}
+          </span>
+        )}
+        {isCurrentBoard && <Check size={17} strokeWidth={2.5} aria-hidden="true" className="shrink-0" />}
+      </div>
+    );
+  };
+
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/35 px-4 py-6 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/35 p-2 sm:p-4 backdrop-blur-[2px]"
       onMouseDown={(event) => {
         if (event.detail > 1) return;
         if (event.target === event.currentTarget && isPrimaryPointerActivation(event)) {
@@ -252,17 +322,9 @@ const Sidebar = () => {
         id="workspace-board-sidebar"
         role="dialog"
         aria-modal="true"
-        aria-label="工作區與看板"
-        className="flex min-h-[420px] min-w-0 flex-col overflow-hidden rounded-lg border border-slate-200 bg-white shadow-2xl"
-        style={{
-          width: workspaceModalSize.width,
-          height: workspaceModalSize.height,
-          minWidth: workspaceModalMinimumSize.width,
-          minHeight: workspaceModalMinimumSize.height,
-          maxWidth: workspaceModalMaximumSize.width,
-          maxHeight: workspaceModalMaximumSize.height,
-          resize: 'both',
-        }}
+        aria-label={title}
+        data-manage={managingWorkspaces}
+        className="workspace-picker flex min-w-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl"
         onMouseDown={(event) => event.stopPropagation()}
         data-sidebar-panel="expanded"
         data-layout-region="workspace-sidebar"
@@ -273,11 +335,11 @@ const Sidebar = () => {
         data-panel-previewed={previewedPanel === 'workspace-sidebar' ? 'workspace-sidebar' : undefined}
       >
       <div
-        className={previewedPanel === 'workspace-sidebar' ? 'flex h-full w-full flex-col ring-2 ring-inset ring-primary-400/95' : 'flex h-full w-full flex-col'}
+        className={previewedPanel === 'workspace-sidebar' ? 'flex min-h-0 w-full flex-auto flex-col ring-2 ring-inset ring-primary-400/95' : 'flex min-h-0 w-full flex-auto flex-col'}
         data-panel-preview-subtree={previewedPanel === 'workspace-sidebar' ? 'workspace-sidebar' : undefined}
       >
         <div
-          className={previewedPanel === 'workspace-sidebar' ? 'relative border border-primary-500 bg-primary-50/70 px-3 py-2.5 ring-2 ring-inset ring-primary-500' : 'relative border border-slate-200/90 bg-slate-100/90 px-3 py-2.5 shadow-[0_1px_0_rgba(15,23,42,0.06)]'}
+          className="shrink-0 border-b border-slate-200 px-3 py-1.5"
           data-sidebar-control-area="true"
           data-panel-preview-source={previewedPanel === 'workspace-sidebar' ? 'workspace-sidebar' : undefined}
         >
@@ -286,16 +348,17 @@ const Sidebar = () => {
               className="min-w-0 shrink-0 px-1 py-1"
               data-sidebar-title="true"
             >
-              <div className="whitespace-nowrap text-sm font-black text-slate-700">
-                工作區與看板
+              <div className="flex items-center gap-2 whitespace-nowrap text-base font-bold text-slate-900">
+                <Layers size={18} className="text-slate-500" aria-hidden="true" />
+                {title}
               </div>
             </div>
             <button
               type="button"
               onClick={() => setSidebarOpen(false)}
               className="ml-auto inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-700"
-              title="關閉工作區與看板"
-              aria-label="關閉工作區與看板"
+              title={'關閉' + title}
+              aria-label={'關閉' + title}
               data-sidebar-collapse-toggle="true"
             >
               <X size={16} />
@@ -304,21 +367,28 @@ const Sidebar = () => {
         </div>
 
         <div
-          className="min-h-0 flex-1 overflow-y-auto bg-slate-50/90 p-3"
-          onContextMenu={handleSidebarContextMenu}
+          className="min-h-0 flex-auto overflow-y-auto bg-slate-50 p-2 sm:p-3"
+          onContextMenu={managingWorkspaces ? handleSidebarContextMenu : undefined}
           data-sidebar-workspace-list="true"
         >
-          <div className="space-y-3">
-            {workspaces.map((ws) => (
+          {!managingWorkspaces ? (
+            <div className="board-choices" data-sidebar-board-tree="true">
+              {choices.map(({ ws, board, ambiguous }) => renderBoard(ws, board, ambiguous))}
+              {!choices.length && <p className="p-4 text-center text-sm text-slate-500">目前沒有可用的看板</p>}
+            </div>
+          ) : (
+          <div className="space-y-2">
+            {workspaces.map((ws, index) => (
               <section
                 key={ws.id}
-                className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm"
+                className="workspace-group"
                 data-sidebar-workspace-group="true"
               >
                 <div
-                  className="flex items-center gap-3 border-b border-slate-200 px-3 py-2.5"
+                  className="workspace-heading"
                   onContextMenu={(event) => handleWorkspaceContextMenu(event, ws)}
                 >
+                  <span className="workspace-number" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
                   {editingWorkspaceId === ws.id ? (
                     <input
                       value={workspaceTitleDraft}
@@ -348,104 +418,22 @@ const Sidebar = () => {
                         if (isTextInputEvent(event)) return;
                         if (event.key === 'F2') {
                           event.preventDefault();
-                          startWorkspaceTitleEdit(ws);
+                          if (!isHttpBackend || ws.sessionCapabilities?.includes('manage_workspace_settings')) startWorkspaceTitleEdit(ws);
                         }
                       }}
-                      className="min-w-0 flex-1 truncate rounded text-left text-sm font-semibold text-slate-700 outline-none transition-colors hover:text-primary focus:ring-2 focus:ring-primary/30"
+                      className="min-w-0 flex-1 break-words rounded text-left text-sm font-bold outline-none transition-colors hover:text-primary focus:ring-2 focus:ring-primary/30"
                       title="右鍵開啟選單，F2 重新命名"
                     >
                       {ws.title}
                     </span>
                   )}
+                  <button type="button" aria-label={ws.title + ' 選單'} className="p-2" onClick={event => handleWorkspaceContextMenu(event, ws)}>
+                    <MoreHorizontal size={16} />
+                  </button>
                 </div>
 
-                <div className="grid gap-2 p-2 sm:grid-cols-2" data-sidebar-board-tree="true">
-                  {ws.boards.length ? ws.boards.map((board) => {
-                    const isCurrentBoard = activeBoardId === board.id;
-                    const isMainBoardActive = isCurrentBoard && (BOARD_WORKSPACE_VIEWS.includes(currentView) || isSettingsScopeView);
-                    const isEditingBoard = editingBoard?.workspaceId === ws.id && editingBoard?.boardId === board.id;
-                    const boardItemTitle = isSettingsScopeView && isCurrentBoard
-                      ? '點擊回到看板'
-                      : undefined;
-                    const handleBoardClick = () => {
-                      const switchToBoard = () => {
-                        switchBoard(ws.id, board.id);
-                        setSidebarOpen(false);
-                      };
-                      if (isCurrentBoard && isMainBoardActive) {
-                        switchToBoard();
-                        return;
-                      }
-                      void guardRecordDraft(() => afterTaskDetailsSave(switchToBoard), {
-                        title: isCurrentBoard ? '返回看板？' : '切換看板？',
-                        message: '切換看板會離開目前紀錄；若尚未完成本機保存，請先決定是否存草稿。',
-                      });
-                    };
-
-                    return (
-                      <div
-                        key={board.id}
-                        role="button"
-                        tabIndex={0}
-                        data-sidebar-board-row="true"
-                        data-sidebar-current-settings-project={isSettingsScopeView && isCurrentBoard ? 'true' : undefined}
-                        title={boardItemTitle}
-                        onClick={handleBoardClick}
-                        onContextMenu={(event) => handleBoardContextMenu(event, ws, board)}
-                        onKeyDown={(event) => {
-                          if (isTextInputEvent(event)) return;
-                          if (event.key === 'F2') {
-                            event.preventDefault();
-                            if (canEditBoardSettings) {
-                              startBoardTitleEdit(ws, board);
-                            }
-                            return;
-                          }
-                          if (event.key === 'Enter' || event.key === ' ') {
-                            event.preventDefault();
-                            handleBoardClick();
-                          }
-                        }}
-                        className={`group/item flex min-h-[66px] w-3/5 items-center justify-center gap-2 rounded-lg border bg-primary-600 px-3 py-2.5 text-center text-white transition-colors focus:outline-none focus:ring-2 focus:ring-primary/50 ${
-                          isCurrentBoard
-                            ? 'cursor-pointer border-yellow-300 shadow-[0_0_8px_2px_rgba(250,204,21,0.62),0_0_20px_5px_rgba(250,204,21,0.32)] ring-2 ring-yellow-300/90 hover:bg-primary-600'
-                            : 'cursor-pointer border-primary-700 hover:border-primary-500 hover:bg-primary-700 hover:shadow-sm'
-                        }`}
-                      >
-                        {isEditingBoard ? (
-                          <input
-                            value={boardTitleDraft}
-                            autoFocus
-                            onClick={(event) => event.stopPropagation()}
-                            onChange={(event) => setBoardTitleDraft(event.target.value)}
-                            onBlur={() => commitBoardTitleEdit(ws, board)}
-                            onKeyDown={(event) => {
-                              if (event.nativeEvent?.isComposing) return;
-                              if (event.key === 'Enter') {
-                                event.preventDefault();
-                                event.currentTarget.blur();
-                              }
-                              if (event.key === 'Escape') {
-                                event.preventDefault();
-                                cancelBoardTitleEdit();
-                              }
-                            }}
-                            className={`${TITLE_INPUT_CLASS} text-sm text-slate-700`}
-                            aria-label="編輯看板名稱"
-                            data-board-title-input="true"
-                          />
-                        ) : (
-                          <span
-                            data-sidebar-board-title="true"
-                            className="min-w-0 w-full truncate rounded text-center text-sm font-medium"
-                            title={canEditBoardSettings ? '點擊開啟看板，右鍵開啟選單，F2 重新命名' : '點擊開啟看板'}
-                          >
-                            {board.title}
-                          </span>
-                        )}
-                      </div>
-                    );
-                  }) : (
+                <div className="workspace-boards" data-sidebar-board-tree="true">
+                  {ws.boards.length ? ws.boards.map(board => renderBoard(ws, board)) : (
                     <p className="col-span-full px-2 py-2 text-xs text-slate-400">
                       此工作區尚未建立看板
                     </p>
@@ -454,7 +442,13 @@ const Sidebar = () => {
               </section>
             ))}
           </div>
+          )}
         </div>
+        {managingWorkspaces ? (
+          <button type="button" className="flex min-h-11 shrink-0 items-center justify-center gap-2 text-sm font-semibold text-teal-700" onClick={requestCreateWorkspace}>
+            <Plus size={16} />新增工作區
+          </button>
+        ) : <AddBoardButton />}
 
       </div>
 
