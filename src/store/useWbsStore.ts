@@ -1,7 +1,10 @@
+import { checkpointInlineEdit } from '../services/taskDetailsLocalDraft';
+import { toast } from './useToastStore';
+import { describeTaskDetailsSaveFailure, taskDetailsSaveFailure, taskDetailsWriteOutcomeUnknown } from '../components/taskDetailsSaveFailure';
 import { create } from 'zustand';
 import dayjs from 'dayjs';
 import type { ActivityEventType, Dependency, KanbanViewConfig, TaskNode, TaskNoteCompareAndSetResult, TaskNotePersistenceSnapshot, TaskStatus } from '../types';
-import { isHttpBackend, isLocalTestBackend, isSupabaseBackend, nodeService, dependencyService, workspaceService, boardService, tagService, eventLogService, memberService } from '../services/dataBackend';
+import { isHttpBackend, isLocalTestBackend, isSupabaseBackend, nodeService, dependencyService, tagService, eventLogService, memberService } from '../services/dataBackend';
 import useUndoStore from './useUndoStore';
 import useBoardStore from './useBoardStore';
 import useRecordStore from './useRecordStore';
@@ -102,6 +105,7 @@ export type UpdateNodeDispatchResult =
   | {
       accepted: true;
       operationId: string;
+      confirmReadback?: () => void;
       completion: Promise<'persisted' | 'failed'>;
     };
 
@@ -1722,6 +1726,23 @@ export const useWbsStore = create<WbsStore>((set, get) => ({
 
     const newIsUnplaced = isTaskWorkbenchUnplacedTask(newNode);
     const operationId = createUpdateNodeOperationId();
+    // A delayed acknowledgement and canonical recovery may race. Publish effects once.
+    let confirmed = false;
+    const confirmReadback = () => {
+      if (confirmed || options?.skipPersistence || useAuthStore.getState().user?.uid !== operationAccountId) return;
+      confirmed = true;
+      void commitMeetingTaskMutation(oldNode, newNode, Object.keys(normalizedUpdates) as Array<keyof TaskNode>, operationId);
+      if (!options?.skipActivity && !newIsUnplaced) {
+        buildTaskUpdateActivities(oldNode, newNode, normalizedUpdates).forEach(event =>
+          logTaskActivity(newNode, event.eventType, event.payload));
+      }
+      if (normalizedUpdates.isArchived === true && oldNode.isArchived !== true) deleteCalendarEventBestEffort(id);
+      const current = get().nodes[id];
+      const datesChanged = oldNode.startDate !== newNode.startDate || oldNode.endDate !== newNode.endDate;
+      if (datesChanged && current && current.workspaceId === newNode.workspaceId && current.boardId === newNode.boardId
+        && (current.startDate || null) === (newNode.startDate || null)
+        && (current.endDate || null) === (newNode.endDate || null)) get()._applyDependencySchedule(id, 'node');
+    };
     let completion: Promise<'persisted' | 'failed'>;
     if (!options?.skipPersistence) {
       const persistence = persistNodeTransition(id, oldNode, newNode, normalizedUpdates);
@@ -1732,11 +1753,29 @@ export const useWbsStore = create<WbsStore>((set, get) => ({
           } catch (callbackError) {
             console.error('[WbsStore] Persist success callback failed:', callbackError);
           }
-          await commitMeetingTaskMutation(oldNode, newNode, Object.keys(normalizedUpdates) as Array<keyof TaskNode>, operationId);
+          confirmReadback();
           return 'persisted' as const;
         },
         (error) => {
-          console.error('[WbsStore] Failed to persist task update:', error);
+          if (isHttpBackend && useAuthStore.getState().user?.uid === operationAccountId) {
+            // Keep the modal's draft separate. Never roll back over a newer edit or a remote refresh.
+            if (!newIsUnplaced && get().nodes[id] === newNode && !taskDetailsWriteOutcomeUnknown(error)) {
+              set(state => ({ nodes: { ...state.nodes, [id]: oldNode } }));
+              if ('parentId' in normalizedUpdates || 'order' in normalizedUpdates || 'isArchived' in normalizedUpdates)
+                get()._buildIndices(get().nodes);
+            }
+            if (!options?.onPersistError) {
+              const failure = taskDetailsSaveFailure('fields', error);
+              const message = describeTaskDetailsSaveFailure(failure, taskDetailsWriteOutcomeUnknown(error));
+              const saved = operationAccountId && !newIsUnplaced && oldNode.boardId === newNode.boardId
+                ? checkpointInlineEdit(operationAccountId, operationId, oldNode, newNode, normalizedUpdates, failure)
+                : Promise.resolve(false);
+              void saved.then(ok => ok ? ' 可在任務詳情確認草稿。' : '', () => ' 本機草稿保存失敗。')
+                .then(hint => {
+                  if (useAuthStore.getState().user?.uid === operationAccountId) toast.error(message + hint, {duration: 7000});
+                });
+            }
+          }
           try {
             options?.onPersistError?.(error);
           } catch (callbackError) {
@@ -1758,28 +1797,6 @@ export const useWbsStore = create<WbsStore>((set, get) => ({
       completion = Promise.resolve('persisted' as const);
     }
 
-    if (!options?.skipActivity && !newIsUnplaced) buildTaskUpdateActivities(oldNode, newNode, normalizedUpdates).forEach(event => {
-        logTaskActivity(newNode, event.eventType, event.payload);
-    });
-
-    if (normalizedUpdates.isArchived === true && oldNode.isArchived !== true) {
-        deleteCalendarEventBestEffort(id);
-    }
-
-    if (
-        ('startDate' in normalizedUpdates && normalizedUpdates.startDate !== oldNode.startDate) ||
-        ('endDate' in normalizedUpdates && normalizedUpdates.endDate !== oldNode.endDate)
-    ) {
-        // A failed source edit must not advance dependent tasks. Ignore a stale
-        // completion when another edit replaced the triggering dates meanwhile.
-        void completion.then(result => {
-          if (result === 'persisted' && !options?.skipPersistence
-            && useAuthStore.getState().user?.uid === operationAccountId
-            && get().nodes[id]?.startDate === newNode.startDate
-            && get().nodes[id]?.endDate === newNode.endDate) get()._applyDependencySchedule(id, 'node');
-        });
-    }
-
     // 紀錄上一步
     const label = normalizedUpdates.isArchived === true ? '封存任務' :
                   normalizedUpdates.isArchived === false ? '還原任務' : '修改任務';
@@ -1791,7 +1808,7 @@ export const useWbsStore = create<WbsStore>((set, get) => ({
       });
     }
 
-    return { accepted: true, operationId, completion };
+    return { accepted: true, operationId, completion, confirmReadback };
   },
 
   batchUpdateNodes: (updatesById, options = {}) => {
@@ -1847,6 +1864,9 @@ export const useWbsStore = create<WbsStore>((set, get) => ({
            const newNode = afterNodes[id];
            if (!oldNode || !newNode) continue;
            await persistNodeTransition(id, oldNode, newNode, updates);
+           if (!isTaskWorkbenchUnplacedTask(newNode)) buildTaskUpdateActivities(oldNode,newNode,updates)
+             .forEach(event => logTaskActivity(newNode, event.eventType, event.payload));
+           if (updates.isArchived === true && !oldNode.isArchived) deleteCalendarEventBestEffort(id);
            await commitMeetingTaskMutation(oldNode, newNode, Object.keys(updates) as Array<keyof TaskNode>, `${createUpdateNodeOperationId()}:${id}`);
          }
       })().catch(error => {
@@ -2909,7 +2929,7 @@ export const useWbsStore = create<WbsStore>((set, get) => ({
       });
   },
 
-  _applyDependencySchedule: (changedNodeId, _source = 'node') => {
+  _applyDependencySchedule: (changedNodeId) => {
       const state = get();
 
       if (!state.dependencies.some(dep => dep.fromId === changedNodeId)) return;
@@ -3186,32 +3206,6 @@ export const useWbsStore = create<WbsStore>((set, get) => ({
               let importedDependencies: Dependency[] = [];
 
               alert('開始匯入並同步至雲端，請稍候...(資料量較大時可能需要數十秒，請勿關閉或重整網頁)');
-
-              const shouldRestoreLegacyWorkspaces = false;
-              if (shouldRestoreLegacyWorkspaces) {
-                  // 乾淨的 workspaces (不含 lists/cards/dependencies)
-                  const cleanWorkspaces = oldWorkspaces.map((ws: any) => ({
-                      ...ws,
-                      boards: (ws.boards || []).map((b: any) => {
-                          const { lists, dependencies, ...cleanBoard } = b;
-                          return cleanBoard;
-                      })
-                  }));
-                  
-                  // 寫入到本地端 Store
-                  useBoardStore.setState({ workspaces: cleanWorkspaces });
-                  
-                  // 同步到雲端 (restore = upsert)
-                  cleanWorkspaces.forEach((ws: any) => {
-                      if (!ws.id) return;
-                      workspaceService.restore(ws).catch(console.error);
-                      
-                      (ws.boards || []).forEach((b: any) => {
-                          if (!b.id) return;
-                          boardService.restore(ws.id, b).catch(console.error);
-                      });
-                  });
-              }
 
               // 2. 如果包含 WBS nodes (wbs-1.0 或 wbs-1.1 格式)，將所有節點重新指向當前看板
               if (parsed.nodes) {

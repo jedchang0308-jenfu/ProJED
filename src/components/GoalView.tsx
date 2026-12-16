@@ -1,3 +1,5 @@
+import { changedAssignmentFields } from '../utils/taskAssignments';
+import { dateEdit, dateIssue, durationOf } from '../utils/taskDateEdit';
 import React from 'react';
 import dayjs from 'dayjs';
 import { closestCorners, type DragEndEvent, type DragMoveEvent } from '@dnd-kit/core';
@@ -592,91 +594,27 @@ const GoalRow: React.FC<{
     setLocalEndDate(node.endDate || '');
   }, [node.startDate, node.endDate]);
 
-  const validateDateBoundary = (field: 'startDate' | 'endDate', value: string) => {
-    if (!value) return true;
-    const nextStart = field === 'startDate' ? value : localStartDate;
-    const nextEnd = field === 'endDate' ? value : localEndDate;
-    if (nextStart && nextEnd && nextStart > nextEnd) {
-      alert('防呆機制：結束日期不得早於開始日期。');
-      return false;
-    }
-    const state = useWbsStore.getState();
-    const parent = node.parentId ? state.nodes[node.parentId] : null;
-    if (parent?.startDate && value < parent.startDate) {
-      alert(`防呆機制：下層任務的日期不得超出上層任務的範圍\n(上層任務最早開始日期為 ${parent.startDate})`);
-      return false;
-    }
-    if (parent?.endDate && value > parent.endDate) {
-      alert(`防呆機制：下層任務的日期不得超出上層任務的範圍\n(上層任務最晚結束日期為 ${parent.endDate})`);
-      return false;
-    }
-    const children = (state.parentNodesIndex[node.id] || [])
-      .map(childId => state.nodes[childId])
-      .filter((child): child is TaskNode => Boolean(child));
-    if (field === 'startDate') {
-      const blockingChild = children.find(child => child.startDate && value > child.startDate);
-      if (blockingChild) {
-        alert(`防呆機制：上層任務的開始日期不能晚於其下層任務\n(下層任務「${blockingChild.title}」已排定於 ${blockingChild.startDate} 開始)`);
-        return false;
-      }
-    } else {
-      const blockingChild = children.find(child => child.endDate && value < child.endDate);
-      if (blockingChild) {
-        alert(`防呆機制：上層任務的結束日期不能早於其下層任務\n(下層任務「${blockingChild.title}」排定至 ${blockingChild.endDate} 才結束)`);
-        return false;
-      }
-    }
-    return true;
-  };
-  const durationDays = localStartDate && localEndDate && dayjs(localStartDate).isValid() && dayjs(localEndDate).isValid()
-    ? dayjs(localEndDate).diff(dayjs(localStartDate), 'day')
-    : '';
-  const handleStartDateChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+  const dates = { ...node, startDate: localStartDate, endDate: localEndDate };
+  const durationDays = durationOf(dates);
+  const applyDates = (patch: Pick<TaskNode, 'startDate' | 'endDate' | 'isDurationLocked'>) => {
     if (!permissions.canEditTask) return;
-    const value = event.target.value;
-    if (!validateDateBoundary('startDate', value)) {
-      event.target.value = localStartDate;
-      return;
-    }
-    setLocalStartDate(value);
-    if (node.isDurationLocked && durationDays !== '') {
-      const nextEndDate = dayjs(value).add(durationDays, 'day').format('YYYY-MM-DD');
-      if (validateDateBoundary('endDate', nextEndDate)) {
-        setLocalEndDate(nextEndDate);
-        updateNode(node.id, { startDate: value, endDate: nextEndDate });
-        return;
-      }
-    }
-    updateNode(node.id, { startDate: value });
+    const issue = dateIssue(dates, patch, useWbsStore.getState(), lockStatus);
+    if (issue) { alert(issue); return; }
+    if ('startDate' in patch) setLocalStartDate(patch.startDate ?? '');
+    if ('endDate' in patch) setLocalEndDate(patch.endDate ?? '');
+    updateNode(node.id, patch);
   };
-  const handleEndDateChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    if (!permissions.canEditTask) return;
-    const value = event.target.value;
-    if (!validateDateBoundary('endDate', value)) {
-      event.target.value = localEndDate;
-      return;
-    }
-    setLocalEndDate(value);
-    updateNode(node.id, { endDate: value });
-  };
+  const handleStartDateChange = (event: React.ChangeEvent<HTMLInputElement>) =>
+    applyDates(dateEdit(dates, 'startDate', event.target.value));
+  const handleEndDateChange = (event: React.ChangeEvent<HTMLInputElement>) =>
+    applyDates(dateEdit(dates, 'endDate', event.target.value));
   const handleDurationChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    if (!permissions.canEditTask) return;
-    if (!event.target.value) return;
-    const value = Number.parseInt(event.target.value, 10);
-    if (!Number.isFinite(value) || value < 0) return;
-    if (!localStartDate) {
-      alert('防呆機制：請先設定開始日期，才能計算工期');
-      event.target.value = '';
-      return;
-    }
-    const nextEndDate = dayjs(localStartDate).add(value, 'day').format('YYYY-MM-DD');
-    if (!validateDateBoundary('endDate', nextEndDate)) {
-      event.target.value = String(durationDays);
-      return;
-    }
-    setLocalEndDate(nextEndDate);
-    updateNode(node.id, { endDate: nextEndDate });
+    const days = event.target.valueAsNumber;
+    if (!Number.isInteger(days) || days < 0) return;
+    if (!localStartDate) { alert('請先設定開始日期，再修改工期。'); return; }
+    applyDates({ endDate: dayjs(localStartDate).add(days, 'day').format('YYYY-MM-DD') });
   };
+
   const dndStyle = {
     position: 'relative' as const,
     zIndex: isDragging ? 40 : 1,
@@ -821,7 +759,7 @@ const GoalRow: React.FC<{
           triggerVariant="quiet"
           onChange={(primaryIds, collaboratorIds) => {
             if (!permissions.canAssignTask) return;
-            updateNode(node.id, { assigneeIds: primaryIds, collaboratorIds, updatedAt: Date.now() });
+            updateNode(node.id, { ...changedAssignmentFields(node, primaryIds, collaboratorIds), updatedAt: Date.now(), });
           }}
         />
       </td>
@@ -901,11 +839,7 @@ const GoalRow: React.FC<{
             type="button"
             onClick={() => {
               if (!permissions.canEditTask) return;
-              if (!node.isDurationLocked && (!localStartDate || !dayjs(localStartDate).isValid())) {
-                alert('防呆機制：請先設定開始日期，再固定工期。');
-                return;
-              }
-              updateNode(node.id, { isDurationLocked: !node.isDurationLocked });
+              applyDates({ isDurationLocked: !node.isDurationLocked });
             }}
             disabled={!permissions.canEditTask}
             role="switch"

@@ -1,3 +1,4 @@
+import { isTaskDate } from '../shared/taskDate.js';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -571,6 +572,13 @@ export class TaskWorkbenchRepository {
     const expected = expectedTask === null ? null : normalizeTask(expectedTask, task.id);
     if (previous ? !expected || !isDeepStrictEqual(comparable(previous), comparable(expected)) : expected !== null) {
       throw new KernelError('REVISION_CONFLICT', 'Unplaced task changed before this write', 409);
+    }
+    // Preserve access to historical rows. Enforce the calendar contract only on changed values.
+    if (task.isDurationLocked && !task.startDate && (!previous?.isDurationLocked || previous.startDate)) {
+      invalid('Fixed duration requires a start date');
+    }
+    for (const field of ['startDate','endDate'] as const) {
+      if (task[field] && task[field] !== previous?.[field] && !isTaskDate(task[field])) invalid('Invalid task date');
     }
     const result = await port.query<UnplacedRow>(`
       INSERT INTO projed_core.unplaced_tasks(

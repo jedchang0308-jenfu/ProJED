@@ -73,8 +73,18 @@ export const normalizeTaskAssignmentUpdates = (
           assigneeId: selection.primaryIds[0] || undefined,
         }
       : {}),
-    ...(touchesPrimary || touchesCollaborators
+    ...(touchesCollaborators || selection.collaboratorIds.length !== nextCollaboratorIds.length
       ? { collaboratorIds: selection.collaboratorIds }
       : {}),
   };
 };
+
+// A role picker returns both lists. Do not overwrite a concurrent edit of the untouched list.
+export function changedAssignmentFields(node: TaskNode, primary: string[], collaborators: string[]) {
+  const previous = getTaskAssigneeIds(node);
+  const others = node.collaboratorIds ?? [];
+  return {
+    ...(previous.length !== primary.length || primary.some((id,i) => previous[i] !== id) ? { assigneeIds: primary } : {}),
+    ...(others.length !== collaborators.length || collaborators.some(id => !others.includes(id)) ? { collaboratorIds: collaborators } : {}),
+  };
+}

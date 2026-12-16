@@ -5,6 +5,7 @@ import type { RuntimeConfig } from './config.js';
 import type { RuntimeDatabase } from './db.js';
 import {
   DomainWriteRepository,
+  TaskValidationError,
   type DomainDependencyCreate,
   type DomainTaskCreate,
   type DomainTaskTagCreate,
@@ -101,10 +102,19 @@ function isWriteShape(rawUrl: string | undefined): boolean {
     && (/\/(?:tasks(?::batch-update|:commit-order|:commit-schedule|:schedule-status)?|dependencies|tags)(?:\/|$)/.test(rawUrl));
 }
 
-function errorResult(error: unknown, requestId: string, taskDetailsWrite = false): DomainWriteHttpResult {
+function errorResult(
+  error: unknown, requestId: string, operation: DomainWriteOperation['kind'], started: number,
+): DomainWriteHttpResult {
+  const taskDetailsWrite = operation === 'task-update' || operation === 'task-notes';
   const kernelError = taskDetailsWrite ? asDatabaseTimeoutError(error) : asKernelError(error);
-  if (taskDetailsWrite) {
-    console.warn(JSON.stringify({ event: 'task_details_sync_failed', requestId, code: kernelError.code, status: kernelError.httpStatus }));
+  const details = kernelError instanceof TaskValidationError ? kernelError.details : undefined;
+  if (taskDetailsWrite || operation === 'task-batch' || details) {
+    const revision = process.env.K_REVISION ?? process.env.PROJED_RELEASE_ID;
+    console.warn(JSON.stringify({
+      event: 'task_details_sync_failed', requestId, operation, code: kernelError.code, status: kernelError.httpStatus,
+      version: revision && /^[A-Za-z0-9._-]{1,96}$/.test(revision) ? revision : 'unknown',
+      elapsedMs: Math.round(performance.now() - started), ...details,
+    }));
   }
   return {
     matched: true,
@@ -112,6 +122,7 @@ function errorResult(error: unknown, requestId: string, taskDetailsWrite = false
     body: {
       error: {
         code: kernelError.code,
+        ...(details && { details }),
         requestId,
         retryable: kernelError.httpStatus === 429 || kernelError.httpStatus >= 500,
       },
@@ -197,6 +208,7 @@ export function createDomainWriteHttpDispatcher(
       request.resume();
       return { matched: true, status: 403, body: { error: { code: 'ACCESS_DENIED', requestId, retryable: false } } };
     }
+    const started = performance.now();
     try {
       const actor = await resolveActor(request);
       assertExpectedActor(request, actor);
@@ -234,7 +246,7 @@ export function createDomainWriteHttpDispatcher(
       });
       return { matched: true, status: operation.kind.endsWith('create') ? 201 : 200, body: { data: data ?? null } };
     } catch (error) {
-      return errorResult(error, requestId, operation.kind === 'task-update' || operation.kind === 'task-notes');
+      return errorResult(error, requestId, operation.kind, started);
     }
   };
 }

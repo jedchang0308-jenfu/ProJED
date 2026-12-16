@@ -96,8 +96,8 @@ export class DependencyScheduleRecovery {
           const buildCommand = (ids: string[]) => parseScheduleCommand({ operationId: `${operationId}:${groups.length}`,
             updates: ids.map(id => {
             const data: ScheduleCommand['updates'][number]['data'] = {};
-            if ('startDate' in patches[id]) data.startDate = patches[id].startDate ?? null;
-            if ('endDate' in patches[id]) data.endDate = patches[id].endDate ?? null;
+            if ('startDate' in patches[id]) data.startDate = patches[id].startDate || null;
+            if ('endDate' in patches[id]) data.endDate = patches[id].endDate || null;
             if ('status' in patches[id]) data.status = patches[id].status;
             return { id, expected: scheduleSnapshot(before[id]), data };
             }), ...(trigger ? { guards: [{ workspaceId: trigger.workspaceId, boardId: trigger.boardId, id: trigger.id, expected: scheduleSnapshot(trigger) }] } : {}) });

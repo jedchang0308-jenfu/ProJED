@@ -1,3 +1,6 @@
+import { changedAssignmentFields } from '../../utils/taskAssignments';
+import type { TaskNode } from '../../types';
+import { dateEdit, dateIssue, durationOf } from '../../utils/taskDateEdit';
 import React, { useState } from 'react';
 import { useWbsStore } from '../../store/useWbsStore';
 import useBoardStore from '../../store/useBoardStore';
@@ -36,7 +39,7 @@ interface WbsNodeItemProps {
 export const WbsNodeItem: React.FC<WbsNodeItemProps> = ({ nodeId, level = 0, ancestorIds = [], ancestorPlacementIds = [], trackingReference, filterProjection }) => {
   const node = useWbsStore(s => s.nodes[nodeId]); // ✅ 從 Store 中 Reactively 綁定該節點的最新狀態
   const [isExpanded, setIsExpanded] = useState(true);
-  
+
   const wbsDependencies = useWbsStore(s => s.dependencies);
   const getNodeLockStatus = useWbsStore(s => s.getNodeLockStatus);
 
@@ -104,7 +107,7 @@ export const WbsNodeItem: React.FC<WbsNodeItemProps> = ({ nodeId, level = 0, anc
 
   const showStartDate = useBoardStore(s => s.showStartDate);
   const showTags = useBoardStore(s => s.showTags);
-  
+
   const updateNode = useWbsStore(s => s.updateNode);
   const tags = useTagStore(s => s.tags);
   const boardMembers = useMemberStore(s => s.boardMembers);
@@ -117,11 +120,11 @@ export const WbsNodeItem: React.FC<WbsNodeItemProps> = ({ nodeId, level = 0, anc
     })),
     [boardMembers]
   );
-  
+
   // ✅ 使用 Stable Selector 訂閱「子節點 ID 陣列」，避免 Zustand 無限 Render Loop
-  const childrenIds = useWbsStore(s => s.parentNodesIndex[nodeId]); 
+  const childrenIds = useWbsStore(s => s.parentNodesIndex[nodeId]);
   const trackingReferences = useWbsStore(s => s.trackingReferences);
-  
+
   // ✅ 只有當 childrenIds 陣列變更時，才重新抓取最新的 node references
   const children = React.useMemo(() => {
       const state = useWbsStore.getState();
@@ -155,135 +158,27 @@ export const WbsNodeItem: React.FC<WbsNodeItemProps> = ({ nodeId, level = 0, anc
 
   const handleToggle = () => setIsExpanded(!isExpanded);
 
-  // ----- 日期防呆機制 (Date Boundary Protection) -----
-  const validateDateBoundary = (fieldType: 'startDate' | 'endDate', newValue: string): boolean => {
-      // 允許清除日期
-      if (!newValue) return true;
-
-      const currentStart = fieldType === 'startDate' ? newValue : localStartDate;
-      const currentEnd = fieldType === 'endDate' ? newValue : localEndDate;
-
-      // 1. 自身邏輯防呆 (Self-consistency)
-      if (currentStart && currentEnd && currentStart > currentEnd) {
-          alert('防呆機制：結束日期不得早於開始日期。');
-          return false;
-      }
-
-      // 2. 父節點約束條件 (Top-down constraints)
-      const state = useWbsStore.getState();
-      const parentNode = node.parentId ? state.nodes[node.parentId] : null;
-
-      if (parentNode) {
-          const pStart = parentNode.startDate;
-          const pEnd = parentNode.endDate;
-
-          if (pStart && newValue < pStart) {
-              alert(`防呆機制：下層任務的日期不得超出上層任務的範圍\n(上層任務最早開始日期為 ${pStart})`);
-              return false;
-          }
-          if (pEnd && newValue > pEnd) {
-              alert(`防呆機制：下層任務的日期不得超出上層任務的範圍\n(上層任務最晚結束日期為 ${pEnd})`);
-              return false;
-          }
-      }
-
-      // 3. 子節點約束條件 (Bottom-up constraints)
-      const childrenIds = state.parentNodesIndex[node.id] || [];
-      if (childrenIds.length > 0) {
-          const childrenNodes = childrenIds.map(cid => state.nodes[cid]).filter(Boolean);
-          
-          if (fieldType === 'startDate') {
-              for (const child of childrenNodes) {
-                  if (child.startDate && newValue > child.startDate) {
-                      alert(`防呆機制：上層任務的開始日期不能晚於其下層任務\n(下層任務「${child.title}」已排定於 ${child.startDate} 開始)`);
-                      return false;
-                  }
-              }
-          }
-
-          if (fieldType === 'endDate') {
-              for (const child of childrenNodes) {
-                  if (child.endDate && newValue < child.endDate) {
-                      alert(`防呆機制：上層任務的結束日期不能早於其下層任務\n(下層任務「${child.title}」排定至 ${child.endDate} 才結束)`);
-                      return false;
-                  }
-              }
-          }
-      }
-
-      return true;
+  const dates = { ...node, startDate: localStartDate, endDate: localEndDate };
+  const durationDays = durationOf(dates);
+  const applyDates = (patch: Pick<TaskNode, 'startDate' | 'endDate' | 'isDurationLocked'>) => {
+    if (!canEditTask) return;
+    const issue = dateIssue(dates, patch, useWbsStore.getState(), lockStatus);
+    if (issue) { alert(issue); return; }
+    if ('startDate' in patch) setLocalStartDate(patch.startDate ?? '');
+    if ('endDate' in patch) setLocalEndDate(patch.endDate ?? '');
+    updateNode(node.id, patch);
   };
-
-  const handleStartDateChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-      if (!canEditTask) return;
-      const val = e.target.value;
-      if (!validateDateBoundary('startDate', val)) {
-          e.target.value = localStartDate; // 拒絕變更，強制將這一次的前端 DOM 輸入復原
-          return;
-      }
-
-      setLocalStartDate(val);
-      
-      // 如果鎖定工期，連動推移結束日期
-      if (node.isDurationLocked && durationDays !== '') {
-          const newEndDate = dayjs(val).add(durationDays as number, 'day').format('YYYY-MM-DD');
-          if (validateDateBoundary('endDate', newEndDate)) {
-              setLocalEndDate(newEndDate);
-              updateNode(node.id, { startDate: val, endDate: newEndDate });
-              return;
-          }
-      }
-      
-      updateNode(node.id, { startDate: val });
+  const handleStartDateChange = (event: React.ChangeEvent<HTMLInputElement>) =>
+    applyDates(dateEdit(dates, 'startDate', event.target.value));
+  const handleEndDateChange = (event: React.ChangeEvent<HTMLInputElement>) =>
+    applyDates(dateEdit(dates, 'endDate', event.target.value));
+  const handleDurationChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const days = event.target.valueAsNumber;
+    if (!Number.isInteger(days) || days < 0) return;
+    if (!localStartDate) { alert('請先設定開始日期，再修改工期。'); return; }
+    applyDates({ endDate: dayjs(localStartDate).add(days, 'day').format('YYYY-MM-DD') });
   };
-
-  const handleEndDateChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-      if (!canEditTask) return;
-      const val = e.target.value;
-      if (!validateDateBoundary('endDate', val)) {
-          e.target.value = localEndDate; // 拒絕變更，強制將這一次的前端 DOM 輸入復原
-          return;
-      }
-
-      setLocalEndDate(val);
-      updateNode(node.id, { endDate: val });
-  };
-
-  // 工期變更處理
-  const handleDurationChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-      if (!canEditTask) return;
-      const strVal = e.target.value;
-      if (strVal === '') return; // 允許清空但不做計算
-      const val = parseInt(strVal, 10);
-      if (isNaN(val) || val < 0) return;
-
-      if (!localStartDate) {
-          alert('防呆機制：請先設定開始日期，才能計算工期');
-          e.target.value = '';
-          return;
-      }
-      
-      const newEndDate = dayjs(localStartDate).add(val, 'day').format('YYYY-MM-DD');
-      if (!validateDateBoundary('endDate', newEndDate)) {
-          // 若防呆擋下，不更新 UI
-          e.target.value = durationDays.toString();
-          return;
-      }
-      setLocalEndDate(newEndDate);
-      updateNode(node.id, { endDate: newEndDate });
-  };
-
-  const handleToggleDurationLock = () => {
-      if (!canEditTask) return;
-      updateNode(node.id, { isDurationLocked: !node.isDurationLocked });
-  };
-
-  const durationDays = (localStartDate && localEndDate && dayjs(localStartDate).isValid() && dayjs(localEndDate).isValid())
-      ? dayjs(localEndDate).diff(dayjs(localStartDate), 'day')
-      : '';
-
-  
-
+  const handleToggleDurationLock = () => applyDates({ isDurationLocked: !node.isDurationLocked });
   const handleStatusChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
       e.stopPropagation();
       if (!canEditTask) return;
@@ -293,9 +188,7 @@ export const WbsNodeItem: React.FC<WbsNodeItemProps> = ({ nodeId, level = 0, anc
   const handleAssignmentChange = (primaryIds: string[], collaboratorIds: string[]) => {
       if (!canAssignTask) return;
       updateNode(nodeId, {
-        assigneeIds: primaryIds,
-        collaboratorIds,
-        updatedAt: Date.now(),
+        ...changedAssignmentFields(node, primaryIds, collaboratorIds), updatedAt: Date.now(),
       });
   };
 
@@ -334,7 +227,7 @@ export const WbsNodeItem: React.FC<WbsNodeItemProps> = ({ nodeId, level = 0, anc
         data-task-touch-gesture-surface={taskGesture.touchGestureEnabled ? 'true' : undefined}
         className={`mobile-pan-item grid ${showStartDate ? 'grid-cols-[minmax(300px,1fr)_100px_100px_130px_130px_80px]' : 'grid-cols-[minmax(300px,1fr)_100px_100px_130px_80px]'} min-h-[30px] items-center py-0.5 px-[10px] border-b border-l-[3px] border-l-transparent ${level === 0 ? 'border-b-slate-200 bg-surface-panel/80' : level === 1 ? 'border-b-slate-100 bg-white' : 'border-b-slate-100 bg-slate-50/40'} group hover:bg-primary/5 transition-colors ${compactClassNames.taskTitle} active:bg-slate-100 cursor-pointer ${isDragging ? 'opacity-50 bg-slate-100/50' : ''}`}
       >
-        
+
         {/* Col 1: 任務名稱與階層結構 */}
         <TaskHierarchyIndentedRow
           depth={level}
@@ -362,9 +255,9 @@ export const WbsNodeItem: React.FC<WbsNodeItemProps> = ({ nodeId, level = 0, anc
 
           <div className="flex items-center gap-1 flex-shrink-0 w-24" data-task-progress-indicator="true">
               <div className={`w-full bg-slate-200 overflow-hidden ${hasChildren ? 'h-1.5 rounded-full' : 'h-1 rounded-sm opacity-70'}`}>
-                  <div 
+                  <div
                   className={`h-full ${getTaskProgressFillClass(progress)} transition-all`}
-                  style={{ width: `${progress}%` }} 
+                  style={{ width: `${progress}%` }}
                   />
               </div>
               <span className={`text-[10px] min-w-[2.5ch] text-right font-medium ${progress === 100 ? 'text-slate-400' : 'text-slate-500'}`}>
@@ -409,7 +302,7 @@ export const WbsNodeItem: React.FC<WbsNodeItemProps> = ({ nodeId, level = 0, anc
         </div>
 
         {/* Col 3: 開始日期 */}
-        {showStartDate && (<div 
+        {showStartDate && (<div
             data-task-interaction-control="true"
             className={`flex h-8 items-center group/date relative w-36 flex-shrink-0 px-1.5 transition-all border border-transparent rounded-md
                 ${isSelfStart ? 'bg-amber-100/50 ring-2 ring-inset ring-amber-400' : ''}
@@ -419,8 +312,8 @@ export const WbsNodeItem: React.FC<WbsNodeItemProps> = ({ nodeId, level = 0, anc
             onClick={canCreateDependency && isSelectingMode && !isSelfStart && handleDependencySelect ? (e) => { e.stopPropagation(); handleDependencySelect(nodeId, 'start', node.title || '未命名任務'); } : undefined}
         >
             <div className="flex h-full min-w-0 flex-1 items-center gap-1 pr-1 whitespace-nowrap overflow-hidden">
-                <input 
-                    type="date" 
+                <input
+                    type="date"
                     value={localStartDate}
                     onChange={handleStartDateChange}
                     readOnly={isStartDateReadOnly}
@@ -461,7 +354,7 @@ export const WbsNodeItem: React.FC<WbsNodeItemProps> = ({ nodeId, level = 0, anc
         </div>)}
 
         {/* Col 4: 結束日期 */}
-        <div 
+        <div
             data-task-interaction-control="true"
             className={`flex h-8 items-center group/date relative w-36 flex-shrink-0 px-1.5 transition-all border border-transparent rounded-md
                 ${isDueToday ? 'border-orange-300 bg-orange-50/80 shadow-[0_0_0_1px_rgba(251,146,60,0.25)]' : ''}
@@ -472,8 +365,8 @@ export const WbsNodeItem: React.FC<WbsNodeItemProps> = ({ nodeId, level = 0, anc
             onClick={canCreateDependency && isSelectingMode && !isSelfEnd && handleDependencySelect ? (e) => { e.stopPropagation(); handleDependencySelect(nodeId, 'end', node.title || '未命名任務'); } : undefined}
         >
             <div className="flex h-full min-w-0 flex-1 items-center gap-1 pr-1 whitespace-nowrap overflow-hidden">
-                <input 
-                    type="date" 
+                <input
+                    type="date"
                     value={localEndDate}
                     onChange={handleEndDateChange}
                     readOnly={isEndDateReadOnly}
@@ -533,7 +426,7 @@ export const WbsNodeItem: React.FC<WbsNodeItemProps> = ({ nodeId, level = 0, anc
              >
                  {node.isDurationLocked ? <Lock size={12} /> : <Unlock size={12} />}
              </button>
-             <input 
+             <input
                  type="number"
                  min="0"
                  value={durationDays}

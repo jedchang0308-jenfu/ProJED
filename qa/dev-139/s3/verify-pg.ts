@@ -53,6 +53,7 @@ import { verifyMeetingAudioPostgres } from './verify-meeting-audio-pg.js';
 import { verifyMeetingAudioCleanupPostgres } from './verify-meeting-audio-cleanup-pg.js';
 import { verifyMeetingUploadPostgres, type MeetingUploadVerificationEvidence } from './verify-meeting-upload-pg.js';
 import { verifyMeetingReviewPostgres } from './verify-meeting-review-pg.js';
+import { verifyTaskSavePostgres } from './verify-task-save-pg.js';
 import { verifyTaskOrderNotesPostgres } from './verify-task-order-notes-pg.js';
 import { verifyBoundBoardTransferPostgres } from './verify-bound-board-transfer-pg.js';
 import { createPreferencesHttpDispatcher } from '../../../server/preferencesHttp.js';
@@ -159,6 +160,7 @@ async function runIndependent(name:string,verify:()=>Promise<void>):Promise<void
     console.error(error);
   }
 }
+await runIndependent('task-save', () => verifyTaskSavePostgres(config, actorB, actorA, actorD));
 await runIndependent('actor-serialization',()=>verifyActorSerializationPostgres(database,config,actorA,actorB));
 await runIndependent('production-sized-read-burst',()=>verifyReadBurstPostgres(database,config,actorB,actorA));
 await runIndependent('task-order-notes',()=>verifyTaskOrderNotesPostgres(config,actorB,actorA,actorD));
@@ -1930,6 +1932,8 @@ console.log(JSON.stringify({
     'actor-four-read-shared-lock-main-quick-rls-write-exclusion-and-postgres-read-only-enforcement',
     'production-sized-500-tasks-24-records-four-read-burst-parent-tags-links-private-isolation-and-subset-parent',
     'http-task-order-atomic-rank-concurrency-rollback-parent-capability-and-notes-cas',
+    'http-task-save-1000-bounded-readback-legacy-uuid-duplicate-rollback-clear-membership-and-lock',
+    'task-save-native-ai-clear-viewer-deny-and-unplaced-clear-cas-owner-isolation',
     'meeting-capture-http-source-clock-pointer-private-cancel-atomic-refund-and-cleanup',
     'meeting-audio-private-proxy-generation-readback-cancel-parent-delete-and-cleanup-proof',
     'meeting-audio-cleanup-retention-lease-generation-and-no-private-content',

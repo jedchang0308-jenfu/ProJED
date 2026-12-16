@@ -1,4 +1,6 @@
+import { buildTaskTreeClonePlan } from '../../../src/features/taskClonePlan';
 import assert from 'node:assert/strict';
+import { normalizeTaskAssignmentUpdates } from '../../../src/utils/taskAssignments';
 import test from 'node:test';
 
 import { createHttpCollaborationAdapter } from '../../../src/services/httpApi/collaborationAdapter';
@@ -77,7 +79,7 @@ test('write adapter sends scoped JSON commands without bearer credentials', asyn
     if (path === '/api/v1/workspaces/ws-a/tags') {
       return json({ data: { id: 'tag-a', workspaceId: 'ws-a', name: 'Tag', color: 'green', order: 1 } }, 201);
     }
-    return json({ data: task }, path.endsWith('/tasks') ? 201 : 200);
+    return json({ data: init?.method === 'PATCH' ? {...task,title:'Updated'} : task }, path.endsWith('/tasks') ? 201 : 200);
   });
   const adapter = createHttpDomainWriteAdapter(client);
   await adapter.createTask('ws-a', 'board-a', task);
@@ -104,7 +106,7 @@ test('batch commands preserve one request and delete commands send no body', asy
   const captures: Array<{ path: string; init?: RequestInit }> = [];
   const adapter = createHttpDomainWriteAdapter(new HttpApiClient(async (input, init) => {
     captures.push({ path: String(input), init });
-    return json(String(input).endsWith('tasks:batch-update') ? { data: [task] } : { data: null });
+    return json(String(input).endsWith('tasks:batch-update') ? { data: [{...task,order:2}] } : { data: null });
   }));
   const updated = await adapter.batchUpdateTasks('ws-a', 'board-a', [
     { id: 'task-a', data: { order: 2 } },
@@ -122,7 +124,7 @@ test('write adapter encodes resource refs before dispatch', async () => {
   const paths: string[] = [];
   const adapter = createHttpDomainWriteAdapter(new HttpApiClient(async (input) => {
     paths.push(String(input));
-    return json({ data: task });
+    return json({ data: {...task,id:'task one',workspaceId:'workspace A',boardId:'board?#B',title:'Updated'} });
   }));
   await adapter.updateTask('workspace A', 'board?#B', 'task one', { title: 'Updated' });
   assert.equal(paths[0], '/api/v1/workspaces/workspace%20A/boards/board%3F%23B/tasks/task%20one');
@@ -157,4 +159,73 @@ test('board transfer adapter uses explicit preview and confirmed move commands',
   assert.deepEqual(JSON.parse(String(captures[1]?.init?.body)), {
     targetWorkspaceId: 'ws-b', expectedBoardTitle: 'Board',
   });
+});
+
+test('clear intent survives store normalization and JSON', async () => {
+  const sent: unknown[] = [];
+  const adapter = createHttpDomainWriteAdapter(new HttpApiClient(async (_, init) => {
+    sent.push(JSON.parse(String(init?.body)));
+    return json({data:{...task,isDurationLocked:false}});
+  }));
+  await adapter.updateTask('ws-a','board-a',task.id,{ startDate:'', endDate:'', isDurationLocked:false });
+  await adapter.updateTask('ws-a','board-a',task.id,normalizeTaskAssignmentUpdates(
+    {...task,assigneeIds:['a'],assigneeId:'a'}, {assigneeIds:[]}));
+  assert.deepEqual(sent,[{startDate:null,endDate:null,isDurationLocked:false},{assigneeIds:[]}]);
+});
+
+test('confirm scope, identity, changed values and batch cardinality', async () => {
+  for (const row of [{...task,id:'other'},{...task,boardId:'other'},{...task,workspaceId:'other'},
+    {...task,endDate:'2026-12-10'},{...task,assigneeIds:['a']},{...task,assigneeId:'a'}]) {
+    const adapter = createHttpDomainWriteAdapter(new HttpApiClient(async () => json({data:row})));
+    await assert.rejects(adapter.updateTask('ws-a','board-a',task.id,{endDate:'',assigneeIds:[]}),
+      { code:'TASK_SAVE_MISMATCH',requestId:'synthetic-request' });
+  }
+  for (const rows of [[task],[task,task],[]]) {
+    const adapter = createHttpDomainWriteAdapter(new HttpApiClient(async () => json({data:rows})));
+    await assert.rejects(adapter.batchUpdateTasks('ws-a','board-a',[{id:task.id,data:{order:1}},{id:'b',data:{order:1}}]),
+      { code:'TASK_SAVE_MISMATCH' });
+  }
+});
+
+test('create and batch preserve empty dates, primary order, unordered tags and JSON note content', async () => {
+  const after = {...task, assigneeIds:['b','a'],assigneeId:'b',collaboratorIds:['d','c'],tagIds:['y','x'],
+    detailNotes:[{id:'n',title:'T',content:'text'}]};
+  const intent = {...after,startDate:'',endDate:'',tagIds:['x','y'],collaboratorIds:['c','d'],
+    detailNotes:[{title:'T',content:'text',id:'n'}]};
+  const adapter = createHttpDomainWriteAdapter(new HttpApiClient(async (path, init) => {
+    const batch = String(path).endsWith('tasks:batch-update');
+    const sent = JSON.parse(String(init?.body));
+    assert.equal((batch ? sent.updates[0].data : sent).startDate,null);
+    return json({data:batch ? [after] : after});
+  }));
+  await adapter.createTask('ws-a','board-a',intent);
+  await adapter.batchUpdateTasks('ws-a','board-a',[{id:task.id,data:intent}]);
+  await assert.rejects(adapter.updateTask('ws-a','board-a',task.id,{startDate:'',assigneeIds:['a','b']}),
+    {code:'TASK_SAVE_MISMATCH'});
+});
+
+test('copy unassigned undated task and move it back to the root without mutating the source', async () => {
+  const source = {...task, storageId:'old-storage',startDate:'',endDate:''};
+  const clone = buildTaskTreeClonePlan({
+    sourceRootIds:[task.id],sourceNodes:{[task.id]:source},dependencies:[],destinationParentId:'parent',
+    rootOrders:{[task.id]:2},now:1,createTaskId:()=> 'copy',createNoteId:()=> 'note',createDependencyId:()=> 'dep',
+  }).nodes[0]!;
+  assert.equal(clone.storageId,undefined);
+  const adapter = createHttpDomainWriteAdapter(new HttpApiClient(async (_,init) => {
+    const body = JSON.parse(String(init?.body));
+    if (init?.method === 'POST') {
+      assert.equal(body.startDate,null);
+      assert.equal(body.endDate,null);
+      assert.deepEqual(body.assigneeIds,[]);
+      assert.equal(body.parentId,'parent');
+    } else assert.deepEqual(body,{parentId:null});
+    return json({data:{...task,id:'copy',order:2,parentId:body.parentId}});
+  }));
+  const created = await adapter.createTask(task.workspaceId,task.boardId,clone);
+  const moved = await adapter.updateTask(task.workspaceId,task.boardId,created.id,{parentId:null});
+  assert.equal(moved.parentId,null);
+  assert.equal(moved.startDate,undefined);
+  assert.deepEqual(moved.assigneeIds,[]);
+  assert.equal(source.storageId,'old-storage');
+  assert.equal(source.parentId,null);
 });

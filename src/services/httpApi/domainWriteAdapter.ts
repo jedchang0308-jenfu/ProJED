@@ -1,3 +1,4 @@
+import { canonicalizeJsonValue } from '../../utils/taskNotePersistence';
 import type { Dependency, TaskNode, TaskTag, TaskNoteCompareAndSetResult, TaskNotePersistenceSnapshot } from '../../types';
 import type { BoardTaskOrderCommand, BoardTaskOrderResult } from '../../features/taskCreation/boardTaskOrder';
 import { parseHttpDependency, parseHttpTag, parseHttpTask } from './domainReadAdapter';
@@ -70,8 +71,8 @@ function taskCreateBody(task: TaskNode): Record<string, unknown> {
     assigneeIds: task.assigneeIds ?? (task.assigneeId ? [task.assigneeId] : []),
     collaboratorIds: task.collaboratorIds ?? [],
     tagIds: task.tagIds ?? [],
-    startDate: task.startDate ?? null,
-    endDate: task.endDate ?? null,
+    startDate: task.startDate || null,
+    endDate: task.endDate || null,
     isDurationLocked: task.isDurationLocked ?? null,
     nodeType: task.nodeType ?? null,
     kanbanStageId: task.kanbanStageId ?? null,
@@ -87,13 +88,51 @@ function taskUpdateBody(updates: Partial<TaskNode>): Record<string, unknown> {
     'tagIds', 'startDate', 'endDate', 'isDurationLocked', 'nodeType', 'kanbanStageId', 'order', 'isArchived',
   ];
   for (const field of fields) {
-    if (hasOwn(updates, field)) body[field] = updates[field] ?? (
+    if (!hasOwn(updates, field)) continue;
+    if ((field === 'startDate' || field === 'endDate') && updates[field] === '') {
+      body[field] = null;
+      continue;
+    }
+    body[field] = updates[field] ?? (
       ['description', 'startDate', 'endDate', 'isDurationLocked', 'nodeType', 'kanbanStageId', 'parentId'].includes(field)
         ? null
         : updates[field]
     );
   }
+  // An explicit removal may use undefined in the optimistic store. JSON would drop it.
+  if (hasOwn(updates, 'assigneeIds') || hasOwn(updates, 'assigneeId')) {
+    body.assigneeIds = updates.assigneeIds ?? (updates.assigneeId ? [updates.assigneeId] : []);
+    delete body.assigneeId;
+  }
+  for (const field of ['tagIds', 'collaboratorIds'] as const) {
+    if (hasOwn(updates, field)) body[field] = updates[field] ?? [];
+  }
   return body;
+}
+
+function confirmTask(row: unknown, workspace: string, board: string, id: string,
+  intent: Record<string, unknown>, requestId: string | null): TaskNode {
+  let task: TaskNode;
+  try { task = parseHttpTask(row); }
+  catch { throw new HttpApiError('INVALID_RESPONSE', 200, requestId, false); }
+  const mismatch = (field?: string): never => {
+    throw new HttpApiError('TASK_SAVE_MISMATCH', 200, requestId, false, undefined, { field });
+  };
+  if (task.workspaceId !== workspace || task.boardId !== board || (task.id !== id && task.storageId !== id)) mismatch();
+  for (const [key, expected] of Object.entries(intent)) {
+    if (expected === undefined || key === 'id') continue;
+    const actual = task[key as keyof TaskNode] ?? null;
+    if (key === 'assigneeIds' && Array.isArray(expected) && task.assigneeId !== expected[0]) mismatch(key);
+    if (key === 'tagIds' || key === 'collaboratorIds') {
+      if (!Array.isArray(expected) || !Array.isArray(actual) ||
+          JSON.stringify([...actual].sort()) !== JSON.stringify([...new Set(expected)].sort())) mismatch(key);
+    } else if (!sameValue(expected, actual)) mismatch(key);
+  }
+  return task;
+}
+
+function sameValue(a: unknown, b: unknown) {
+  return Object.is(a,b) || JSON.stringify(canonicalizeJsonValue(a)) === JSON.stringify(canonicalizeJsonValue(b));
 }
 
 export function createHttpDomainWriteAdapter(client: HttpApiClient): ProjedDomainWriteAdapter {
@@ -136,31 +175,32 @@ export function createHttpDomainWriteAdapter(client: HttpApiClient): ProjedDomai
       });
     },
     async createTask(workspaceRef, boardRef, task, signal) {
-      const response = await client.request<unknown>(boardPath(workspaceRef, boardRef, 'tasks'), {
-        method: 'POST', body: taskCreateBody(task), signal,
-      });
-      return parseHttpTask(data(response, 'TASK_CREATE'));
+      const body = taskCreateBody(task);
+      return client.request(boardPath(workspaceRef, boardRef, 'tasks'), {
+        method: 'POST', body, signal,
+      }, (payload, requestId) => confirmTask((payload as { data?: unknown } | null)?.data,
+        workspaceRef, boardRef, task.id, body, requestId));
     },
     async updateTask(workspaceRef, boardRef, taskRef, updates, signal) {
-      return client.request(boardPath(
-        workspaceRef, boardRef, `tasks/${ref(taskRef, 'TASK_REF')}`,
-      ), { method: 'PATCH', body: taskUpdateBody(updates), signal }, (payload, requestId) => {
-        try {
-          return parseHttpTask(data(payload, 'TASK_UPDATE'));
-        } catch {
-          throw new HttpApiError('INVALID_RESPONSE', 200, requestId, false);
-        }
-      });
+      const body = taskUpdateBody(updates);
+      return client.request(boardPath(workspaceRef, boardRef, 'tasks/' + ref(taskRef, 'TASK_REF')),
+        { method: 'PATCH', body, signal }, (payload, requestId) => {
+          const row = (payload as { data?: unknown } | null)?.data;
+          return confirmTask(row, workspaceRef, boardRef, taskRef, body, requestId);
+        });
     },
     async batchUpdateTasks(workspaceRef, boardRef, updates, signal) {
-      const response = await client.request<unknown>(boardPath(workspaceRef, boardRef, 'tasks:batch-update'), {
-        method: 'POST',
-        body: { updates: updates.map(update => ({ id: update.id, data: taskUpdateBody(update.data) })) },
-        signal,
+      const intents = updates.map(update => ({ id: update.id, data: taskUpdateBody(update.data) }));
+      return client.request(boardPath(workspaceRef, boardRef, 'tasks:batch-update'), {
+        method: 'POST', body: { updates: intents }, signal,
+      }, (payload, requestId) => {
+        const rows = (payload as { data?: unknown } | null)?.data;
+        if (!Array.isArray(rows) || rows.length !== intents.length) {
+          throw new HttpApiError('TASK_SAVE_MISMATCH', 200, requestId, false);
+        }
+        return intents.map(({ id, data }, index) =>
+          confirmTask(rows[index], workspaceRef, boardRef, id, data, requestId));
       });
-      const rows = data(response, 'TASK_BATCH');
-      if (!Array.isArray(rows)) throw new Error('HTTP_API_INVALID_TASK_BATCH_DATA');
-      return rows.map(parseHttpTask);
     },
     async deleteTask(workspaceRef, boardRef, taskRef, signal) {
       await client.request<unknown>(boardPath(workspaceRef, boardRef, `tasks/${ref(taskRef, 'TASK_REF')}`), {

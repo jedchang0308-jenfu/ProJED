@@ -3,6 +3,7 @@ import { HttpApiError } from '../services/httpApi/httpApiClient';
 export type TaskDetailsSaveStage = 'fields' | 'notes' | 'task' | 'readback';
 export type TaskDetailsSaveFailure = {
   stage: TaskDetailsSaveStage;
+  guidance?: string;
   code: string;
   requestId: string | null;
 };
@@ -17,6 +18,7 @@ const reasons: Readonly<Record<string, string>> = {
   DB_STATEMENT_TIMEOUT: '資料庫處理儲存逾時。',
   DB_UNAVAILABLE: '資料庫暫時無法完成儲存。',
   DEPENDENCY_UNAVAILABLE: '目前無法連線到儲存服務。',
+  TASK_SAVE_MISMATCH: '雲端回傳內容與本次修改不一致，請核對後重試。',
   DOMAIN_DATA_INVALID: '送出的資料未通過驗證。',
   ENDPOINT_UNAVAILABLE: '儲存服務暫時無法使用。',
   INVALID_RESPONSE: '無法讀取伺服器的儲存結果。',
@@ -41,23 +43,43 @@ export function taskDetailsSaveFailure(
   fallback = 'TASK_DETAILS_SAVE_FAILED',
 ): TaskDetailsSaveFailure {
   const details = error && typeof error === 'object' ? error as { code?: unknown; requestId?: unknown } : {};
+  const info = error instanceof HttpApiError && error.details && typeof error.details === 'object'
+    ? error.details as Record<string, unknown> : {};
+  const fieldLabels = new Map([['startDate','開始日期'],['endDate','結束日期'],['assigneeIds','主責'],
+    ['collaboratorIds','協作者'],['tagIds','標籤'],['title','任務名稱'],['status','狀態'],['isDurationLocked','固定工期']]);
+  const field = typeof info.field === 'string' ? fieldLabels.get(info.field) : undefined;
+  const guidance = details.code === 'TASK_SAVE_MISMATCH' && field
+    ? '雲端的「' + field + '」與本次修改不一致，請核對後重試。'
+    : error instanceof HttpApiError && error.code === 'DOMAIN_DATA_INVALID'
+    ? validationGuidance(info.reason, info.field) : undefined;
   return {
+    ...(guidance ? { guidance } : {}),
     stage,
     code: typeof details.code === 'string' && /^[a-zA-Z0-9_/-]{1,128}$/.test(details.code) ? details.code : fallback,
     requestId: typeof details.requestId === 'string' && /^[a-zA-Z0-9._-]{1,128}$/.test(details.requestId) ? details.requestId : null,
   };
 }
 
-export function describeTaskDetailsSaveFailure({ stage, code }: TaskDetailsSaveFailure, unconfirmed: boolean): string {
+function validationGuidance(reason: unknown, field: unknown) {
+  switch (reason) {
+    case 'DATE_FORMAT': return field === 'startDate' ? '請重新選擇開始日期。' : field === 'endDate' ? '請重新選擇結束日期。' : undefined;
+    case 'DATE_ORDER': return '開始日期不能晚於結束日期。';
+    case 'DURATION_LOCKED': return '固定工期需要開始日期。請先設定日期，或解除固定後再清除。';
+    case 'NOT_BOARD_MEMBER': return '所選人員已不在看板中，請重新選擇主責或協作者。';
+    default: return undefined;
+  }
+}
+
+export function describeTaskDetailsSaveFailure({ stage, code, guidance }: TaskDetailsSaveFailure, unconfirmed: boolean): string {
   const reason = Object.prototype.hasOwnProperty.call(reasons, code) ? reasons[code] : '系統未能完成儲存。';
   const result = stage === 'readback' ? '雲端確認失敗'
     : `${saveStageLabels[stage]}${unconfirmed ? '儲存結果待確認' : '同步失敗'}`;
-  return `${result}。${reason}`;
+  return `${result}。${guidance ?? reason}`;
 }
 
 export function taskDetailsWriteOutcomeUnknown(error: unknown): boolean {
   if (error instanceof HttpApiError) {
-    return ['DB_COMMIT_UNKNOWN', 'DEPENDENCY_UNAVAILABLE', 'INVALID_RESPONSE'].includes(error.code)
+    return ['TASK_SAVE_MISMATCH', 'DB_COMMIT_UNKNOWN', 'DEPENDENCY_UNAVAILABLE', 'INVALID_RESPONSE'].includes(error.code)
       || (error.code === 'HTTP_REQUEST_FAILED' && error.status >= 500);
   }
   if (!error || typeof error !== 'object') return false;

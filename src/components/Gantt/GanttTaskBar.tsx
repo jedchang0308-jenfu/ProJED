@@ -1,4 +1,5 @@
-// @ts-nocheck
+import { dateIssue } from '../../utils/taskDateEdit';
+import { toast } from '../../store/useToastStore';
 import React, { useState, useRef, useEffect } from 'react';
 import { Link } from 'lucide-react';
 import dayjs from 'dayjs';
@@ -17,6 +18,9 @@ interface TaskItem {
     id: string;
     type: string; // pseudoType generated in GanttView mapping
     nodeType: string;
+    isDurationLocked?: boolean;
+    description?: string;
+    isTrackingReference?: boolean;
     level: number;
     status?: string | null;
     title: string;
@@ -47,7 +51,7 @@ interface GanttTaskBarProps {
 
 const GanttTaskBar: React.FC<GanttTaskBarProps> = ({
     item, dependencyMarkers, incomingDependencies, colWidth, mode, gridStart, gridEnd, activeBoard, activeWorkspaceId,
-    setSimulatedDates, simulatedDates, showDependencies, viewport, scrollAreaRef, taskListRef, onItemClick, rowHeight = BAR_HEIGHT
+    setSimulatedDates, simulatedDates, showDependencies, viewport, scrollAreaRef, taskListRef, rowHeight = BAR_HEIGHT
 }) => {
     const updateNode = useWbsStore(s => s.updateNode);
     const selectedTaskId = useBoardStore(s => s.selectedTaskId);
@@ -76,7 +80,6 @@ const GanttTaskBar: React.FC<GanttTaskBarProps> = ({
     // Dragging State
     const [dragState, setDragState] = useState<any>(null);
     const [dragDates, setDragDates] = useState<{ start: string; end: string } | null>(null);
-    const [dragDeltaX, setDragDeltaX] = useState(0);
 
     const isMilestone = false;
     let start = item.startDate;
@@ -114,7 +117,7 @@ const GanttTaskBar: React.FC<GanttTaskBarProps> = ({
     // Position
     const x1 = getX(start, colWidth, mode, gridStart);
     const x2 = getX(dayjs(end).add(1, 'day'), colWidth, mode, gridStart);
-    let width = Math.max(x2 - x1, 24);
+    const width = Math.max(x2 - x1, 24);
     const barHeight = Math.min(COMPACT_DIMENSIONS.ganttBarHeight, Math.max(14, rowHeight - 7));
 
     const isDragging = dragState && dragState.item.id === item.id;
@@ -133,8 +136,10 @@ const GanttTaskBar: React.FC<GanttTaskBarProps> = ({
         e.stopPropagation();
         if (!canEditSchedule) return;
 
-        const s = item.startDate || (isMilestone ? item.endDate : dayjs(item.endDate).subtract(3, 'day').format('YYYY-MM-DD'));
-        const eDate = item.endDate || dayjs(s).add(3, 'day').format('YYYY-MM-DD');
+        // Use the displayed bounds for partially dated tasks. A click alone never commits them.
+        const s = start;
+        const eDate = end;
+        if (!s || !eDate) return;
 
         const initialDragState = {
             type, // 'move', 'left', 'right'
@@ -220,13 +225,6 @@ const GanttTaskBar: React.FC<GanttTaskBarProps> = ({
                 };
                 setSimulatedDates(previewObj);
 
-                let snappedDeltaX = 0;
-                if (currentDs.type === 'move' || currentDs.type === 'left') {
-                    snappedDeltaX = getX(tempStart, colWidth, mode, gridStart) - currentDs.originalStartX;
-                } else {
-                    snappedDeltaX = getX(dayjs(tempEnd).add(1, 'day'), colWidth, mode, gridStart) - currentDs.originalEndX;
-                }
-                setDragDeltaX(snappedDeltaX);
             });
         };
 
@@ -237,44 +235,20 @@ const GanttTaskBar: React.FC<GanttTaskBarProps> = ({
             }
 
             const ds = dragStateRef.current;
-            if (ds) {
-                const { tempStart, tempEnd } = calcDragDates(e.clientX);
-                let finalSnappedDeltaX = 0;
-                if (ds.type === 'move' || ds.type === 'left') {
-                    finalSnappedDeltaX = getX(tempStart, colWidth, mode, gridStart) - ds.originalStartX;
-                } else {
-                    finalSnappedDeltaX = getX(dayjs(tempEnd).add(1, 'day'), colWidth, mode, gridStart) - ds.originalEndX;
-                }
-
-                const deltaX = finalSnappedDeltaX;
+            if (ds && (ds.hasDragged || Math.abs(e.clientX - ds.startX) > 5)) {
+                const { tempStart: newStart, tempEnd: newEnd } = calcDragDates(e.clientX);
                 const itm = ds.item;
-
-                let newStart = ds.originalStart;
-                let newEnd = ds.originalEnd;
-
-                if (ds.type === 'move') {
-                    newStart = getDateFromX(ds.originalStartX + deltaX, colWidth, mode, gridStart);
-                    const rawNewEnd = getDateFromX(ds.originalEndX + deltaX, colWidth, mode, gridStart);
-                    newEnd = dayjs(rawNewEnd).subtract(1, 'day').format('YYYY-MM-DD');
-                } else if (ds.type === 'left') {
-                    newStart = getDateFromX(ds.originalStartX + deltaX, colWidth, mode, gridStart);
-                    if (dayjs(newStart).isAfter(dayjs(newEnd))) {
-                        newStart = dayjs(newEnd).format('YYYY-MM-DD');
-                    }
-                } else if (ds.type === 'right') {
-                    const rawNewEnd = getDateFromX(ds.originalEndX + deltaX, colWidth, mode, gridStart);
-                    newEnd = dayjs(rawNewEnd).subtract(1, 'day').format('YYYY-MM-DD');
-                    if (dayjs(newEnd).isBefore(dayjs(newStart))) {
-                        newEnd = dayjs(newStart).format('YYYY-MM-DD');
-                    }
-                }
-
-                updateNode(itm.id, { startDate: newStart, endDate: newEnd });
+                const state = useWbsStore.getState();
+                const current = state.nodes[itm.id];
+                const patch = ds.type === 'left' ? {startDate: newStart}
+                  : ds.type === 'right' ? {endDate: newEnd} : {startDate: newStart, endDate: newEnd};
+                const issue = current && dateIssue(current, patch, state, state.getNodeLockStatus(itm.id));
+                if (issue) toast.error(issue);
+                else if (current) updateNode(itm.id, patch);
             }
 
             dragStateRef.current = null;
             setDragState(null);
-            setDragDeltaX(0);
             setDragDates(null);
             setSimulatedDates(null);
         };

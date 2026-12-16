@@ -1,3 +1,4 @@
+import { isTaskDate } from './taskDate.js';
 /** The immutable wire contract for one recoverable board group. */
 export type ScheduleSnapshot = {
   startDate: string | null;
@@ -18,7 +19,7 @@ export function scheduleSnapshot(node: {
   startDate?: string | null; endDate?: string | null; status: string;
   isDurationLocked?: boolean | null; isArchived?: boolean;
 }): ScheduleSnapshot {
-  return { startDate: node.startDate ?? null, endDate: node.endDate ?? null, status: node.status,
+  return { startDate: node.startDate || null, endDate: node.endDate || null, status: node.status,
     isDurationLocked: node.isDurationLocked ?? null, isArchived: node.isArchived ?? false };
 }
 export const sameScheduleSnapshot = (a: ScheduleSnapshot, b: ScheduleSnapshot) =>
@@ -27,9 +28,7 @@ export const sameScheduleSnapshot = (a: ScheduleSnapshot, b: ScheduleSnapshot) =
 export function parseScheduleCommand(value: unknown): ScheduleCommand {
   const object = (input: unknown): input is Record<string, unknown> => Boolean(input && typeof input === 'object' && !Array.isArray(input));
   const fail = (): never => { throw new Error('INVALID_SCHEDULE_COMMAND'); };
-  const date = (input: unknown): input is string | null => input === null || (typeof input === 'string'
-    && /^\d{4}-\d{2}-\d{2}$/.test(input) && !Number.isNaN(Date.parse(`${input}T00:00:00Z`))
-    && new Date(`${input}T00:00:00Z`).toISOString().slice(0, 10) === input);
+  const date = (input: unknown): input is string | null => input === null || isTaskDate(input);
   const statuses = new Set(['todo', 'in_progress', 'completed', 'delayed', 'onhold', 'unsure']);
   if (!object(value) || Object.keys(value).some(key => !['operationId', 'updates', 'guards'].includes(key))
     || typeof value.operationId !== 'string' || !/^[a-zA-Z0-9:_-]{1,200}$/.test(value.operationId)

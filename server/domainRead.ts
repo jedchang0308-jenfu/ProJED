@@ -342,6 +342,17 @@ export class DomainReadRepository {
     port: ActorQueryPort, workspaceRef: string, boardRef: string, taskIds?: readonly string[],
   ): Promise<DomainTask[]> {
     const board = await resolveBoard(port, workspaceRef, boardRef);
+    return this.readBoardTasks(port, board, taskIds && { by: 'legacy', ids: taskIds });
+  }
+
+  // Writes already resolved the board and disambiguated legacy references from UUIDs.
+  listTasksByStorageIds(port: ActorQueryPort, board: BoardIdentity, ids: readonly string[]): Promise<DomainTask[]> {
+    return this.readBoardTasks(port, board, { by: 'storage', ids });
+  }
+
+  private async readBoardTasks(
+    port: ActorQueryPort, board: BoardIdentity, filter?: { by: 'legacy' | 'storage'; ids: readonly string[] },
+  ): Promise<DomainTask[]> {
     const result = await port.query<{
       storage_id: string; legacy_task_id: string; parent_storage_id: string | null; title: string;
       detail_notes: unknown; description: string | null; status: DomainTask['status']; assignee_ids: string[];
@@ -359,9 +370,11 @@ export class DomainReadRepository {
              floor(extract(epoch FROM item.updated_at) * 1000)::bigint::text AS updated_at_ms
         FROM projed_core.wbs_items item
        WHERE item.tenant_id = $1::uuid AND item.project_id = $2::uuid
-         ${taskIds ? 'AND item.legacy_task_id = ANY($3::text[])' : ''}
+         ${!filter ? '' : filter.by === 'storage'
+           ? 'AND item.id = ANY($3::uuid[])'
+           : 'AND item.legacy_task_id = ANY($3::text[])'}
        ORDER BY item.sort_order, item.created_at, item.id
-    `, taskIds ? [board.tenantId, board.id, taskIds] : [board.tenantId, board.id]);
+    `, filter ? [board.tenantId, board.id, filter.ids] : [board.tenantId, board.id]);
     // Load each RLS-protected relation once. A parent self-join and a
     // correlated tag aggregate amplify authorization work for every item.
     const parents = new Map(result.rows.map(row => [row.storage_id, row.legacy_task_id]));
