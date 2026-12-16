@@ -2065,11 +2065,22 @@ body[data-kanban-mouse-pan-active="true"] * {
 }
 
 /* DEV-146: retain one table and one horizontal scroll owner. */
+[data-goal-view] [data-goal-task-table] th[data-goal-task-cell] {
+  /* The guides start at the cell edge, while title indentation starts after padding. */
+  padding-left: 14px;
+}
+
 [data-purpose-toggle] {
   display: none;
 }
 
 @media (pointer: coarse), (max-width: 640px) {
+  /* Keep the touch target inside the tree gutter, clear of the first character. */
+  [data-goal-task-cell] .goal-task-hierarchy-row > button[data-goal-collapse-toggle] {
+    --goal-hierarchy-node-control-anchor: 20px;
+    min-width: 24px;
+  }
+
   [data-goal-view] {
     container-type: inline-size;
     container-name: goal-grid;
@@ -2117,7 +2128,15 @@ body[data-kanban-mouse-pan-active="true"] * {
 
     [data-goal-task-table] tr > th:first-child {
       min-width: 0;
-      padding-inline: 5px;
+      padding-right: 5px;
+    }
+
+    [data-goal-task-table] thead th:first-child {
+      padding-left: 14px;
+    }
+
+    [data-goal-task-cell] .goal-task-hierarchy-row {
+      padding-right: 2px;
     }
   }
 }

@@ -225,6 +225,16 @@ async function scenario(browser, width, viewer = false, empty = false, startView
       empty ? 'absent' : 'expanded',
     );
     const firstX = async () => (await el(first + ' th').boundingBox()).x;
+    const checkGuides = async () => {
+      const gaps = await page.locator('[data-goal-task-cell]').evaluateAll(cells => cells.map(cell => {
+        const title = cell.querySelector('[data-task-title-slot]').getBoundingClientRect();
+        const edges = [...cell.querySelectorAll('[data-goal-hierarchy-guide-kind], [data-goal-collapse-toggle]')]
+          .map(node => node.getBoundingClientRect()).filter(r => r.width).map(r => r.right);
+        return title.left - Math.max(cell.getBoundingClientRect().left, ...edges);
+      }));
+      assert.ok(gaps.length > 1 && Math.min(...gaps) >= 3, 'title clearance ' + Math.min(...gaps));
+    };
+    await checkGuides();
     // Exercise disclosure both on first use and after panning back to the tree.
     if (width === 360) {
       await tap('[data-goal-collapse-toggle="A"]');
@@ -244,6 +254,7 @@ async function scenario(browser, width, viewer = false, empty = false, startView
       assert.ok(Math.abs((await firstX()) - left) < 1, 'pinned name');
     }
     await shot('pan');
+    await checkGuides();
     if (!empty) {
       assert.equal(await el(purpose).getAttribute('rowspan'), '2');
       assert.match(await el('[data-goal-owner="A2"]').innerText(), /延長續航/);
