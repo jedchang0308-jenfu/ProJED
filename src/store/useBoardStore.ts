@@ -157,6 +157,7 @@ const useBoardStore = create<BoardStore>()(
         // Keep the workspace/board navigator available from the top-left menu
         // without competing with the task workbench on initial load.
         isSidebarOpen: false,
+        managingWorkspaces: false,
         editingItem: getStoredModal(),
         ...getStoredDisplaySettings(),
         dependencySelection: null,
@@ -188,7 +189,7 @@ const useBoardStore = create<BoardStore>()(
             safeSetItem(VIEW_STORAGE_KEY, currentView);
             set({ currentView, selectedTaskId: null });
         },
-        setSidebarOpen: (isOpen) => set({ isSidebarOpen: isOpen }),
+        setSidebarOpen: (isOpen, manage = false) => set({ isSidebarOpen: isOpen, managingWorkspaces: isOpen && manage }),
         setDependencySelection: (state) => set({ dependencySelection: state }),
         // Opening a task menu moves the pointer onto the full-screen outside-click
         // layer, so the task's hover preview would otherwise disappear immediately.

@@ -774,6 +774,7 @@ export interface BoardState {
   activeBoardId: string | null;
   currentView: ViewMode;
   isSidebarOpen: boolean;
+  managingWorkspaces: boolean;
   editingItem: EditingItem | null;
   showDependencies: boolean;
   showStartDate: boolean;
@@ -798,7 +799,7 @@ export interface BoardActions {
   setActiveWorkspace: (id: string) => void;
   setActiveBoard: (id: string) => void;
   setView: (view: ViewMode) => void;
-  setSidebarOpen: (isOpen: boolean) => void;
+  setSidebarOpen: (isOpen: boolean, manage?: boolean) => void;
 
   addWorkspace: (title?: string) => Promise<Workspace>;
   removeWorkspace: (wsId: string) => Promise<void>;

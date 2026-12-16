@@ -1,0 +1,90 @@
+.workspace-picker {
+  --accent: #0f766e;
+  --tint: #eef2f6;
+  container-type: inline-size;
+  width: min(960px, 100%);
+  min-width: min(360px, 100%);
+  max-width: 100%;
+  min-height: min(180px, 85dvh);
+  max-height: 88dvh;
+  resize: both;
+}
+.workspace-group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  border: 1px solid #dce4ee;
+  border-radius: 10px;
+  overflow: hidden;
+  background: white;
+}
+.workspace-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  color: #253449;
+  background: var(--tint);
+}
+.workspace-number {
+  border-radius: 6px;
+  background: #dce4ed;
+  color: #42536a;
+  padding: 3px 5px;
+  font: 600 12px/17px system-ui, sans-serif;
+}
+.workspace-boards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 205px), 1fr));
+  gap: 6px;
+  padding: 7px;
+}
+.workspace-board {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: 1px solid #dce4ee;
+  color: #293952;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.workspace-board svg { color: #64748b; }
+.workspace-board:hover { background: var(--tint); }
+.workspace-board:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.workspace-board[aria-current] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: white;
+  font-weight: 600;
+}
+.workspace-board[aria-current] svg { color: white; }
+@container (min-width: 700px) {
+  .workspace-group { grid-template-columns: 218px minmax(0, 1fr); }
+}
+@container (max-width: 449px) {
+  .workspace-boards { gap: 0; padding: 3px; }
+  .workspace-board { min-height: 44px; border-color: transparent; }
+}
+@media (pointer: coarse) {
+  .workspace-picker { resize: none; }
+}
+
+.workspace-picker[data-manage="false"] {
+  width: min(480px, 100%);
+  min-height: 0;
+}
+.board-choices {
+  display: grid;
+  gap: 4px;
+}
+.board-choices .workspace-board {
+  min-height: 44px;
+  padding-inline: 12px;
+}
+.board-choices .workspace-board:not([aria-current]):not(:hover) {
+  background: white;
+  border-color: #e2e8f0;
+}
