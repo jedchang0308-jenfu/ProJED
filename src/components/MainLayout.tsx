@@ -107,6 +107,15 @@ const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
   const canPreviewPanels = !isMobileLayout;
   const mobileBlockedViews = React.useMemo(() => new Set<ViewMode>(['gantt', 'calendar']), []);
 
+  // Restoring a saved task view bypasses the mode switcher. Collapse the
+  // default workbench before the canvas measures its first viewport. An
+  // explicit Quick Task handoff below still opens the workbench.
+  const mobileTaskView = isMobileLayout && shouldRenderCrossModeTaskWorkbench
+    && !mobileBlockedViews.has(currentView) ? currentView : null;
+  React.useLayoutEffect(() => {
+    if (mobileTaskView && !quickWorkbenchIntentActive) closeTaskWorkbenchPanel();
+  }, [mobileTaskView, quickWorkbenchIntentActive]);
+
   React.useEffect(() => {
     if (!consumeQuickWorkbenchIntent()) return;
     setQuickWorkbenchIntentActive(true);
@@ -128,7 +137,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
     if (isSelectingMode || (isMobileLayout && mobileBlockedViews.has(nextView))) return;
     if (isMobileLayout) {
       setSidebarOpen(false);
-      closeTaskWorkbenchPanel();
+      if (nextView === 'board' || quickWorkbenchIntentActive) closeTaskWorkbenchPanel();
     }
     setView(nextView);
   };

@@ -9,7 +9,7 @@ const cliPlaywright = (process.env.PATH || '')
 const { chromium } = require(process.env.PROJED_PLAYWRIGHT_MODULE || cliPlaywright || 'playwright');
 const out = 'output/dev146/' + require('node:crypto').randomUUID();
 let url;
-async function scenario(browser, width, viewer = false, empty = false) {
+async function scenario(browser, width, viewer = false, empty = false, startView = 'board', quick = false) {
   const mobile = width < 1000;
   const context = await browser.newContext({
     viewport: { width, height: 780 },
@@ -27,7 +27,7 @@ async function scenario(browser, width, viewer = false, empty = false) {
   await page.route('**/*', (route) =>
     route.request().url().startsWith(url) ? route.continue() : route.abort(),
   );
-  const tag = width + '-' + (viewer ? 'viewer' : 'owner');
+  const tag = [width, viewer ? 'viewer' : 'owner', startView, quick ? 'quick' : 'normal'].join('-');
   const shot = (name) => page.screenshot({ path: out + '/' + tag + '-' + name + '.png' });
   const el = (q) => page.locator(q).first();
   const tap = (q) => (mobile ? el(q).tap() : el(q).click());
@@ -72,7 +72,7 @@ async function scenario(browser, width, viewer = false, empty = false) {
     ]);
   try {
     await page.addInitScript(
-      ({ viewer, empty }) => {
+      ({ viewer, empty, startView }) => {
         if (localStorage.getItem('projed-local-test.session')) return;
         const id = viewer ? 'viewer' : 'owner';
         const account = { id, uid: id, email: id + '@projed.local', displayName: id };
@@ -162,13 +162,35 @@ async function scenario(browser, width, viewer = false, empty = false) {
         localStorage.setItem('projed-local-test.selected-account', id);
         localStorage.setItem('projed-last-ws', ws.id);
         localStorage.setItem('projed-last-board', 'b146');
-        localStorage.setItem('projed-last-view', 'board');
+        localStorage.setItem('projed-last-view', startView);
       },
-      { viewer, empty },
+      { viewer, empty, startView },
     );
-    await page.goto(url, { waitUntil: 'networkidle', timeout: 45000 });
+    await page.goto(quick ? url + '?quick_workbench=1' : url, { waitUntil: 'networkidle', timeout: 45000 });
     const fixed = page.getByRole('button', { name: /使用固定測試環境/ });
     if (await fixed.isVisible()) await fixed.click();
+    if (startView !== 'board') {
+      const restored = startView === 'mindmap' ? surface : grid;
+      const panel = el('[data-task-workbench-panel]');
+      const toggle = '[data-mobile-task-workbench-nav-entry]';
+      await restored.waitFor({ timeout: 30000 });
+      if (quick) {
+        await panel.waitFor();
+        await tap(toggle);
+      }
+      await panel.waitFor({ state: 'hidden' });
+      const available = (await offsets(restored))[2];
+      assert.ok(available > width - 50, 'restored view width ' + available);
+      await shot('restore');
+      await tap(toggle);
+      await panel.waitFor();
+      await tap(toggle);
+      await panel.waitFor({ state: 'hidden' });
+      assert.equal((await offsets(restored))[2], available);
+      assert.deepEqual(errors, []);
+      console.log(tag, 'PASS', available);
+      return;
+    }
     await el('[data-mobile-pan-surface="board"]').waitFor({ timeout: 30000 });
     const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('projed-local-test.nodes')));
     const original = await stored();
@@ -393,20 +415,29 @@ async function scenario(browser, width, viewer = false, empty = false) {
 (async () => {
   fs.mkdirSync(out, { recursive: true });
   process.env.VITE_DATA_BACKEND = 'local-test';
-  const { createServer } = await import('vite');
-  const server = await createServer({
-    mode: 'test',
-    configLoader: 'runner',
-    cacheDir: 'output/dev146/vite',
-    server: { host: '127.0.0.1', port: 15146, open: false, watch: null },
-  });
+  const { createServer, preview } = await import('vite');
+  const options = { mode: 'test', configLoader: 'runner', cacheDir: 'output/dev146/vite' };
+  const network = { host: '127.0.0.1', port: 15146, open: false };
+  const built = process.argv[2];
+  const server = built
+    ? await preview({ ...options, build: { outDir: built }, preview: network })
+    : await createServer({ ...options, server: { ...network, watch: null } });
   try {
-    await server.listen();
+    if (!built) await server.listen();
     url = server.resolvedUrls.local[0];
     console.log(process.pid, url, out);
     const b = await chromium.launch({ executablePath: process.env.PW_EXECUTABLE_PATH });
     try {
-      for (const args of [[360], [390, true], [820, false, true], [1440]]) {
+      const cases = [
+        [390, false, false, 'list'],
+        [390, false, false, 'mindmap'],
+        [390, false, false, 'goal', true],
+        [360],
+        [390, true],
+        [820, false, true],
+        [1440],
+      ];
+      for (const args of cases) {
         try {
           await scenario(b, ...args);
         } catch (error) {

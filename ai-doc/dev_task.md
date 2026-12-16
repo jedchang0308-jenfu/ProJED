@@ -6,7 +6,8 @@
 
 - **2026-12-16｜前端已實作，本機驗證完成，未發布**　[規格及 A1–A6](specs/SPEC-146-mobile-list-mindmap.md)。手機「視角」開放看板、清單及心智圖。共用原表格，以捲動保留任務目的和父子對照。支援心智圖平移、雙指縮放、點選及分支收合。
 - **本機證據**　無視窗 Chromium 合成看板 360／390／820／1440 px 通過，含 780 px 橫向、唯讀和異看板資料。結果目錄 `output/dev146/984652d5-01c6-4610-89e4-6859d7719a48/`。DEV-029 相關瀏覽器 9 項、DEV-031、DEV-140 清單編輯重載通過。DEV-029／031／074／081／121 靜態或純邏輯檢查通過。
-- **回歸差異**　DEV-042 靜態 17/22，主線 334b50d5 同樣 5 項失敗（舊 inline 側欄、寬度及按鈕順序）。DEV-081 瀏覽器 R01／02／03／08 仍要求 e2fee56d 已移除的看板尺寸按鈕，R10 桌機層級縮排未通過，R04–07／09 通過。未改看板尺寸或桌機樹狀縮排，保留失敗結果。DEV-070／073／117 已更新受影響的預期，未跑完整套件。
+- **建置成品補驗**　直接恢復檢視曾略過切換器，390 px 裝置只剩 24 px。修正後清單及心智圖各有 372 px，手動開合和快速新增交接正常。七組無視窗情境通過，截圖見 `output/dev146/dc3609e3-4308-40dd-8fe4-0d36e69b3bef/`，執行紀錄見 `output/dev146/restore-build-browser.log`。TypeScript、測試建置通過，MainLayout ESLint 0 錯誤、1 項既有警告。
+- **回歸差異**　DEV-042 靜態 17/22，主線 334b50d5 同樣 5 項失敗（舊 inline 側欄、寬度及按鈕順序）。DEV-081 瀏覽器 R01／02／03／08 仍要求 e2fee56d 已移除的看板尺寸按鈕，R10 桌機層級縮排未通過，R04–07／09 通過。補測成品 844 px 橫向切換三模式後，看板雙指縮放欄寬 252 → 630 → 252 px，手勢回到 idle。1024 px 桌機首層縮排 24.28 px，次層增加 7.28 px，符合主線樹狀樣式（17 + 10.4 × 0.7），與 R10 預期的 4／6 px 不同。量測見 `output/dev146/legacy-geometry.log`，保留舊套件失敗結果。DEV-070／073／117 已更新受影響的預期，未跑完整套件。
 - **下一步**　ProJED 端另以實機核對長文捲讀及心智圖縮放，記錄裝置、瀏覽器與結果。未進行正式發布或正式資料寫入。
 
 - **2026-12-07 / DEV-139 中央有效員工登入修復**：managed Main／Quick／Calendar 統一讀取 OrgMaster 088 typed 中央員工關係，移除 immutable Principal kind 捷徑；中央有效員工無須逐人確認，原 082 已確認關係相容。登入快照、同交易撤權、期限上限及原 membership／角色能力仍有效；不搬移帳號、不改原 UUID／權限／業務資料。來源與驗證見 [SPEC-139](specs/SPEC-139-projed-jenfu-platform-onboarding.md#verified-employee-link)。RD 自查 S2＋S3 854 項與 native PostgreSQL／HTTP 通過；三人原 UUID／五個可見看板角色的隔離重登入驗證另由 OrgMaster fixture 記錄。這是系統端隔離驗證，非正式三人 Google 登入；新來源尚未正式發布。原 calendar 首次 fixture schema 共用失敗已修正；其後一次 57014 timeout 保留，未調高限時，乾淨 nonce 重跑通過。證據存於主專案 `output/central-employee-login-20261207/`。
