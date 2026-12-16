@@ -1,5 +1,5 @@
 import type { TaskNode } from '../types';
-import dayjs from 'dayjs';
+import { isTaskDate } from '../../shared/taskDate';
 import { getTaskAssigneeIds } from '../utils/taskAssignments';
 import { arePersistedValuesEqual } from '../utils/taskPersistenceConvergence';
 import { normalizeManualTaskStatus } from '../utils/taskStatus';
@@ -74,8 +74,8 @@ export const isTaskDetailsDateDraftValid = (
 ): boolean => {
   if (!['startDate', 'endDate', 'isDurationLocked'].some(key => Object.prototype.hasOwnProperty.call(draft, key))) return true;
   const merged = { ...latest, ...draft };
-  if (merged.startDate && !dayjs(merged.startDate).isValid()) return false;
-  if (merged.endDate && !dayjs(merged.endDate).isValid()) return false;
+  if (merged.startDate && !isTaskDate(merged.startDate)) return false;
+  if (merged.endDate && !isTaskDate(merged.endDate)) return false;
   if (merged.startDate && merged.endDate && merged.startDate > merged.endDate) return false;
   return !merged.isDurationLocked || Boolean(merged.startDate);
 };

@@ -3,7 +3,7 @@ import type {
   TaskNotePersistenceSnapshot,
 } from '../types';
 
-const canonicalizeJsonValue = (value: unknown): unknown => {
+export const canonicalizeJsonValue = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map(canonicalizeJsonValue);
   if (!value || typeof value !== 'object') return value;
 

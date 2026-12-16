@@ -90,3 +90,16 @@ test('server rejects V2 packages carrying V3 tracking-reference fields', async (
     error instanceof KernelError && error.code === 'INVALID_FILE'
   ));
 });
+
+test('backup round trip preserves unassigned tasks with neither date', async () => {
+  const payload: BackupPayloadV2 = {
+    board:{title:'Empty fields'},tasks:[{...task('plain'),assigneeIds:[]}],
+    tags:[],dependencies:[],trackingReferences:[],
+  };
+  const parsed = parseBackupPackage(await packageFor(payload));
+  const saved = parsed.payload.tasks[0]!;
+  assert.equal(saved.startDate,undefined);
+  assert.equal(saved.endDate,undefined);
+  assert.deepEqual(saved.assigneeIds,[]);
+  assert.equal(saved.assigneeId,undefined);
+});

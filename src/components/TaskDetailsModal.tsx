@@ -1,3 +1,4 @@
+import { dateEdit, dateIssue, durationOf } from '../utils/taskDateEdit';
 import React from 'react';
 import dayjs from 'dayjs';
 import { AlertCircle, CheckCircle2, LoaderCircle, Lock, RotateCcw, X } from 'lucide-react';
@@ -358,6 +359,7 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
   const [fieldConflict, setFieldConflict] = React.useState(false);
   const [isDiscarding, setIsDiscarding] = React.useState(false);
   const pendingPersistCountRef = React.useRef(0);
+  const pendingConfirmation = React.useRef<{ keys: string[]; confirm?: () => void } | null>(null);
   const pendingPersistOperationsRef = React.useRef(new Set<string>());
   const persistVersionRef = React.useRef(0);
   const latestPersistVersionByKeyRef = React.useRef<Record<string, number>>({});
@@ -760,11 +762,17 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
     clearSaveFeedbackTimer();
     setSaveFailure(null);
     setSaveState('saving');
+    const confirmation = { keys: persistedKeys, confirm: dispatchResult.confirmReadback };
+    pendingConfirmation.current = confirmation;
     pendingPersistOperationsRef.current.add(dispatchResult.operationId);
     pendingPersistCountRef.current += 1;
 
     let deadlineTimer: number | null = null;
     const finish = (outcome: TaskPersistenceTerminalOutcome, failure?: TaskDetailsSaveFailure) => {
+      if (pendingConfirmation.current === confirmation && outcome !== 'unknown') {
+        if (outcome === 'persisted' && ownsLiveTask()) confirmation.confirm?.();
+        pendingConfirmation.current = null;
+      }
       if (deadlineTimer !== null) {
         window.clearTimeout(deadlineTimer);
         deadlineTimer = null;
@@ -1026,13 +1034,11 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
           description: failedUpdatesRef.current.description ?? null,
         }, latestNotes))) return false;
     }
+    const locks = getNodeLockStatus(nodeId, useWbsStore.getState().dependencies);
+    const issue = dateIssue(latest, current.draft, useWbsStore.getState(), locks);
+    if (issue) { toast.error(issue); return false; }
     if (!isTaskDetailsDateDraftValid(current.draft, taskDetailsFieldsFromNode(latest))) {
       toast.error('日期已變更，請確認開始、結束日期與固定工期。');
-      return false;
-    }
-    const locks = getNodeLockStatus(nodeId, useWbsStore.getState().dependencies);
-    if (('startDate' in current.draft && locks.startLocked) || ('endDate' in current.draft && locks.endLocked)) {
-      toast.error('日期已由相依關係鎖定，草稿已保留。');
       return false;
     }
     return true;
@@ -1066,7 +1072,7 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
         ...updates,
         detailNotes: submittedNotes,
         description: submittedNotes[0]?.content || '',
-      }, { skipActivity: onlyFailed });
+      });
     } else {
       const saveBoardNotes = saveNotes ? () => {
         const queued = persistNoteDraft({
@@ -1078,7 +1084,7 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
       } : undefined;
       if (hasFieldUpdates && saveBoardNotes) deferredNoteSaveRef.current = true;
       didQueue = hasFieldUpdates
-        ? persistTaskUpdates(updates, { skipActivity: onlyFailed, continueAfterSave: saveBoardNotes })
+        ? persistTaskUpdates(updates, { continueAfterSave: saveBoardNotes })
         : saveBoardNotes?.() ?? false;
     }
     if (Object.keys(failedUpdatesRef.current).length > 0 && pendingPersistCountRef.current === 0) return 'blocked' as const;
@@ -1090,7 +1096,7 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
       deferredIntentRef.current = 'retry';
       return;
     }
-    if (pendingPersistCountRef.current > 0 || isDiscarding || !validateDraft()) return;
+    if (pendingPersistCountRef.current > 0 || isDiscarding || !ownsLiveTask()) return;
     if (Object.keys(failedUpdatesRef.current).length === 0) return;
     const retryKeys = new Set(Object.keys(failedUpdatesRef.current));
     // HTTP edits can remain optimistic in the store after a failure. Compare
@@ -1174,6 +1180,11 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
           }
           return { nodes: { ...state.nodes, [nodeId]: { ...latest, ...patch } } };
         });
+        const operation = pendingConfirmation.current;
+        if (operation && operation.keys.every(key => confirmedKeys.includes(key))) {
+          operation.confirm?.();
+          pendingConfirmation.current = null;
+        }
         if (confirmedKeys.length > 0) {
           const confirmed = Object.fromEntries(confirmedKeys.map(key => [key, (unknown as Record<string, unknown>)[key]])) as Partial<TaskNode>;
           const operationId = `task-details-readback-${Date.now()}`;
@@ -1197,7 +1208,7 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
       return;
     }
     savePendingTaskDetails(true);
-  }, [isDiscarding, node, nodeId, ownsLiveTask, savePendingTaskDetails, settlePersistence, validateDraft]);
+  }, [isDiscarding, node, nodeId, ownsLiveTask, savePendingTaskDetails, settlePersistence]);
 
   const handleSaveDetails = React.useCallback(() => {
     if (composingRef.current || compositionFlushPendingRef.current) {
@@ -1474,29 +1485,15 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
     });
   };
 
-  const durationDays = (startDate && endDate && dayjs(startDate).isValid() && dayjs(endDate).isValid())
-    ? dayjs(endDate).diff(dayjs(startDate), 'day')
-    : '';
+  const durationDays = durationOf(draftNode);
   const durationInputValue = durationDraft ?? (durationDays === '' ? '' : String(durationDays));
 
   const updateDate = (field: 'startDate' | 'endDate', value: string, preserveDurationDraft = false) => {
     if (!canEditTask || pendingPersistCountRef.current > 0 || isClosePending || isDiscarding) return;
     if (!preserveDurationDraft) setDurationDraft(null);
-    const nextStart = field === 'startDate' ? value : startDate;
-    const shiftedEnd = field === 'startDate' && draftNode.isDurationLocked && durationDays !== '' && value
-      ? dayjs(value).add(durationDays as number, 'day').format('YYYY-MM-DD')
-      : null;
-    const nextEnd = field === 'endDate' ? value : shiftedEnd ?? endDate;
-
-    if (nextStart && nextEnd && nextStart > nextEnd) {
-      toast.error('開始日期不能晚於結束日期。');
-      return;
-    }
-
-    const updates = { [field]: value } as Partial<typeof node>;
-
-    if (shiftedEnd) updates.endDate = shiftedEnd;
-    
+    const updates = dateEdit(draftNode, field, value);
+    const issue = dateIssue(draftNode, updates, useWbsStore.getState(), getNodeLockStatus(nodeId, dependencies));
+    if (issue) { toast.error(issue); return; }
     updateFieldDraft(updates);
   };
 
@@ -1724,6 +1721,7 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
       }));
       failedUpdatesRef.current = {};
       failedUpdateVersionsRef.current = {};
+      pendingConfirmation.current = null;
       unknownUpdatesRef.current = {};
       unknownUpdateVersionsRef.current = {};
       deferredNoteSaveRef.current = false;
@@ -1890,7 +1888,15 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
               {!submissionPending && discardDraftButton}
             </div>
           ) : null}
-          <div className="group relative col-start-3 row-start-1 shrink-0">
+          <div className="relative col-start-3 row-start-1 flex shrink-0 items-center gap-1">
+            {taskDetailsHasLocalChanges && !showRecoveryPanel && canPersistTask && (
+              <button type="button" data-task-details-save="true" aria-label="儲存任務"
+                disabled={submissionPending} onClick={handleSaveDetails}
+                className="h-9 rounded-lg bg-indigo-600 px-2 text-sm font-medium text-white disabled:opacity-50">
+                儲存
+              </button>
+            )}
+            <div className="group relative">
             <button
               type="button"
               onClick={handleClose}
@@ -1909,6 +1915,7 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
             >
               {closeButtonTitle}
             </span>
+            </div>
             <span id="task-details-close-description" className="sr-only">
               {closeButtonTitle}
             </span>

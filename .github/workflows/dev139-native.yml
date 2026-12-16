@@ -176,7 +176,7 @@ jobs:
         run: '& ./qa/dev-139/migration/verify-isolated.ps1 -PostgresBin $env:PGBIN'
       - name: Retain Quick upgrade result
         if: ${{ always() && steps.quick_base.outcome == 'success' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dev139-quick-upgrade
           path: |
@@ -187,7 +187,7 @@ jobs:
           retention-days: 7
       - name: Retain sanitized results
         if: ${{ always() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dev139-isolated-results
           path: |
@@ -200,7 +200,7 @@ jobs:
           retention-days: 7
       - name: Retain browser smoke evidence
         if: ${{ always() && (inputs.browser_smoke || contains(github.event.head_commit.message, '[dev139-browser]')) }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dev139-browser-smoke
           path: |
@@ -234,7 +234,7 @@ jobs:
         run: node scripts/verify-dev139-oci.mjs
       - name: Retain sanitized OCI result
         if: ${{ always() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dev139-isolated-oci-result
           path: output/qa/dev-139/oci/**/result.json

@@ -488,6 +488,231 @@ async (page) => {
     await otherDisposableRow.filter({ hasText: disposableTitle }).waitFor({ state: 'visible', timeout: 10000 });
     assert((await otherDisposableRow.innerText()).includes(disposableTitle), 'list view did not receive the canonical task title');
 
+    // DEV-147 uses the disposable column, since shared-parent has a live
+    // dependency. Only fixture setup goes through the request client.
+    step = 'DEV-147 seed dates, assignment, tag and notes';
+    const itemPath = taskPath + '/' + encodeURIComponent(disposableTask.id);
+    const fixtureHeaders = { ...ownerHeaders, origin: baseUrl };
+    const tagPath = '/api/v1/workspaces/ws-b/tags';
+    const tag = { id: 'dev147-tag', name: 'DEV147', color: 'blue', order: 1 };
+    const notes = { detailNotes: [{ id: 'note_default', title: 'Note', content: 'DEV147 note' }], description: 'DEV147 note' };
+    const primary = [ownerSession.localUserId];
+    const secondary = [collaboratorSession.localUserId];
+    const dates = { startDate: '2026-10-01', endDate: '2026-10-05' };
+    const emptyDates = { startDate: null, endDate: null };
+    assert((await page.request.post(baseUrl + tagPath, { headers: fixtureHeaders, data: tag })).ok(), 'tag setup failed');
+    const noteWrite = await page.request.post(baseUrl + itemPath + '/notes:compare-and-set', {
+      headers: fixtureHeaders, data: { expected: { detailNotes: disposableTask.detailNotes, description: disposableTask.description ?? null }, next: notes },
+    });
+    assert(noteWrite.ok() && (await noteWrite.json()).data.status === 'persisted', 'note setup failed');
+    const setup = await page.request.patch(baseUrl + itemPath, {
+      headers: fixtureHeaders, data: { ...dates, isDurationLocked: false, assigneeIds: primary, collaboratorIds: secondary, tagIds: [tag.id] },
+    });
+    assert(setup.ok(), 'date and assignment setup failed', { status: setup.status() });
+    const savedFields = { ...dates, isDurationLocked: false, assigneeIds: primary, collaboratorIds: secondary, tagIds: [tag.id] };
+    const integrityChecks = [];
+    const checkItem = item => {
+      assert(item?.id === disposableTask.id && item.title === disposableTitle && item.boardId === 'board-shared'
+        && item.workspaceId === 'ws-b' && item.description === notes.description
+        && item.detailNotes.length === 1 && item.detailNotes[0].content === notes.description,
+        'wrong task or untouched metadata changed');
+      for (const [field, expected] of Object.entries(savedFields)) {
+        assert(JSON.stringify(item[field] ?? null) === JSON.stringify(expected), 'unexpected canonical value', { field });
+      }
+      assert((item.assigneeId ?? null) === (savedFields.assigneeIds[0] ?? null), 'legacy assignee differs');
+    };
+    const change = async (label, patch, action) => {
+      step = 'DEV-147 ' + label;
+      const [reply] = await Promise.all([
+        page.waitForResponse(response => new URL(response.url()).pathname === itemPath && response.request().method() === 'PATCH'),
+        action(),
+      ]);
+      assert(reply.ok(), 'task patch failed', { status: reply.status() });
+      const body = reply.request().postDataJSON();
+      for (const [field, expected] of Object.entries(patch)) {
+        assert(JSON.stringify(body[field]) === JSON.stringify(expected), 'unexpected wire value', { field });
+      }
+      assert(!body.assigneeId && !('detailNotes' in body) && !('title' in body), 'unexpected legacy assignment or unrelated fields');
+      Object.assign(savedFields, patch);
+      checkItem((await reply.json()).data);
+      integrityChecks.push(label);
+    };
+    const reloadTask = async label => {
+      step = 'DEV-147 reload ' + label;
+      // A revision refresh from the outgoing page can finish during reload.
+      // Only consider GETs issued by the newly committed document.
+      const reads = new Set();
+      const track = request => {
+        if (request.method() === 'GET' && new URL(request.url()).pathname === taskPath) reads.add(request);
+      };
+      const onNavigation = frame => {
+        if (frame === page.mainFrame()) page.on('request', track);
+      };
+      page.on('framenavigated', onNavigation);
+      try {
+        const [read] = await Promise.all([
+          page.waitForResponse(response => reads.has(response.request())),
+          page.reload({ waitUntil: 'domcontentloaded' }),
+        ]);
+        checkItem((await read.json()).data.find(item => item.id === disposableTask.id));
+        await waitForProduct();
+        integrityChecks.push('reload ' + label);
+      } finally {
+        page.off('framenavigated', onNavigation);
+        page.off('request', track);
+      }
+    };
+
+    const openDisposable = async () => {
+      await page.locator('[data-kanban-mouse-pan-surface="true"] [data-task-title-slot="true"][data-task-id="' + disposableTask.id + '"]').first().click();
+      await modal.waitFor();
+      assert(await modal.getByLabel('開始日期', { exact: true }).inputValue() === (savedFields.startDate ?? '')
+        && await modal.getByLabel('結束日期', { exact: true }).inputValue() === (savedFields.endDate ?? ''), 'wrong dates after opening');
+    };
+    const closeDetails = () => modal.getByRole('button', { name: '關閉任務詳情' }).click();
+    const assignment = page.locator('[data-task-assignment-section="primary"] input:checked');
+    await reloadTask('fixture');
+    await openDisposable();
+    await modal.getByLabel('開始日期', { exact: true }).fill('');
+    await modal.locator('[data-task-assignment-trigger]').click();
+    const ownerLabel = await assignment.locator('..').locator('span').innerText();
+    const otherLabel = await page.locator('[data-task-assignment-section="collaborator"] input:checked').locator('..').locator('span').innerText();
+    await assignment.click();
+    await modal.locator('[data-task-assignment-trigger]').click();
+    const clear = { startDate: null, assigneeIds: [] };
+    await change('details save clear start and last assignee', clear, () => modal.locator('[data-task-details-save="true"]').click());
+    await page.locator('[data-task-details-modal][data-pwa-task-details-state="safe"]').waitFor();
+    await closeDetails();
+    await modal.waitFor({ state: 'hidden' });
+    await change('undo dates and assignment', { startDate: dates.startDate, assigneeIds: primary }, () => page.locator('#btn-undo').click());
+    await change('redo dates and assignment', clear, () => page.locator('#btn-redo').click());
+    await reloadTask('redo');
+    await openDisposable();
+    await modal.getByLabel('結束日期', { exact: true }).fill('');
+    await change('details close clear end', { endDate: null }, closeDetails);
+    await modal.waitFor({ state: 'hidden' });
+    await reloadTask('details close');
+    await openDisposable();
+    await modal.getByLabel('開始日期', { exact: true }).fill(dates.startDate);
+    await modal.getByLabel('結束日期', { exact: true }).fill(dates.endDate);
+    await change('details restore dates', dates, closeDetails);
+    await modal.waitFor({ state: 'hidden' });
+    await openDisposable();
+    const durationLock = modal.getByRole('switch', { name: '固定工期' });
+    await durationLock.click();
+    await change('details lock duration', { isDurationLocked: true }, closeDetails);
+    await modal.waitFor({ state: 'hidden' });
+    await openDisposable();
+    await modal.getByLabel('開始日期', { exact: true }).fill('');
+    await page.getByText('請先解除固定工期，再清除開始日期。', { exact: true }).first().waitFor();
+    assert(await modal.getByLabel('開始日期', { exact: true }).inputValue() === dates.startDate
+      && !(await modal.getByLabel('結束日期', { exact: true }).isEditable()), 'locked dates were not protected');
+    await durationLock.click();
+    await modal.getByLabel('開始日期', { exact: true }).fill('');
+    await modal.getByLabel('結束日期', { exact: true }).fill('');
+    await change('details unlock and clear both dates', { ...emptyDates, isDurationLocked: false }, closeDetails);
+    await modal.waitFor({ state: 'hidden' });
+    await reloadTask('details both');
+    const switchView = async view => {
+      await page.locator('[data-mode-switcher-trigger="true"]').click();
+      await page.locator('[data-mode-switcher-value="' + view + '"]').click();
+    };
+    await switchView('goal');
+    const goalRow = page.locator('[data-goal-task-row="true"][data-task-id="' + disposableTask.id + '"]').first();
+    const goalStart = goalRow.locator('[data-goal-column="start-date"] input');
+    const goalEnd = goalRow.locator('[data-goal-column="end-date"] input');
+    await change('goal set start', { startDate: dates.startDate }, () => goalStart.fill(dates.startDate));
+    await change('goal zero days', { endDate: dates.startDate }, () => goalEnd.fill(dates.startDate));
+    await change('goal clear start', { startDate: null }, () => goalStart.fill(''));
+    await change('goal clear end', { endDate: null }, () => goalEnd.fill(''));
+    const goalPrimary = goalRow.locator('[data-task-assignment-trigger]');
+    await goalPrimary.click();
+    const pickMember = name => page.locator('[data-task-assignment-section="primary"]').getByText(name, { exact: true }).click();
+    await change('goal restore assignment', { assigneeIds: primary }, () => pickMember(ownerLabel));
+    await change('goal collaborator becomes primary', { assigneeIds: [...primary, ...secondary], collaboratorIds: [] },
+      () => pickMember(otherLabel));
+    await change('goal remove first primary', { assigneeIds: secondary }, () => pickMember(ownerLabel));
+    await change('goal reverse primary order', { assigneeIds: [...secondary, ...primary] }, () => pickMember(ownerLabel));
+    await change('goal remove second primary', { assigneeIds: secondary }, () => pickMember(ownerLabel));
+    await change('goal remove last primary', { assigneeIds: [] }, () => pickMember(otherLabel));
+    await goalPrimary.click();
+
+    await switchView('board');
+    await reloadTask('goal');
+    await openDisposable();
+    await modal.locator('[data-tag-picker-trigger]').click();
+    await modal.getByRole('button', { name: '移除 DEV147', exact: true }).click();
+    await change('details clear tags', { tagIds: [] }, closeDetails);
+    await modal.waitFor({ state: 'hidden' });
+    await reloadTask('tags');
+
+    // Inject faults on a separate page so the normal journey above still
+    // rejects every unexpected HTTP/console error. The correction and the
+    // clear both commit through the actual API on the disposable database.
+    step = 'DEV-147 reject an edit and correct the retained draft';
+    const recovery = await page.context().newPage();
+    try {
+      const attempted = [];
+      const recoveryErrors = [];
+      recovery.on('pageerror', error => recoveryErrors.push(error.message));
+      await recovery.route(baseUrl + itemPath, async route => {
+        if (route.request().method() !== 'PATCH') return route.continue();
+        attempted.push(route.request().postDataJSON().startDate);
+        if (attempted.length === 1) {
+          return route.fulfill({ status: 400, json: { error: { code: 'DOMAIN_DATA_INVALID', requestId: 'dev147-reject',
+            details: { reason: 'DATE_FORMAT', field: 'startDate' } } } });
+        }
+        if (attempted.length === 3) {
+          const response = await route.fetch({ maxRetries: 0 });
+          const payload = await response.json();
+          if (response.ok() && payload.data.startDate == null) {
+            payload.data.startDate = dates.startDate;
+            return route.fulfill({ response, json: payload });
+          }
+          return route.fulfill({ response });
+        }
+        return route.continue();
+      });
+      await recovery.goto(baseUrl);
+      await recovery.locator('[data-kanban-mouse-pan-surface="true"] [data-task-title-slot="true"][data-task-id="' + disposableTask.id + '"]').first().click();
+      const editor = recovery.locator('[data-task-details-modal="true"]');
+      const input = editor.getByLabel('開始日期', { exact: true });
+      const save = editor.locator('[data-task-details-save="true"]');
+      const retry = editor.locator('[data-task-details-save-retry="true"]');
+      const safe = recovery.locator('[data-task-details-modal][data-pwa-task-details-state="safe"]');
+      const requireDraft = async (code, value) => {
+        await editor.locator('[data-task-details-save-failure]').filter({ hasText: code }).waitFor();
+        assert(await input.inputValue() === value && await editor.getAttribute('data-pwa-task-details-state') === 'dirty',
+          'recovery lost the unconfirmed draft', { code });
+      };
+      await input.fill(dates.endDate);
+      await save.click();
+      await requireDraft('DOMAIN_DATA_INVALID', dates.endDate);
+      assert((await editor.locator('#task-details-save-recovery').innerText()).includes('dev147-reject'),
+        'requestId not shown for rejected date');
+      await input.fill(dates.startDate);
+      await retry.click();
+      await safe.waitFor();
+      assert((await readAsOwner(taskPath)).find(item => item.id === disposableTask.id)?.startDate === dates.startDate,
+        'corrected date was not saved');
+      integrityChecks.push('rejected date retained then corrected');
+      step = 'DEV-147 return stale date after real clear and retry by readback';
+      await input.fill('');
+      await save.click();
+      await requireDraft('TASK_SAVE_MISMATCH', '');
+      const [read] = await Promise.all([
+        recovery.waitForResponse(reply => new URL(reply.url()).pathname === taskPath && reply.request().method() === 'GET'),
+        retry.click(),
+      ]);
+      await safe.waitFor();
+      checkItem((await read.json()).data.find(item => item.id === disposableTask.id));
+      await editor.getByRole('button', { name: '關閉任務詳情' }).click();
+      await editor.waitFor({ state: 'hidden' });
+      assert(JSON.stringify(attempted) === JSON.stringify([dates.endDate, dates.startDate, null])
+        && recoveryErrors.length === 0, 'unexpected retry or recovery page error', { writes: attempted.length, errors: recoveryErrors.length });
+      integrityChecks.push('stale 200 retained draft and read back without resending');
+    } finally { await recovery.close(); }
+
     step = 'disconnect the collaborator and archive the disposable task through its normal menu';
     const offlineRead = collaborator.waitForEvent('requestfailed', {
       predicate: request => new URL(request.url()).pathname === '/api/v1/scope-revisions',
@@ -655,6 +880,7 @@ async (page) => {
       workspace: 'ws-b',
       board: 'board-shared',
       task: 'shared-parent',
+      taskSaveIntegrity: integrityChecks,
       reload: true,
       titleEditPersistedAfterReload: true,
       collaboratorRecoveredAfterTransientReadFailure: true,

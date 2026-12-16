@@ -1,5 +1,6 @@
+import { taskNoteSnapshotFromNode } from '../utils/taskNotePersistence';
 import type { TaskDetailNote, TaskNotePersistenceSnapshot, TaskNode } from '../types';
-import { TASK_DETAILS_DRAFT_KEYS, taskDetailsFieldEqual, type TaskDetailsFields } from '../components/taskDetailsDraft';
+import { TASK_DETAILS_DRAFT_KEYS, taskDetailsFieldsFromNode, taskDetailsFieldEqual, type TaskDetailsFields } from '../components/taskDetailsDraft';
 import type { TaskDetailsSaveFailure } from '../components/taskDetailsSaveFailure';
 import { areTaskNoteSnapshotsEqual } from '../utils/taskNotePersistence';
 
@@ -92,3 +93,22 @@ export const discardTaskDetailsLocalDraft = (key: string, expectedSavedAt?: numb
   };
   return request;
 });
+
+/** Preserve an inline edit that has no mounted dialog to manage recovery. */
+export async function checkpointInlineEdit(
+  accountId: string, key: string, before: TaskNode, after: TaskNode,
+  updates: Partial<TaskNode>, failure: TaskDetailsSaveFailure,
+) {
+  const baseline = taskDetailsFieldsFromNode(before);
+  const fields = taskDetailsFieldsFromNode(after);
+  const draft = Object.fromEntries(TASK_DETAILS_DRAFT_KEYS.filter(k =>
+    k in updates && !taskDetailsFieldEqual(k, baseline[k], fields[k])).map(k => [k, fields[k]]));
+  if (!Object.keys(draft).length) return false;
+  await saveTaskDetailsLocalDraft({
+    key, schemaVersion: 1, savedAt: Date.now(), accountId,
+    workspaceId: before.workspaceId, boardId: before.boardId, taskId: before.id,
+    fields: {baseline,draft}, notes: { baseline: taskNoteSnapshotFromNode(before), draft: null },
+    unknown: true, submitted: draft, failure,
+  });
+  return true;
+}

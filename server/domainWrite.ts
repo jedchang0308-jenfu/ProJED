@@ -1,3 +1,4 @@
+import { isTaskDate } from '../shared/taskDate.js';
 import { createHash, randomUUID } from 'node:crypto';
 
 import type { ActorQueryPort } from './actorTransaction.js';
@@ -17,7 +18,6 @@ import { projectBoardTaskOrder, type BoardTaskOrderCommand, type BoardTaskOrderR
 import { parseScheduleCommand, sameScheduleSnapshot, scheduleSnapshot } from '../shared/dependencySchedule.js';
 
 const UUID_RE = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TASK_STATUSES = new Set(['todo', 'in_progress', 'delayed', 'completed', 'unsure', 'onhold']);
 const NODE_TYPES = new Set(['group', 'milestone', 'task']);
 const TAG_COLORS = new Set(['green', 'yellow', 'orange', 'red', 'purple', 'blue', 'sky', 'lime', 'pink', 'black', 'gray']);
@@ -58,6 +58,22 @@ export interface DomainTaskTagCreate {
 export type DomainTaskTagUpdate = Partial<Omit<DomainTaskTagCreate, 'id'>>;
 export type DomainDependencyCreate = Omit<DomainDependency, 'id'> & { id?: string };
 
+type TaskValidationDetails =
+  | { reason: 'DATE_FORMAT'; field: 'startDate' | 'endDate' }
+  | { reason: 'DATE_ORDER'; field: 'endDate' }
+  | { reason: 'DURATION_LOCKED'; field: 'startDate' }
+  | { reason: 'NOT_BOARD_MEMBER'; field: 'assigneeIds' | 'collaboratorIds' };
+
+export class TaskValidationError extends KernelError {
+  constructor(readonly details: TaskValidationDetails) {
+    super('DOMAIN_DATA_INVALID', 'Task field is invalid', 400);
+  }
+}
+
+function validateDateOrder(start?: string | null, end?: string | null): void {
+  if (start && end && start > end) throw new TaskValidationError({ reason: 'DATE_ORDER', field: 'endDate' });
+}
+
 function invalid(message: string): never {
   throw new KernelError('DOMAIN_DATA_INVALID', message, 400);
 }
@@ -76,11 +92,10 @@ function finite(value: unknown, name: string): number {
   return value;
 }
 
-function optionalDate(value: unknown, name: string): string | null {
+function optionalDate(value: unknown, name: 'startDate' | 'endDate'): string | null {
   if (value === null) return null;
-  const parsed = typeof value === 'string' && DATE_RE.test(value) ? new Date(`${value}T00:00:00Z`) : null;
-  if (!parsed || Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value) {
-    invalid(`${name} is invalid`);
+  if (!isTaskDate(value)) {
+    throw new TaskValidationError({ reason: 'DATE_FORMAT', field: name });
   }
   return value;
 }
@@ -90,9 +105,9 @@ function referenceList(value: unknown, name: string): string[] {
   return [...new Set(value.map(item => reference(item, name)))];
 }
 
-function uniqueIds(value: unknown, name: string): string[] {
+function uniqueIds(value: unknown, name: 'assigneeIds' | 'collaboratorIds'): string[] {
   if (!Array.isArray(value) || value.some(item => typeof item !== 'string' || !UUID_RE.test(item))) {
-    invalid(`${name} is invalid`);
+    throw new TaskValidationError({ reason: 'NOT_BOARD_MEMBER', field: name });
   }
   return [...new Set(value as string[])];
 }
@@ -119,26 +134,41 @@ async function assertCanWriteTags(port: ActorQueryPort, tenantId: string): Promi
   if (result.rows[0]?.allowed !== true) throw new KernelError('ACCESS_DENIED', 'Actor is not authorized', 403);
 }
 
-async function bumpRevision(port: ActorQueryPort, tenantId: string, projectId: string | null): Promise<void> {
+async function bumpRevision(port: ActorQueryPort, tenantId: string, projectId: string | null, count = 1): Promise<void> {
   const result = await port.query(`
     UPDATE projed_core.resource_revisions
-       SET revision = revision + 1, updated_at = now()
+       SET revision = revision + $3::bigint, updated_at = now()
      WHERE tenant_id = $1::uuid AND project_id IS NOT DISTINCT FROM $2::uuid
-       AND revision < 9223372036854775807
-  `, [tenantId, projectId]);
+       AND revision <= 9223372036854775807 - $3::bigint
+  `, [tenantId, projectId, count]);
   if (result.rowCount !== 1) throw new KernelError('DB_BOUNDARY_INVALID', 'Resource revision is unavailable', 503);
 }
 
 async function resolveTaskId(port: ActorQueryPort, board: BoardIdentity, taskRef: string): Promise<string> {
-  const result = await port.query<{ id: string }>(`
-    SELECT id::text AS id
+  const refs = await resolveTaskRefs(port, board, [reference(taskRef, 'task reference')]);
+  return refs.get(taskRef) ?? notFound();
+}
+
+// Keep comparisons on indexed columns in their native types. Include every
+// canonical PostgreSQL UUID, even if the legacy reference also looks like one.
+async function resolveTaskRefs(port: ActorQueryPort, board: BoardIdentity, refs: string[]): Promise<Map<string, string>> {
+  const storageIds = refs.filter(ref => /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(ref));
+  const result = await port.query<{ id: string; legacy_task_id: string }>(`
+    SELECT id::text, legacy_task_id
       FROM projed_core.wbs_items
      WHERE tenant_id = $1::uuid AND project_id = $2::uuid
-       AND (id::text = $3 OR legacy_task_id = $3)
-     LIMIT 2
-  `, [board.tenantId, board.id, reference(taskRef, 'task reference')]);
-  if (result.rows.length !== 1) notFound();
-  return result.rows[0]!.id;
+       AND (legacy_task_id = ANY($3::text[]) OR id = ANY($4::uuid[]))
+  `, [board.tenantId, board.id, refs, storageIds]);
+  const byRef = new Map<string, string>();
+  const requested = new Set(refs);
+  for (const row of result.rows) {
+    for (const ref of new Set([row.id, row.legacy_task_id])) {
+      if (!requested.has(ref)) continue;
+      if (byRef.has(ref)) notFound();
+      byRef.set(ref, row.id);
+    }
+  }
+  return byRef;
 }
 
 async function resolveOptionalTaskId(
@@ -167,7 +197,10 @@ async function resolveTagIds(port: ActorQueryPort, tenantId: string, refs: strin
   return unique.map(value => byRef.get(value)!);
 }
 
-async function assertProjectMembers(port: ActorQueryPort, board: BoardIdentity, userIds: string[]): Promise<void> {
+async function assertProjectMembers(
+  port: ActorQueryPort, board: BoardIdentity, assignments: ReturnType<typeof normalizeAssignments>,
+): Promise<void> {
+  const userIds = [...assignments.assigneeIds, ...assignments.collaboratorIds];
   if (userIds.length === 0) return;
   const result = await port.query<{ user_id: string }>(`
     SELECT member.user_id::text AS user_id
@@ -177,7 +210,12 @@ async function assertProjectMembers(port: ActorQueryPort, board: BoardIdentity, 
      WHERE member.tenant_id = $1::uuid AND member.project_id = $2::uuid
        AND member.user_id = ANY($3::uuid[]) AND tenant_member.status = 'active'
   `, [board.tenantId, board.id, userIds]);
-  if (new Set(result.rows.map(row => row.user_id)).size !== userIds.length) invalid('Task assignments must be board members');
+  const members = new Set(result.rows.map(row => row.user_id));
+  for (const field of ['assigneeIds', 'collaboratorIds'] as const) {
+    if (assignments[field].some(id => !members.has(id))) {
+      throw new TaskValidationError({ reason: 'NOT_BOARD_MEMBER', field });
+    }
+  }
 }
 
 function normalizeAssignments(input: Pick<DomainTaskCreate, 'assigneeIds' | 'assigneeId' | 'collaboratorIds'>): {
@@ -188,7 +226,7 @@ function normalizeAssignments(input: Pick<DomainTaskCreate, 'assigneeIds' | 'ass
     ? uniqueIds(input.assigneeIds, 'assigneeIds')
     : input.assigneeId === undefined
       ? []
-      : uniqueIds(input.assigneeId ? [input.assigneeId] : [], 'assigneeId');
+      : uniqueIds(input.assigneeId ? [input.assigneeId] : [], 'assigneeIds');
   const primarySet = new Set(primary);
   const collaborators = uniqueIds(input.collaboratorIds ?? [], 'collaboratorIds')
     .filter(id => !primarySet.has(id));
@@ -231,7 +269,10 @@ function validateCreate(input: DomainTaskCreate): void {
   if (input.description !== undefined && input.description !== null && typeof input.description !== 'string') invalid('task description is invalid');
   if (input.startDate !== undefined) optionalDate(input.startDate, 'startDate');
   if (input.endDate !== undefined) optionalDate(input.endDate, 'endDate');
-  if (input.startDate && input.endDate && input.startDate > input.endDate) invalid('Task date order is invalid');
+  validateDateOrder(input.startDate, input.endDate);
+  if (input.isDurationLocked === true && !input.startDate) {
+    throw new TaskValidationError({ reason: 'DURATION_LOCKED', field: 'startDate' });
+  }
   if (input.tagIds !== undefined) referenceList(input.tagIds, 'tagIds');
   if (input.isDurationLocked !== undefined && input.isDurationLocked !== null && typeof input.isDurationLocked !== 'boolean') {
     invalid('isDurationLocked is invalid');
@@ -301,7 +342,10 @@ export class DomainWriteRepository {
         throw new KernelError('TARGET_CHANGED', 'Schedule target changed; review current dates', 409);
       }
       const after = { ...scheduleSnapshot(task), ...update.data };
-      if (after.startDate && after.endDate && after.startDate > after.endDate) invalid('Task date order is invalid');
+      if (task.isDurationLocked && task.startDate && after.startDate === null) {
+        throw new TaskValidationError({ reason: 'DURATION_LOCKED', field: 'startDate' });
+      }
+      validateDateOrder(after.startDate, after.endDate);
     }
     const activityAccess = await port.query<{ allowed: boolean }>(`
       SELECT projed_core.actor_has_board_capability_v1($1::uuid, $2::uuid, 'write_activity') AS allowed
@@ -430,7 +474,7 @@ export class DomainWriteRepository {
         AND detail_notes=$6::jsonb AND description IS NOT DISTINCT FROM $7::text`,
     [board.tenantId,board.id,id,JSON.stringify(input.next.detailNotes),input.next.description,
       JSON.stringify(input.expected.detailNotes),input.expected.description]);
-    const current = (await this.readRepository.listTasks(port,workspaceRef,boardRef)).find(task => task.storageId === id);
+    const [current] = await this.readRepository.listTasksByStorageIds(port, board, [id]);
     if (!current || current.isArchived) notFound();
     if (updated.rowCount === 1) await bumpRevision(port,board.tenantId,board.id);
     return {status:updated.rowCount === 1 ? 'persisted' as const : 'conflict' as const,
@@ -449,7 +493,7 @@ export class DomainWriteRepository {
     const assignments = normalizeAssignments(input);
     if (assignments.assigneeIds.length > 0 || assignments.collaboratorIds.length > 0) {
       await assertCapability(port, board, 'assign_task');
-      await assertProjectMembers(port, board, [...new Set([...assignments.assigneeIds, ...assignments.collaboratorIds])]);
+      await assertProjectMembers(port, board, assignments);
     }
     const parentId = await resolveOptionalTaskId(port, board, input.parentId);
     const storageId = UUID_RE.test(input.id) ? input.id : randomUUID();
@@ -471,7 +515,7 @@ export class DomainWriteRepository {
     ]);
     await setTaskTags(port, board, storageId, input.tagIds ?? []);
     await bumpRevision(port, board.tenantId, board.id);
-    const created = (await this.readRepository.listTasks(port, workspaceRef, boardRef)).find(task => task.id === input.id);
+    const [created] = await this.readRepository.listTasksByStorageIds(port, board, [storageId]);
     if (!created) notFound();
     return created;
   }
@@ -484,8 +528,14 @@ export class DomainWriteRepository {
     updates: DomainTaskUpdate,
   ): Promise<DomainTask> {
     if (!isRecord(updates)) invalid('Task update is invalid');
-    const board = await resolveBoard(port, workspaceRef, boardRef);
-    const taskId = await resolveTaskId(port, board, taskRef);
+    const [task] = await this.batchUpdateTasks(port, workspaceRef, boardRef, [{ id: taskRef, data: updates }]);
+    return task!;
+  }
+
+  private async applyTaskPatch(
+    port: ActorQueryPort, board: BoardIdentity, taskId: string, updates: DomainTaskUpdate,
+    checked: Set<PermissionCapability>,
+  ): Promise<void> {
     const keys = Object.keys(updates);
     const known = new Set([
       'parentId', 'title', 'detailNotes', 'description', 'status', 'assigneeIds', 'assigneeId', 'collaboratorIds',
@@ -498,9 +548,16 @@ export class DomainWriteRepository {
     const requiresEdit = keys.some(key => ![
       'parentId', 'order', 'kanbanStageId', 'assigneeIds', 'assigneeId', 'collaboratorIds',
     ].includes(key));
-    if (requiresMove) await assertCapability(port, board, 'move_task');
-    if (requiresAssign) await assertCapability(port, board, 'assign_task');
-    if (requiresEdit) await assertCapability(port, board, 'edit_task');
+    // A batch runs under one actor and one board transaction. Check each
+    // required capability on first use; each write still passes through RLS.
+    const requireCapability = async (capability: PermissionCapability) => {
+      if (checked.has(capability)) return;
+      await assertCapability(port, board, capability);
+      checked.add(capability);
+    };
+    if (requiresMove) await requireCapability('move_task');
+    if (requiresAssign) await requireCapability('assign_task');
+    if (requiresEdit) await requireCapability('edit_task');
 
     const columns: string[] = [];
     const values: unknown[] = [board.tenantId, board.id, taskId];
@@ -522,33 +579,40 @@ export class DomainWriteRepository {
       if (!TASK_STATUSES.has(updates.status ?? '')) invalid('task status is invalid');
       add('status', updates.status);
     }
-    const dateChange = hasOwn(updates, 'startDate') || hasOwn(updates, 'endDate');
+    // The actor transaction already holds the exclusive runtime writer lock.
+    const dateChange = hasOwn(updates, 'startDate') || hasOwn(updates, 'endDate') || updates.isDurationLocked === true;
     const current = requiresAssign || dateChange
       ? await port.query<{
-          assignee_ids: string[]; collaborator_ids: string[]; start_date: string | null; end_date: string | null;
+          assignee_ids: string[]; collaborator_ids: string[]; duration_locked: boolean | null;
+          start_date: string | null; end_date: string | null;
         }>(`
-        SELECT assignee_ids::text[], collaborator_ids::text[],
+        SELECT assignee_ids::text[], collaborator_ids::text[], duration_locked,
                to_char(start_date, 'YYYY-MM-DD') AS start_date,
                to_char(end_date, 'YYYY-MM-DD') AS end_date
-          FROM projed_core.wbs_items WHERE id = $1::uuid
-      `, [taskId])
+          FROM projed_core.wbs_items WHERE tenant_id = $1::uuid AND project_id = $2::uuid AND id = $3::uuid
+      `, [board.tenantId, board.id, taskId])
       : null;
+    if (current && !current.rows.length) notFound();
     if (requiresAssign) {
       const assignments = normalizeAssignments({
         assigneeIds: hasOwn(updates, 'assigneeIds') ? updates.assigneeIds : hasOwn(updates, 'assigneeId') ? undefined : current!.rows[0]!.assignee_ids,
         assigneeId: hasOwn(updates, 'assigneeId') ? updates.assigneeId : undefined,
         collaboratorIds: hasOwn(updates, 'collaboratorIds') ? updates.collaboratorIds : current!.rows[0]!.collaborator_ids,
       });
-      await assertProjectMembers(port, board, [...new Set([...assignments.assigneeIds, ...assignments.collaboratorIds])]);
+      await assertProjectMembers(port, board, assignments);
       add('assignee_ids', assignments.assigneeIds, '::uuid[]');
       add('collaborator_ids', assignments.collaboratorIds, '::uuid[]');
     }
-    if (hasOwn(updates, 'startDate')) add('start_date', optionalDate(updates.startDate ?? null, 'startDate'), '::date');
-    if (hasOwn(updates, 'endDate')) add('end_date', optionalDate(updates.endDate ?? null, 'endDate'), '::date');
     if (dateChange) {
       const startDate = hasOwn(updates, 'startDate') ? optionalDate(updates.startDate ?? null, 'startDate') : current!.rows[0]!.start_date;
       const endDate = hasOwn(updates, 'endDate') ? optionalDate(updates.endDate ?? null, 'endDate') : current!.rows[0]!.end_date;
-      if (startDate && endDate && startDate > endDate) invalid('Task date order is invalid');
+      const staysLocked = current!.rows[0]!.duration_locked && updates.isDurationLocked !== false;
+      if (startDate === null && (updates.isDurationLocked === true || (staysLocked && hasOwn(updates, 'startDate')))) {
+        throw new TaskValidationError({ reason: 'DURATION_LOCKED', field: 'startDate' });
+      }
+      validateDateOrder(startDate, endDate);
+      if (hasOwn(updates, 'startDate')) add('start_date', startDate, '::date');
+      if (hasOwn(updates, 'endDate')) add('end_date', endDate, '::date');
     }
     if (hasOwn(updates, 'isDurationLocked')) {
       if (updates.isDurationLocked !== null && typeof updates.isDurationLocked !== 'boolean') invalid('isDurationLocked is invalid');
@@ -578,10 +642,6 @@ export class DomainWriteRepository {
     if (hasOwn(updates, 'tagIds')) {
       await setTaskTags(port, board, taskId, referenceList(updates.tagIds ?? [], 'tagIds'));
     }
-    if (keys.length > 0) await bumpRevision(port, board.tenantId, board.id);
-    const updated = (await this.readRepository.listTasks(port, workspaceRef, boardRef)).find(task => task.storageId === taskId);
-    if (!updated) notFound();
-    return updated;
   }
 
   async batchUpdateTasks(
@@ -591,11 +651,32 @@ export class DomainWriteRepository {
     updates: Array<{ id: string; data: DomainTaskUpdate }>,
   ): Promise<DomainTask[]> {
     if (!Array.isArray(updates) || updates.length < 1 || updates.length > 200) invalid('Task batch size is invalid');
+    const board = await resolveBoard(port, workspaceRef, boardRef);
     const results: DomainTask[] = [];
-    for (const update of updates) {
+    const pending = new Set<string>();
+    const checked = new Set<PermissionCapability>();
+    let changes = 0;
+    const readPending = async () => {
+      const rows = await this.readRepository.listTasksByStorageIds(port, board, [...pending]);
+      const byId = new Map(rows.map(task => [task.storageId, task]));
+      for (const id of pending) results.push(byId.get(id) ?? notFound());
+      pending.clear();
+    };
+    const refs = updates.map(update => {
       if (!isRecord(update) || typeof update.id !== 'string' || !isRecord(update.data)) invalid('Task batch item is invalid');
-      results.push(await this.updateTask(port, workspaceRef, boardRef, update.id, update.data));
+      return reference(update.id, 'task reference');
+    });
+    const byRef = await resolveTaskRefs(port, board, refs);
+    for (const update of updates) {
+      const id = byRef.get(update.id) ?? notFound();
+      // Preserve each intermediate result even when two aliases point to the same task.
+      if (pending.has(id)) await readPending();
+      await this.applyTaskPatch(port, board, id, update.data, checked);
+      if (Object.keys(update.data).length) changes++;
+      pending.add(id);
     }
+    if (changes) await bumpRevision(port, board.tenantId, board.id, changes);
+    await readPending();
     return results;
   }
 
@@ -693,7 +774,7 @@ export class DomainWriteRepository {
     const taskId = await resolveTaskId(port, board, taskRef);
     await setTaskTags(port, board, taskId, checkedTagRefs);
     await bumpRevision(port, board.tenantId, board.id);
-    const updated = (await this.readRepository.listTasks(port, workspaceRef, boardRef)).find(task => task.storageId === taskId);
+    const [updated] = await this.readRepository.listTasksByStorageIds(port, board, [taskId]);
     if (!updated) notFound();
     return updated;
   }
