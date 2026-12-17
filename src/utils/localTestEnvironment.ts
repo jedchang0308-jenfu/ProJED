@@ -84,7 +84,7 @@ const makeNode = (
   updatedAt: Date.now(),
 });
 
-const makeBoard = (id = LOCAL_TEST_BOARD_ID, title = 'ProJED 品質驗證測試看板', order = 1): Board => ({
+const makeBoard = (id = LOCAL_TEST_BOARD_ID, title = 'ProJet 品質驗證測試看板', order = 1): Board => ({
   id,
   title,
   dependencies: [],
@@ -94,7 +94,7 @@ const makeBoard = (id = LOCAL_TEST_BOARD_ID, title = 'ProJED 品質驗證測試�
 
 const makeWorkspace = (boards: Board[]): Workspace => ({
   id: LOCAL_TEST_WS_ID,
-  title: 'ProJED 固定品質驗證帳號',
+  title: 'ProJet 固定品質驗證帳號',
   boards,
   ownerId: 'local-test-user',
   members: ['local-test-user'],

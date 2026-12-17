@@ -1,4 +1,12 @@
-# ProJED Dev Task Control Board
+# ProJet Dev Task Control Board
+
+<a id="dev-148-projet"></a>
+
+## DEV-148 ProJet 全系統更名與相容遷移
+
+2026-12-17 · ProJet 主控 · 開發中，未發布。網址、資料與功能維持不變。第一批完成顯示文字與回歸測試，本機 DEV-148 3/3、DEV-145 7/7、DEV-144 33/33、後端型別檢查通過。跨站契約、正式資料基準及遷移仍待驗證。
+
+[計畫與驗收](specs/SPEC-148-projet-system-rename.md) · [交接指令](specs/DEV-148-handoffs.md)
 
 <a id="dev-146-mobile-list-mindmap"></a>
 

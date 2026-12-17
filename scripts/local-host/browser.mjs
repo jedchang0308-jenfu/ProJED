@@ -8,10 +8,10 @@ const errors = [];
 page.on('pageerror',error => errors.push(error.message));
 try {
   await page.goto(origin);
-  await page.getByRole('heading',{name:'ProJED 本機開發'}).waitFor();
+  await page.getByRole('heading',{name:'ProJet 本機開發'}).waitFor();
   await page.getByLabel('測試身分').selectOption('admin');
   await page.getByRole('button',{name:'登入',exact:true}).click();
-  await page.getByRole('heading',{name:'ProJED 本機開發'}).waitFor({state:'hidden',timeout:60000});
+  await page.getByRole('heading',{name:'ProJet 本機開發'}).waitFor({state:'hidden',timeout:60000});
   await page.reload();
   const response = await page.request.get(origin+'/api/v1/session');
   if (response.status() !== 200) throw Error('Reload lost local session.');

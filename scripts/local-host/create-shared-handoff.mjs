@@ -5,7 +5,7 @@ const root=resolve('output/local-host/shared-private');
 const save=(name,value)=>writeFileSync(join(root,name),JSON.stringify(value,null,2),{mode:0o600});
 const accountsFile=join(root,'accounts.json');
 if(!existsSync(accountsFile))save('accounts.json',[
-  ['admin','中央 ProJED 管理員',null],['viewer','中央 ProJED 唯讀','viewer'],['outsider','中央 ProJED 非成員',null],
+  ['admin','中央 ProJet 管理員',null],['viewer','中央 ProJet 唯讀','viewer'],['outsider','中央 ProJet 非成員',null],
 ].map(([key,label,role])=>({identitySubject:'dev021-projed-'+key,principalId:'dev021-projed-'+key,employeeId:'employee-dev021-projed-'+key,
   employeeId:'employee-dev021-projed-'+key,localUserId:randomUUID(),label,mappingRevision:'1',authEpoch:1,role})));
 const portalFile=join(root,'portal.json');

@@ -91,7 +91,7 @@ export function parseCentralProof(value: unknown, binding: CentralBinding): Cent
 }
 
 /** Exact parser for the separate local Google variant. It deliberately does not
- * translate identitySubject into ProJED's immutable googleSubject mapping key. */
+ * translate identitySubject into ProJet's immutable googleSubject mapping key. */
 export function parseLocalGoogleProof(value: unknown, binding: CentralBinding): LocalGoogleProof {
   if (!exact(value, ['contractVersion','issuer','audience','source','identity','mappingRevision',
     'authState','authenticatedAt','issuedAt','expiresAt','sourceSessionExpiresAt','sessionPolicy','googleProof','googleSubject','principalKind','authorization'])

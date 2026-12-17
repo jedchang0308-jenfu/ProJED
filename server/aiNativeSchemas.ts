@@ -141,5 +141,5 @@ export function operationGuidance(name:string):string{
     'invites.accept':'原始 invite token（16..512字元），需本人正常 Google/qualification 映射；不能以 email 或顯示名稱替代。',
   };
   if(name.startsWith('tracking.')&&!name.endsWith('.list'))return `先 tracking.list/tracking.staged.list/tasks.list 取得 sourcePlacementId（primary:<taskId> 或 tracking reference ID）、revision 與子樹。move/stage/delete 需完整 expectedSubtreeIds；move/place 需 targetBoardId/targetParentPlacementId；before/after 需 anchorPlacementId。內層 operationId UUID保持不變。${common}`;
-  return `${guide[name]??`ProJED 原生 ${name}；先用對應 list/read 取得原始 IDs 與完整欄位。`}${common}`;
+  return `${guide[name]??`ProJet 原生 ${name}；先用對應 list/read 取得原始 IDs 與完整欄位。`}${common}`;
 }

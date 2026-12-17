@@ -82,7 +82,7 @@ export function buildCalendarIcs(input: CalendarIcsInput): string {
   const nowStamp = stamp(input.now ?? new Date());
   for (const task of input.tasks) {
     const dateTypes = new Set(input.dateTypesByProjectId.get(task.projectId) ?? []);
-    const workspaceName = input.tenantNameById.get(task.tenantId) ?? 'ProJED';
+    const workspaceName = input.tenantNameById.get(task.tenantId) ?? 'ProJet';
     const projectName = input.projectNameById.get(task.projectId) ?? '';
     const assigneeId = task.assigneeIds[0];
     const assignee = assigneeId ? input.memberLabelById.get(`${task.tenantId}:${assigneeId}`) ?? assigneeId.slice(0, 8) : '未指派';
@@ -94,7 +94,7 @@ export function buildCalendarIcs(input: CalendarIcsInput): string {
     );
     const description = [task.description ?? '', '', `看板: ${projectName}`, `負責人: ${assignee}`, `狀態: ${task.status}`]
       .filter((line, index) => index !== 0 || line.trim() !== '');
-    if (url) description.push(`ProJED: ${url}`);
+    if (url) description.push(`ProJet: ${url}`);
     const events: Array<{ type: CalendarDateType; date: string; label: string }> = [];
     if (dateTypes.has('start_date') && task.startDate) events.push({ type: 'start_date', date: task.startDate, label: '開始' });
     if (dateTypes.has('due_date') && task.endDate) events.push({ type: 'due_date', date: task.endDate, label: '到期' });

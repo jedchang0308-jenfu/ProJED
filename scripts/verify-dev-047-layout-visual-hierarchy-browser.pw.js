@@ -12,7 +12,7 @@ async (page) => {
     id: 'local-test-user',
     uid: 'local-test-user',
     email: 'test@projed.local',
-    displayName: 'ProJED local QA',
+    displayName: 'ProJet local QA',
     createdAt: 1704067200000,
   };
 
@@ -24,7 +24,7 @@ async (page) => {
     order: 1,
     createdAt: 1704067200000,
     boards: [
-      { id: 'dev047-layout-board-a', title: 'ProJED 品質驗證測試看板', dependencies: [], order: 1, createdAt: 1704067200000 },
+      { id: 'dev047-layout-board-a', title: 'ProJet 品質驗證測試看板', dependencies: [], order: 1, createdAt: 1704067200000 },
     ],
   };
 

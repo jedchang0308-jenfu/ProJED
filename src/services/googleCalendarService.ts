@@ -5,7 +5,7 @@
  * 設計意圖 (Design Intent)：
  * 封裝所有 Google Calendar API v3 的操作邏輯，包括：
  * 1. OAuth Token 管理（取得、持久化、過期偵測）
- * 2. 日曆 CRUD（自動建立 "ProJED Tasks" 日曆）
+ * 2. 日曆 CRUD（自動建立 "ProJet Tasks" 日曆）
  * 3. 事件同步（全量差異同步 + 單筆即時同步）
  * 4. EVENT_ID_CACHE 狀態維護與資料扁平化。
  *
@@ -331,7 +331,7 @@ export const googleCalendarService = {
     const googleEvents = eventsResp.items || [];
     console.log(`✅ 讀取到 ${googleEvents.length} 個 Google Calendar 事件`);
 
-    // 建立 ProJED ID → Google Event 的對照表
+    // 建立 ProJet ID → Google Event 的對照表
     const googleEventMap = new Map<string, typeof googleEvents[0]>();
     googleEvents.forEach(e => {
       const projedId = getProjedIdFromDescription(e.description);
@@ -510,7 +510,7 @@ export const googleCalendarService = {
 
       return deleteEventById(existingEvent.id);
     } catch (error) {
-      console.warn('[Google Calendar] Failed to delete synced ProJED event:', error);
+      console.warn('[Google Calendar] Failed to delete synced ProJet event:', error);
       return false;
     }
   },

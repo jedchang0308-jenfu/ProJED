@@ -77,7 +77,7 @@ export interface PlatformPrincipalStateReader {
 /** A successful pinned native reader found no admitted identity. No identity
  * is synthesized, and dependency/shape failures never use this verdict. */
 export class PlatformPrincipalNotAdmittedError extends KernelError {
-  constructor() { super('ACCESS_DENIED', 'Principal is not admitted to ProJED', 403); }
+  constructor() { super('ACCESS_DENIED', 'Principal is not admitted to ProJet', 403); }
 }
 
 function unavailable(): never {

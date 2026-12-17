@@ -112,7 +112,7 @@ export function createLocalAuth(config: RuntimeConfig, database: RuntimeDatabase
     const previous = parseSessionCookie(request,cookieContext).sessionToken;
     const mode=eligibleMode;
     // Platform issues v2 only when its Portal profile allowlist enables this app.
-    // The allowlist belongs to Platform, never to a ProJED app environment file.
+    // The allowlist belongs to Platform, never to a ProJet app environment file.
     const persistent=Boolean(mode&&(!proof||proof.contractVersion==='jenfu.local-host-handoff.v2'));
     if(proof?.contractVersion==='jenfu.local-host-handoff.v2'&&!persistent)throw invalid();
     const exchangeExpiresAtMs=proof?Date.parse(proof.expiresAt):Date.now()+4*60*60*1000;

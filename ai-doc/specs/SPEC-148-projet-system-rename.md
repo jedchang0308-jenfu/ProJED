@@ -1,0 +1,21 @@
+# DEV-148 ProJet 全系統更名與相容遷移
+
+主控 ProJet · 2026-12-17 · 開發中，未發布。基準 ad526f58。沿用 [SPEC-145](SPEC-145-projet-seamless-rebrand.md) 的網址與資料保護，另行擴大技術識別碼遷移範圍。[分專案指令](DEV-148-handoffs.md)
+
+## 目標及邊界
+
+產品 ProJet／ProJet-快記（破界），代碼 projet，前綴 PROJET_。所有現行可遷移名稱均納入。保留網址的 host、path、查詢參數、callback、分享、邀請、圖示、訂閱、Git 入口與 PWA 安裝身分。不可變識別碼和歷史證據單列。不得全庫取代使用者文字，或把別名當作新帳號或額外授權。
+
+## 主控進度與依賴
+
+1. **已開始**。先修正 PWA bridge、AI 工具說明、登入錯誤、行事曆顯示與測試夾具。既有 PRODID、UID、X-PROJED、編輯器 namespace 及診斷 API 等待消費端驗證。執行 node --import tsx --test qa/dev-148/brand.test.mjs、node scripts/verify-dev-145-projet-rebrand.mjs、npm run verify:dev-144:unit、tsc --noEmit -p tsconfig.server.json。
+2. **基準待補**。正式 jenfu-platform-prod／jenfu_prod 的 PostgreSQL 17 管理面可見，備份與 PITR 已開，尚未演練。65 份 migration 不等同正式 ledger。唯讀列舉物件、角色／ACL、RLS、函式、動態 SQL、跨 schema 依賴、app_key 分布及相容讀者。以一致快照或增量水位比較各表主鍵集合、筆數、關聯、時間及內容摘要，不匯出私人資料。補 Firebase Hosting 403、歷史 GCP 用途、資源層 IAM 及 ERP 回報。
+3. **接收端先行**。等 Platform、OrgMaster 新版測試向量。舊／新讀寫端四種配對明列允許或拒絕。綁定身分、權限、撤權序號與操作 ID。新舊環境變數同值可共存，衝突停止啟動，不輸出值。同步 HTTP header、Cookie、AI、診斷、程式符號、檔名、CI、npm 名稱與現行文件。舊版仍使用時保留讀取能力。
+4. **資料與用戶端**。依角色分工新增 forward-only migration，先驗證舊程式仍能讀寫，禁止改已套用檔。處理 projed_core／projed_contract、角色、marker、函式和政策。瀏覽器逐帳號搬移 IndexedDB、草稿、錄音、偏好與快記。測容量不足、中斷重試、跨分頁衝突及舊備份匯入，驗證後才淘汰來源。Google 事件辨識 PROJED_ID，訂閱 UID 不得造成複製或刪除。驗證舊 PWA 原地升級、離線重連與分享。
+5. **雲端隔離演練**。保留 projed-prod 原入口。逐項規劃 17 個服務變數、Platform 七個設定、五個服務帳號、兩個自訂角色、兩組共六個 SQL 登入、migration 與 meeting jobs、音訊桶、映像庫、Secret 引用及排程。舊桶逐物件比對版本、摘要、讀取權限和增量，驗證既有播放。排程維持 PAUSED。盤點六個 probe jobs 與 projed-cc78d、projed-test、projed-485502、gen-lang-client-0565144420，先釐清 owner 和復原依賴。
+6. **正式切換未授權**。各 owner 回報版本、CI、契約、隔離復原及核准範圍後再安排。先接收端，後發送端，最後淘汰舊寫入。錯誤、資料差異、權限或效能異常立即停止擴大，保持舊契約與原資料，依已演練流程切回相容版本並核對增量。禁止 down migration 或重放未知結果。
+7. **工具與收尾**。核對 GitHub URL 保留能力再決定 repo 名稱。最後搬本機目錄、Codex、BAT、私人設定及工作樹。先查程序與路徑占用，比對前後 refs、HEAD、dirty/untracked 雜湊、Junction、雙向指標及啟動入口。不得影響其他工作階段。
+
+## 結案條件
+
+主控收齊每個 owner 回報，以相同版本驗證真人 Main／Quick、記住裝置、停權與跨站登出、AI 授權及操作去重、WBS 與任務清空重載、會議附件與錄音、排程、備份還原、行事曆、跨站權限與容量。重掃大小寫、檔名及部署資源。每項剩餘舊名註明必要性、責任方及退場條件。舊版本仍有讀者或任一必要案例未通過不得結案。

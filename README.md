@@ -1,6 +1,6 @@
-# ProJED
+# ProJet
 
-ProJED is a WBS/project planning application.
+ProJet is a WBS/project planning application.
 
 AI-facing project context, architecture rules, validation plans, and Supabase/Gemini migration notes are consolidated in `.ai-docs/`.
 
@@ -80,7 +80,7 @@ npm run dev:local joint -- --stop
 
 `npm run verify:dev-local` 以隔離 stub 驗無參數／solo／joint、實際 npm、Windows BAT、模式隔離、未知 owner／過期 instance 拒絕及正常關閉；不連日常 DB，不代表登入態驗收。此指令不代替日常 runtime 的登入驗收，主控已另完成下述 strict solo HTTP 驗收。
 
-外層 `C:\VIBE CODING\ProJED` 的同名 BAT 與 `npm run dev:local` 轉送內層，參數相同。
+請在專案根目錄執行同名 BAT 或 npm run dev:local。
 
 #### 主控 native solo 驗收交接
 

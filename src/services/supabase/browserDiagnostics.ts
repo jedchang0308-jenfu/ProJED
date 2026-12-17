@@ -239,5 +239,5 @@ export const installSupabaseBrowserDiagnostics = () => {
     runSmoke,
   };
 
-  console.info('[ProJED] Supabase browser diagnostics enabled.');
+  console.info('[ProJet] Supabase browser diagnostics enabled.');
 };

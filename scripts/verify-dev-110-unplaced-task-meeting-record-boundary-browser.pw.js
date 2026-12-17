@@ -52,7 +52,7 @@ async (page) => {
     const fixedTestEnvironment = page.getByRole('button', { name: 'T 使用固定測試環境' });
     if (await fixedTestEnvironment.count() > 0) {
       await fixedTestEnvironment.click();
-      await page.getByRole('heading', { name: 'ProJED 品質驗證測試看板' }).waitFor({ state: 'visible', timeout: 10000 });
+      await page.getByRole('heading', { name: 'ProJet 品質驗證測試看板' }).waitFor({ state: 'visible', timeout: 10000 });
       await page.waitForTimeout(500);
     }
     await page.evaluate(({ account, workspace, unplacedTask }) => {
