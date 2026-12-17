@@ -115,6 +115,18 @@ try {
           };
           try { await reject(); } finally { IDBObjectStore.prototype.add=add; }
           (await wait(indexedDB.open(old,1))).close();
+          if (mode==='interrupt') {
+            const transaction=IDBDatabase.prototype.transaction;
+            IDBDatabase.prototype.transaction=function(...args) {
+              if(this.name===name && args[1]==='readwrite') throw new DOMException('full','QuotaExceededError');
+              return transaction.apply(this,args);
+            };
+            let failed=false;
+            try { (await window.storage.openDraftStorage(name)).close(); }
+            catch (error) { failed=error.message==='PROJET_DRAFT_MIGRATION_INCOMPLETE'; }
+            finally { IDBDatabase.prototype.transaction=transaction; }
+            check(failed,'must not write legacy after staging');
+          }
         }
         const [a,b] = await Promise.all([openProJetDrafts(name),openProJetDrafts(name)]);
         b.close();

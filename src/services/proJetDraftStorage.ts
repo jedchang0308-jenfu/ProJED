@@ -104,9 +104,23 @@ export async function openDraftStorage(name: DraftDb): Promise<IDBDatabase> {
     legacy.onupgradeneeded = () => legacy.transaction?.abort();
     const db = await request(legacy);
     db.onversionchange = () => db.close();
-    if (Object.keys(draftStores[name]).every(key => db.objectStoreNames.contains(key))) return db;
-    db.close();
-    throw error;
+    try {
+      const stores = Object.keys(draftStores[name]);
+      if (!stores.every(key => db.objectStoreNames.contains(key))) throw error;
+      // Hold v1 open during inspection so no upgrader can stage a copy between
+      // checking the destination and handing the connection to the caller.
+      const target = await destination(name);
+      try {
+        const keys = [...stores, META];
+        const tx = target.transaction(keys);
+        const counts = await Promise.all(keys.map(key => request(tx.objectStore(key).count())));
+        if (counts.some(count => count !== 0)) throw fail();
+      } finally { target.close(); }
+      return db;
+    } catch (failure) {
+      db.close();
+      throw failure;
+    }
   }
 }
 
