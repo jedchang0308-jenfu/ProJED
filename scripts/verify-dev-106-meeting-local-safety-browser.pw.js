@@ -33,7 +33,8 @@ async (page) => {
     const sessionKeys = Object.keys(sessionStorage).filter(key => key.startsWith('projed:meeting-draft-recovery:v1:'));
     const indexedDbScopes = await new Promise(resolve => {
       if (typeof indexedDB === 'undefined') return resolve([]);
-      const request = indexedDB.open('projed-draft-recovery', 1);
+      const request = indexedDB.open('projet-draft-recovery', 1);
+      request.onupgradeneeded = () => request.transaction.abort();
       request.onerror = () => resolve([]);
       request.onsuccess = () => {
         const database = request.result;
@@ -90,11 +91,8 @@ async (page) => {
     await page.evaluate(async () => {
       if (typeof indexedDB === 'undefined') return;
       await new Promise(resolve => {
-        const request = indexedDB.open('projed-draft-recovery', 1);
-        request.onupgradeneeded = () => {
-          const database = request.result;
-          if (!database.objectStoreNames.contains('meeting-drafts')) database.createObjectStore('meeting-drafts', { keyPath: 'scopeKey' });
-        };
+        const request = indexedDB.open('projet-draft-recovery', 1);
+        request.onupgradeneeded = () => request.transaction.abort();
         request.onerror = () => resolve(false);
         request.onsuccess = () => {
           const database = request.result;

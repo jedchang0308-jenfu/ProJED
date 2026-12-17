@@ -1,7 +1,8 @@
+import { openDraftStorage } from './proJetDraftStorage';
 import type { MeetingDraftRecoverySnapshot, MeetingDraftRecoverySnapshotV2 } from '../types';
 import { isRecordSessionLogout } from './recordSessionProtection';
 
-export const MEETING_DRAFT_RECOVERY_DB_NAME = 'projed-draft-recovery';
+export const MEETING_DRAFT_RECOVERY_DB_NAME = 'projet-draft-recovery';
 export const MEETING_DRAFT_RECOVERY_STORE_NAME = 'meeting-drafts';
 export const MEETING_DRAFT_RECOVERY_DB_VERSION = 1;
 export const MEETING_DRAFT_RECOVERY_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -93,31 +94,7 @@ export const saveEmergencyMeetingDraftSnapshot = (snapshot: MeetingDraftRecovery
 
 const openRecoveryDatabase = (): Promise<IDBDatabase | null> => {
   if (!canUseBrowserStorage() || typeof indexedDB === 'undefined') return Promise.resolve(null);
-  return new Promise(resolve => {
-    let settled = false;
-    const settle = (database: IDBDatabase | null) => {
-      if (settled) {
-        if (database) database.close();
-        return;
-      }
-      settled = true;
-      resolve(database);
-    };
-    try {
-      const request = indexedDB.open(MEETING_DRAFT_RECOVERY_DB_NAME, MEETING_DRAFT_RECOVERY_DB_VERSION);
-      request.onupgradeneeded = () => {
-        const database = request.result;
-        if (!database.objectStoreNames.contains(MEETING_DRAFT_RECOVERY_STORE_NAME)) {
-          database.createObjectStore(MEETING_DRAFT_RECOVERY_STORE_NAME, { keyPath: 'scopeKey' });
-        }
-      };
-      request.onsuccess = () => settle(request.result);
-      request.onerror = () => settle(null);
-      request.onblocked = () => settle(null);
-    } catch {
-      settle(null);
-    }
-  });
+  return openDraftStorage(MEETING_DRAFT_RECOVERY_DB_NAME).catch(() => null);
 };
 
 const withStore = async <T>(

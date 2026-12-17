@@ -1,3 +1,4 @@
+import { openDraftStorage } from './proJetDraftStorage';
 import { taskNoteSnapshotFromNode } from '../utils/taskNotePersistence';
 import type { TaskDetailNote, TaskNotePersistenceSnapshot, TaskNode } from '../types';
 import { TASK_DETAILS_DRAFT_KEYS, taskDetailsFieldsFromNode, taskDetailsFieldEqual, type TaskDetailsFields } from '../components/taskDetailsDraft';
@@ -17,21 +18,14 @@ export type TaskDetailsLocalDraft = TaskDetailsDraftScope & {
   failure?: TaskDetailsSaveFailure;
 };
 
-const DB_NAME = 'projed-task-detail-drafts-v1';
+const DB_NAME = 'projet-task-detail-drafts-v1';
 const STORE = 'drafts';
 const matchesScope = (draft: TaskDetailsDraftScope, scope: TaskDetailsDraftScope) =>
   draft.accountId === scope.accountId && draft.workspaceId === scope.workspaceId
   && draft.boardId === scope.boardId && draft.taskId === scope.taskId;
 
 const transact = async <T>(mode: IDBTransactionMode, action: (store: IDBObjectStore) => IDBRequest<T>) => {
-  const open = indexedDB.open(DB_NAME, 1);
-  const db = await new Promise<IDBDatabase>((resolve, reject) => {
-    open.onupgradeneeded = () => open.result.createObjectStore(STORE, { keyPath: 'key' });
-    open.onsuccess = () => resolve(open.result);
-    open.onerror = () => reject(open.error);
-    open.onblocked = () => reject(new Error('LOCAL_DRAFT_STORAGE_BLOCKED'));
-  });
-  db.onversionchange = () => db.close();
+  const db = await openDraftStorage(DB_NAME);
   try {
     return await new Promise<T>((resolve, reject) => {
       const tx = db.transaction(STORE, mode);

@@ -1,3 +1,4 @@
+import { openDraftStorage } from '../../services/proJetDraftStorage';
 import type { MeetingAudioSegmentManifest, MeetingPointerInterval } from './meetingAnalysisContract';
 import {
   isMeetingAudioOutboxScope,
@@ -10,7 +11,7 @@ import {
 
 export type { MeetingAudioOutboxScope } from './meetingCaptureBinding';
 
-const DB_NAME = 'projed-dev123-meeting-audio';
+const DB_NAME = 'projet-dev123-meeting-audio';
 const STORE_NAME = 'segments';
 const POINTER_STORE_NAME = 'pointers';
 
@@ -30,20 +31,7 @@ export type StoredPointerBatch = {
   createdAt: number;
 };
 
-const openDb = (): Promise<IDBDatabase> => new Promise((resolve, reject) => {
-  if (typeof indexedDB === 'undefined') {
-    reject(new Error('IndexedDB unavailable; audio capture cannot continue safely.'));
-    return;
-  }
-  const request = indexedDB.open(DB_NAME, 1);
-  request.onupgradeneeded = () => {
-    const db = request.result;
-    if (!db.objectStoreNames.contains(STORE_NAME)) db.createObjectStore(STORE_NAME, { keyPath: 'key' });
-    if (!db.objectStoreNames.contains(POINTER_STORE_NAME)) db.createObjectStore(POINTER_STORE_NAME, { keyPath: 'key' });
-  };
-  request.onsuccess = () => resolve(request.result);
-  request.onerror = () => reject(request.error ?? new Error('Unable to open audio outbox.'));
-});
+const openDb = () => openDraftStorage(DB_NAME);
 
 type TransactionSetup<T> = (
   store: IDBObjectStore,
