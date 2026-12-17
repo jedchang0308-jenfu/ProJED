@@ -2255,7 +2255,8 @@ export const supabaseBackupService: BackupBackendAdapter = {
       target_tenant_id: tenantId,
       target_project_id: projectId,
       import_mode: request.mode,
-      backup_package: toJson(request.package),
+      // The historical Supabase RPC validates the original wire discriminator.
+      backup_package: toJson({ ...request.package, format: 'projed-backup' }),
     });
     if (error) throw mapBackupRpcError(error);
     return parseBackupPlan(request, data);
@@ -2271,7 +2272,8 @@ export const supabaseBackupService: BackupBackendAdapter = {
       target_tenant_id: tenantId,
       target_project_id: projectId,
       import_mode: request.plan.mode,
-      backup_package: toJson(request.package),
+      // The historical Supabase RPC validates the original wire discriminator.
+      backup_package: toJson({ ...request.package, format: 'projed-backup' }),
       target_board_title: request.newBoardTitle?.trim() || request.package.payload.board.title,
       execution_id: request.plan.executionId,
       expected_target_fingerprint: request.plan.expectedTargetFingerprint,

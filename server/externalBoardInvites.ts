@@ -1,3 +1,4 @@
+import { proJetSetting } from './proJetSetting.js';
 import type { ActorQueryPort, ServerActorV1 } from './actorTransaction.js';
 import { KernelError } from './errors.js';
 import { createServiceIdentityTokenProvider } from './serviceIdentityToken.js';
@@ -28,7 +29,7 @@ const NATIVE_PATH='/api/internal/projed-external-requests/v1';
 const LOCAL_ORIGIN='http://localhost:12123';
 function nativeTransport(tokenFor:(audience:string)=>Promise<string>,fetchImpl:typeof fetch,env:NodeJS.ProcessEnv){
   const local=env.PORTAL_AI_ENVIRONMENT==='local';
-  const origin=env.PROJED_EXTERNAL_INVITATION_ORIGIN??(local?'':ORGMASTER_ORIGIN);
+  const origin=proJetSetting(env, 'EXTERNAL_INVITATION_ORIGIN')??(local?'':ORGMASTER_ORIGIN);
   if(local?(origin!==LOCAL_ORIGIN||Boolean(env.K_SERVICE)||!env.JENFU_AI_LOCAL_WORKLOAD_PRIVATE_KEY):origin!==ORGMASTER_ORIGIN)
     throw new KernelError('CONFIG_INVALID','External invitation transport configuration is invalid',503);
   return async(path:string,notification:ExternalInvitationNotification)=>{

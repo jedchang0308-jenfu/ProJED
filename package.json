@@ -1,5 +1,5 @@
 {
-  "name": "tmp-init",
+  "name": "projet",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -9,6 +9,7 @@
   },
   "scripts": {
     "verify:dev-144:typecheck": "tsc -p tsconfig.dev144.json --noEmit",
+    "verify:dev-148": "node --import tsx --test qa/dev-148/*.mjs qa/dev-139/s3/backupContract.test.ts && node scripts/verify-dev-145-projet-rebrand.mjs && node scripts/verify-dev-047-backup-package-contract.mjs",
     "verify:dev-144:unit": "tsx --test qa/dev-144/*.test.ts",
     "verify:dev-144:pg": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File qa/dev-139/s3/verify-isolated.ps1 -AiOnly",
     "verify:dev-144:effects": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File qa/dev-139/s3/verify-isolated.ps1 -AiEffectsOnly",

@@ -1,3 +1,4 @@
+import { proJetSetting } from './proJetSetting.js';
 import {readFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import {loadRuntimeConfig,sha256} from './config.js';
@@ -47,7 +48,7 @@ export async function meetingAsrJobMain(args:readonly string[]=process.argv.slic
     if(config.binding.migrationSha256[path]!==checksum)throw new KernelError('CONFIG_INVALID','Migration source changed');
     return {version,checksum};
   });
-  const configuredBucket=process.env.PROJED_MEETING_AUDIO_BUCKET;
+  const configuredBucket=proJetSetting(process.env, 'MEETING_AUDIO_BUCKET');
   const getAccessToken=createServiceAccessTokenProvider();
   const controller=new AbortController();
   const stop=()=>controller.abort();

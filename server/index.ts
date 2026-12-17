@@ -1,3 +1,4 @@
+import { proJetSetting } from './proJetSetting.js';
 import { readFileSync } from 'node:fs';
 
 import { loadRuntimeConfig, sha256 } from './config.js';
@@ -42,10 +43,10 @@ async function main(): Promise<void> {
       getAccessToken:createServiceAccessTokenProvider()}),
     meetingSynthesisProvider,
     meetingSynthesisModel:'gemini-3.5-flash',
-    meetingUploads:createQualifiedMeetingUploadRepository(CURRENT_MEETING_ASR_BINDING,process.env.PROJED_MEETING_AUDIO_BUCKET),
+    meetingUploads:createQualifiedMeetingUploadRepository(CURRENT_MEETING_ASR_BINDING,proJetSetting(process.env, 'MEETING_AUDIO_BUCKET')),
     meetingJobDispatcher:CURRENT_MEETING_JOB_BINDING===null?undefined
       :createMeetingJobDispatcher(CURRENT_MEETING_JOB_BINDING,{getAccessToken:createServiceAccessTokenProvider()}),
-    meetingAudioStorage:createManagedMeetingAudioStorage(process.env.PROJED_MEETING_AUDIO_BUCKET,createServiceAccessTokenProvider()),
+    meetingAudioStorage:createManagedMeetingAudioStorage(proJetSetting(process.env, 'MEETING_AUDIO_BUCKET'),createServiceAccessTokenProvider()),
   });
   const address = await http.listen();
   console.log(JSON.stringify({ event: 'projed_kernel_ready', entry: config.entry, host: address.host, port: address.port }));

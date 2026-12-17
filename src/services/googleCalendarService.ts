@@ -122,7 +122,7 @@ function clearEventIdCache(): void {
   localStorage.removeItem(EVENT_ID_CACHE_KEY);
 }
 
-function getProjedIdFromDescription(description?: string): string | null {
+function getProJetIdFromDescription(description?: string): string | null {
   const match = description?.match(/(?:^|\n)PROJED_ID:\s*(\S+)/);
   return match?.[1] || null;
 }
@@ -231,7 +231,9 @@ function formatItemToEvent(item: SyncableItem): GoogleCalendarEvent {
       '',
       '---',
       `🔗 在 ProJet 查看: ${deepLink}`,
+      // Legacy clients use this marker to identify updates and deletions.
       `PROJED_ID: ${item.id}`,
+      `PROJET_ID: ${item.id}`,
     ].join('\n'),
     start: { date: targetDate },
     end: { date: targetDateExclusive },
@@ -334,9 +336,9 @@ export const googleCalendarService = {
     // 建立 ProJet ID → Google Event 的對照表
     const googleEventMap = new Map<string, typeof googleEvents[0]>();
     googleEvents.forEach(e => {
-      const projedId = getProjedIdFromDescription(e.description);
-      if (projedId) {
-        googleEventMap.set(projedId, e);
+      const proJetId = getProJetIdFromDescription(e.description);
+      if (proJetId) {
+        googleEventMap.set(proJetId, e);
       }
     });
 
@@ -386,14 +388,14 @@ export const googleCalendarService = {
     }
 
     // 3. 刪除多餘的事件
-    for (const [projedId, gEvent] of googleEventMap.entries()) {
-      if (!syncedIds.has(projedId)) {
+    for (const [proJetId, gEvent] of googleEventMap.entries()) {
+      if (!syncedIds.has(proJetId)) {
         try {
           await apiCall(
             `/calendars/${encodedCalId}/events/${gEvent.id}`, 'DELETE'
           );
           result.deleted++;
-          delete updatedCache[projedId];
+          delete updatedCache[proJetId];
         } catch (e) {
           console.warn('刪除失敗:', e);
         }
@@ -435,7 +437,7 @@ export const googleCalendarService = {
         `/calendars/${encodedCalId}/events?maxResults=2500&singleEvents=true`
       );
       const existingEvent = (eventsResp.items || []).find(
-        e => getProjedIdFromDescription(e.description) === item.id
+        e => getProJetIdFromDescription(e.description) === item.id
       );
 
       if (existingEvent) {
@@ -499,7 +501,7 @@ export const googleCalendarService = {
         `/calendars/${encodedCalId}/events?maxResults=2500&singleEvents=true`
       );
       const existingEvent = (eventsResp.items || []).find(
-        e => getProjedIdFromDescription(e.description) === itemId
+        e => getProJetIdFromDescription(e.description) === itemId
       );
 
       if (!existingEvent) {

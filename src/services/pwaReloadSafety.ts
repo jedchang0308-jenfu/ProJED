@@ -1,3 +1,4 @@
+import { readNavigation } from '../utils/proJetPreferences';
 import {
   getPwaReloadSafetyOwnerManifest,
   type PwaReloadSurface,
@@ -178,7 +179,7 @@ const validateViewIntent = (view: PwaReloadSurface | null) => {
   if (localView) return !view || localView === view;
   if (!view || typeof localStorage === 'undefined') return true;
   try {
-    return localStorage.getItem('projed-last-view') === view;
+    return readNavigation('projet-last-view') === view;
   } catch {
     return false;
   }

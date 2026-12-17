@@ -1,3 +1,4 @@
+import { proJetSetting } from './proJetSetting.js';
 import { createHash } from 'node:crypto';
 import { readFileSync, realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -248,16 +249,16 @@ export function loadRuntimeConfig(
     throw new KernelError('CONFIG_INVALID', 'Runtime config options are invalid');
   }
   const managedJobTransport = options.managedJob === true;
-  if (env.PROJED_ENV !== 'disposable' && env.PROJED_ENV !== 'managed') {
+  const runtimeEnvironment = proJetSetting(env, 'ENV');
+  if (runtimeEnvironment !== 'disposable' && runtimeEnvironment !== 'managed') {
     throw new KernelError('CONFIG_INVALID', 'PROJED_ENV must be disposable or managed');
   }
-  const runtimeEnvironment = env.PROJED_ENV;
-  const entry = env.PROJED_APP_ENTRY;
+  const entry = proJetSetting(env, 'APP_ENTRY');
   if (entry !== 'main' && entry !== 'quick') throw new KernelError('CONFIG_INVALID', 'PROJED_APP_ENTRY must be main or quick');
   if (managedJobTransport && (runtimeEnvironment !== 'managed' || entry !== 'main')) {
     throw new KernelError('CONFIG_INVALID', 'Managed Job transport requires the managed main entry');
   }
-  const profilePath = resolve(env.PROJED_SOURCE_PROFILE
+  const profilePath = resolve(proJetSetting(env, 'SOURCE_PROFILE')
     ?? (runtimeEnvironment === 'managed'
       ? 'config/dev-139/s3-managed.profile.json'
       : 'config/dev-139/s1-disposable.profile.json'));
@@ -265,8 +266,8 @@ export function loadRuntimeConfig(
   if (loaded.profile.environment !== runtimeEnvironment) {
     throw new KernelError('CONFIG_INVALID', 'Runtime environment does not match the source profile');
   }
-  const bindingFile = env.PROJED_RUNTIME_BINDING_FILE?.trim();
-  const bindingJson = env.PROJED_RUNTIME_BINDING_JSON?.trim();
+  const bindingFile = proJetSetting(env, 'RUNTIME_BINDING_FILE')?.trim();
+  const bindingJson = proJetSetting(env, 'RUNTIME_BINDING_JSON')?.trim();
   if (Boolean(bindingFile) === Boolean(bindingJson)) {
     throw new KernelError('CONFIG_INVALID', 'Provide exactly one runtime binding source');
   }
@@ -281,7 +282,7 @@ export function loadRuntimeConfig(
     catch (error) { throw new KernelError('CONFIG_INVALID', 'Cannot read inline runtime binding', 500, { cause: error }); }
   }
   validateRuntimeBinding(binding, loaded.profile, loaded.sha256);
-  const databaseUrl = env.PROJED_DATABASE_URL ?? '';
+  const databaseUrl = proJetSetting(env, 'DATABASE_URL') ?? '';
   if (managedJobTransport) {
     try { validateManagedRuntimeJobDatabaseUrl(databaseUrl, binding); }
     catch { throw new KernelError('CONFIG_INVALID', 'Database URL is outside its managed Job binding'); }
@@ -290,13 +291,14 @@ export function loadRuntimeConfig(
   }
   const port = env.PORT === undefined ? 0 : Number(env.PORT);
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new KernelError('CONFIG_INVALID', 'PORT is invalid');
-  const host = runtimeEnvironment === 'managed' || env.PROJED_RUNTIME_MODE === 'cloud-run-config'
+  const host = runtimeEnvironment === 'managed' || proJetSetting(env, 'RUNTIME_MODE') === 'cloud-run-config'
     ? loaded.profile.runtime.cloudRunBindHost
     : loaded.profile.runtime.bindHost;
   let publicAppUrl: string | undefined;
-  if (env.PROJED_PUBLIC_APP_URL?.trim()) {
+  const publicUrl = proJetSetting(env, 'PUBLIC_APP_URL')?.trim();
+  if (publicUrl) {
     let parsed: URL;
-    try { parsed = new URL(env.PROJED_PUBLIC_APP_URL.trim()); }
+    try { parsed = new URL(publicUrl); }
     catch (error) { throw new KernelError('CONFIG_INVALID', 'PROJED_PUBLIC_APP_URL is invalid', 500, { cause: error }); }
     if ((parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(parsed.hostname)))
         || parsed.username || parsed.password || parsed.search || parsed.hash) {

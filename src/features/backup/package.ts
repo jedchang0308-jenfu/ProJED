@@ -763,7 +763,7 @@ export const validateBackupPayload = (payload: BackupPayloadV2): void => {
 
 const parseV2Package = async (value: Record<string, unknown>): Promise<BackupPackageV2> => {
   const inputSchemaVersion = value.schemaVersion;
-  if (value.format !== BACKUP_FORMAT || (inputSchemaVersion !== 2 && inputSchemaVersion !== BACKUP_SCHEMA_VERSION)) {
+  if ((value.format !== BACKUP_FORMAT && value.format !== 'projed-backup') || (inputSchemaVersion !== 2 && inputSchemaVersion !== BACKUP_SCHEMA_VERSION)) {
     throw new BackupError('UNSUPPORTED_VERSION', `不支援的備份格式或版本：${String(value.schemaVersion ?? value.format ?? 'unknown')}。`);
   }
   if (!isRecord(value.source) || !isRecord(value.manifest) || !isRecord(value.scope)) {
@@ -979,7 +979,7 @@ export const inspectBackupText = async (text: string): Promise<BackupInspection>
     throw new BackupError('INVALID_FILE', '檔案不是有效的 JSON 備份。');
   }
   if (!isRecord(parsed)) throw new BackupError('INVALID_FILE', '備份最外層格式不正確。');
-  if (parsed.format === BACKUP_FORMAT || 'schemaVersion' in parsed) {
+  if (parsed.format === BACKUP_FORMAT || parsed.format === 'projed-backup' || 'schemaVersion' in parsed) {
     const packageValue = await parseV2Package(parsed);
     return {
       package: packageValue,
@@ -1032,5 +1032,5 @@ export const buildBackupFilename = (
   segments.push(sanitizeFilenameSegment(packageValue.payload.board.title, 'board', 40));
   segments.push(formatBackupFilenameTimestamp(packageValue.createdAt));
   if (options.includeBoardId) segments.push(shortBoardId(packageValue.source.boardId));
-  return `projed-${segments.join('_')}.backup.json`;
+  return `projet-${segments.join('_')}.backup.json`;
 };

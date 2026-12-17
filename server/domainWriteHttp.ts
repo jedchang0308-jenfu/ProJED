@@ -1,3 +1,4 @@
+import { proJetSetting } from './proJetSetting.js';
 import type { IncomingMessage } from 'node:http';
 
 import { runActorTransaction } from './actorTransaction.js';
@@ -109,7 +110,7 @@ function errorResult(
   const kernelError = taskDetailsWrite ? asDatabaseTimeoutError(error) : asKernelError(error);
   const details = kernelError instanceof TaskValidationError ? kernelError.details : undefined;
   if (taskDetailsWrite || operation === 'task-batch' || details) {
-    const revision = process.env.K_REVISION ?? process.env.PROJED_RELEASE_ID;
+    const revision = process.env.K_REVISION ?? proJetSetting(process.env, 'RELEASE_ID');
     console.warn(JSON.stringify({
       event: 'task_details_sync_failed', requestId, operation, code: kernelError.code, status: kernelError.httpStatus,
       version: revision && /^[A-Za-z0-9._-]{1,96}$/.test(revision) ? revision : 'unknown',

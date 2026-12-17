@@ -15,7 +15,7 @@ import {
 import { KernelError, type KernelErrorCode } from './errors.js';
 import { TaskTrackingRepository } from './taskTracking.js';
 
-const BACKUP_FORMAT = 'projed-backup';
+const BACKUP_FORMAT = 'projet-backup';
 const BACKUP_SCHEMA_VERSION = 3;
 const BACKUP_MAX_TASKS = 10_000;
 const BACKUP_MAX_DEPENDENCIES = 30_000;
@@ -315,7 +315,7 @@ function sha256(value: string): string {
 export function parseBackupPackage(value: unknown): BackupPackage {
   const input = record(value, 'backup package');
   const schemaVersion = input.schemaVersion;
-  if (input.format !== BACKUP_FORMAT || (schemaVersion !== 2 && schemaVersion !== BACKUP_SCHEMA_VERSION)) {
+  if ((input.format !== BACKUP_FORMAT && input.format !== 'projed-backup') || (schemaVersion !== 2 && schemaVersion !== BACKUP_SCHEMA_VERSION)) {
     backupError('UNSUPPORTED_VERSION', 'backup version is unsupported');
   }
   const source = record(input.source, 'backup source');

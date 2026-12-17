@@ -1,3 +1,4 @@
+import { proJetSetting } from './proJetSetting.js';
 import type {IncomingMessage} from 'node:http';
 import {randomUUID} from 'node:crypto';
 import {createRemoteJWKSet,jwtVerify,type JWTVerifyGetKey} from 'jose';
@@ -10,13 +11,13 @@ import {createServiceIdentityTokenProvider} from './serviceIdentityToken.js';
 export async function verifyGoogleAiWorkload(token:string,getKey:JWTVerifyGetKey,env:NodeJS.ProcessEnv,origin:string) {
   const {payload}=await jwtVerify(token,getKey,{algorithms:['RS256'],issuer:['https://accounts.google.com','accounts.google.com'],audience:origin,
     requiredClaims:['iss','sub','aud','iat','exp','email','email_verified'],maxTokenAge:'1h'});
-  if(payload.sub!==text(env.PROJED_AI_PLATFORM_SERVICE_SUBJECT)||payload.email!==text(env.PROJED_AI_PLATFORM_SERVICE_EMAIL)
+  if(payload.sub!==text(proJetSetting(env, 'AI_PLATFORM_SERVICE_SUBJECT'))||payload.email!==text(proJetSetting(env, 'AI_PLATFORM_SERVICE_EMAIL'))
     ||payload.email_verified!==true||payload.aud!==origin)throw Error('Workload identity mismatch');
 }
 
 export function createAiTransport(env: NodeJS.ProcessEnv,origin:string) {
   const environment=env.PORTAL_AI_ENVIRONMENT ?? 'production';
-  const platformOrigin=text(env.PROJED_AI_PLATFORM_ORIGIN);
+  const platformOrigin=text(proJetSetting(env, 'AI_PLATFORM_ORIGIN'));
   const local=environment==='local';
   const validOrigin=(value:string)=>{
     const u=new URL(value);

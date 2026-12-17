@@ -1,3 +1,4 @@
+import { readNavigation } from '../utils/proJetPreferences';
 import { Workbox } from 'workbox-window';
 import {
   claimPwaUpdateTransaction,
@@ -1414,7 +1415,7 @@ const getCurrentViewIntent = (): ViewMode | 'quick-task' | null => {
   if (/^\/quick-task(?:\/|$)/.test(window.location.pathname)) return 'quick-task';
   if (typeof localStorage === 'undefined') return null;
   try {
-    const value = localStorage.getItem('projed-last-view');
+    const value = readNavigation('projet-last-view');
     return value && ['home', 'list', 'mindmap', 'board', 'goal', 'gantt', 'calendar', 'records', 'calendar_subscriptions', 'settings', 'recycle_bin'].includes(value)
       ? value as ViewMode
       : null;
