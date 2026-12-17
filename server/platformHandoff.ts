@@ -149,10 +149,17 @@ function validHttpsIdentityIssuer(value: unknown): value is string {
   }
 }
 
-function validBinding(binding: PlatformHandoffBinding, environment: PlatformHandoffClientConfig['environment']): boolean {
+export type ProJetHandoffBindingV7 = Omit<PlatformHandoffBinding, 'contractVersion' | 'audience'> & {
+  readonly contractVersion: 'jenfu.sso-handoff.v7';
+  readonly audience: 'projet';
+};
+
+function validBinding(binding: PlatformHandoffBinding | ProJetHandoffBindingV7,
+  environment: PlatformHandoffClientConfig['environment'], candidate = false): boolean {
   if (!isRecord(binding as unknown as Record<string, unknown>)
       || !exactKeys(binding as unknown as Record<string, unknown>, ['contractVersion', 'manifestSha256', 'issuer', 'audience'])
-      || binding.contractVersion !== 'jenfu.sso-handoff.v4' || binding.audience !== 'projed'
+      || binding.contractVersion !== (candidate ? 'jenfu.sso-handoff.v7' : 'jenfu.sso-handoff.v4')
+      || binding.audience !== (candidate ? 'projet' : 'projed')
       || !SHA256_RE.test(binding.manifestSha256)) return false;
   try {
     const url = new URL(binding.issuer);
@@ -177,6 +184,20 @@ export function parsePlatformHandoffV4(
 ): PlatformHandoffV4 {
   if ((environment !== 'production' && environment !== 'development' && environment !== 'test')
       || !validBinding(binding, environment)) failContract();
+  return Object.freeze({ ...parseHandoffBody(input, binding, nowMs),
+    contractVersion: 'jenfu.sso-handoff.v4', audience: 'projed' });
+}
+
+// Candidate decoder for isolated interoperability tests. No production pins,
+// session creation or automatic fallback to the v4 exchange.
+export function parseProJetCandidateV7(input: unknown, binding: ProJetHandoffBindingV7, nowMs: number) {
+  if (process.env.NODE_ENV === 'production' || !validBinding(binding, 'test', true)) failContract();
+  return Object.freeze({ ...parseHandoffBody(input, binding, nowMs),
+    contractVersion: 'jenfu.sso-handoff.v7' as const, audience: 'projet' as const });
+}
+
+function parseHandoffBody(input: unknown, binding: PlatformHandoffBinding | ProJetHandoffBindingV7,
+  nowMs: number): Omit<PlatformHandoffV4, 'contractVersion' | 'audience'> {
   if (!Number.isSafeInteger(nowMs) || nowMs < 0 || !isRecord(input)
       || !exactKeys(input, ['contractVersion', 'issuer', 'audience', 'identity', 'authentication', 'authState', 'mappingRevision', 'sourceSessionExpiresAt', 'issuedAt', 'expiresAt'])) {
     failIdentity();
@@ -242,9 +263,7 @@ export function parsePlatformHandoffV4(
   }
 
   return Object.freeze({
-    contractVersion: 'jenfu.sso-handoff.v4',
     issuer: binding.issuer,
-    audience: 'projed',
     identity: Object.freeze({
       identityIssuer: identity.identityIssuer,
       identitySubject: identity.identitySubject,

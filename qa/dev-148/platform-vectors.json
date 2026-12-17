@@ -1,0 +1,50 @@
+[
+  {
+    "contractVersion": "jenfu.sso-handoff.v4",
+    "clientId": "projed",
+    "audience": "projed",
+    "accept": true
+  },
+  {
+    "contractVersion": "jenfu.sso-handoff.v4",
+    "clientId": "projed",
+    "audience": "projet",
+    "accept": false
+  },
+  {
+    "contractVersion": "jenfu.sso-handoff.v4",
+    "clientId": "projet",
+    "audience": "projed",
+    "accept": false
+  },
+  {
+    "contractVersion": "jenfu.sso-handoff.v4",
+    "clientId": "projet",
+    "audience": "projet",
+    "accept": false
+  },
+  {
+    "contractVersion": "jenfu.sso-handoff.v7",
+    "clientId": "projed",
+    "audience": "projed",
+    "accept": false
+  },
+  {
+    "contractVersion": "jenfu.sso-handoff.v7",
+    "clientId": "projed",
+    "audience": "projet",
+    "accept": false
+  },
+  {
+    "contractVersion": "jenfu.sso-handoff.v7",
+    "clientId": "projet",
+    "audience": "projed",
+    "accept": false
+  },
+  {
+    "contractVersion": "jenfu.sso-handoff.v7",
+    "clientId": "projet",
+    "audience": "projet",
+    "accept": true
+  }
+]
