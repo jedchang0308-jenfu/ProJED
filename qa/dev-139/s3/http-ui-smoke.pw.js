@@ -146,7 +146,7 @@ async (page) => {
     assert(onlyInPersonalWorkbench && !(await canvas.innerText()).includes('B secret'),
       'owner-only task appeared outside the personal workbench');
   };
-  const openPermissions = async target => {
+  const openSettings = async target => {
     // SettingsView is lazy: after reload its root can still be absent even
     // though the persisted view already makes this menu action "return to board".
     const menu = target.locator('[data-app-more-menu="true"]');
@@ -160,6 +160,14 @@ async (page) => {
       await settingsAction.click();
     }
     await target.locator('[data-settings-view="true"]').waitFor({ state: 'visible' });
+  };
+  const openWorkspaceManager = async target => {
+    await openSettings(target);
+    await target.getByRole('button', { name: '工作區管理', exact: true }).click();
+    await target.locator('[data-sidebar-panel="expanded"][data-manage="true"]').waitFor();
+  };
+  const openPermissions = async target => {
+    await openSettings(target);
     await target.locator('[data-settings-section-tab="permissions"]').click();
     await target.locator('[data-board-permission-settings]').waitFor({ state: 'visible' });
   };
@@ -185,7 +193,7 @@ async (page) => {
     let bodyText = await page.locator('body').innerText();
     assert(bodyText.includes('Shared board'), 'board title is missing from the normal UI', { bodyText: bodyText.slice(0, 1200) });
     assert(bodyText.includes('Shared parent'), 'task title is missing from the normal UI', { bodyText: bodyText.slice(0, 1200) });
-    assert(!bodyText.includes('透過 Platform 登入'), 'authenticated actor was returned to the login shell');
+    assert(!bodyText.includes('目前帳號登入'), 'authenticated actor was returned to the login shell');
     await verifyOwnerBoardScope();
 
     step = 'keep the board readable and distinguish throttled unplaced reads from empty results';
@@ -227,10 +235,17 @@ async (page) => {
     const workspaceSidebar = page.locator('[data-sidebar-panel="expanded"]');
     await workspaceSidebar.waitFor({ state: 'visible', timeout: 10000 });
     const sidebarText = await workspaceSidebar.innerText();
-    assert(sidebarText.includes('B workspace'), 'workspace title is missing from the workspace selector', { sidebarText });
     assert(sidebarText.includes('Shared board') && sidebarText.includes('Private board'),
       'authorized boards are missing from the workspace selector', { sidebarText });
-    await page.getByRole('button', { name: '關閉工作區與看板' }).click();
+    await workspaceSidebar.getByRole('button', { name: '關閉看板', exact: true }).click();
+    await openWorkspaceManager(page);
+    const group = workspaceSidebar.locator('[data-sidebar-workspace-group]').filter({
+      has: page.getByText('B workspace', {exact:true}),
+    });
+    await group.getByText('Shared board', {exact:true}).waitFor();
+    await group.getByText('Private board', {exact:true}).waitFor();
+    await workspaceSidebar.getByRole('button', { name: '關閉工作區管理' }).click();
+    await page.locator('[data-settings-return-button="true"]').click();
     await page.screenshot({ path: 'output/playwright/dev-139-http-ui/main.png', fullPage: false });
 
     step = 'save non-default and explicitly empty permissions through normal settings';
@@ -792,17 +807,19 @@ async (page) => {
       assert(response.ok(), 'normal HTTP operation failed', { path, method, status: response.status() });
       return (await response.json()).data;
     };
-    await page.locator('[data-main-sidebar-toggle="true"]').click();
+    await openWorkspaceManager(page);
     await workspaceSidebar.locator('[data-sidebar-workspace-title="true"]').first().click({ button: 'right' });
     await page.locator('[data-context-menu-create-workspace="true"]').click();
     const createWorkspace = page.locator('[data-workspace-create-dialog="true"]');
     await createWorkspace.getByRole('textbox').fill(workspaceTitle);
     const workspace = await saveThroughUi('/api/v1/workspaces', 'POST', () => createWorkspace.getByRole('button', { name: '建立', exact: true }).click());
     await createWorkspace.waitFor({ state: 'hidden' });
-    if (await workspaceSidebar.isVisible()) await page.getByRole('button', { name: '關閉工作區與看板' }).click();
+    if (await workspaceSidebar.isVisible()) await workspaceSidebar.getByRole('button', { name: '關閉工作區管理' }).click();
     step = 'create a private board and task through their normal controls';
-    const section = page.locator('[data-home-workspace-section="true"]').filter({ hasText: workspaceTitle });
-    await section.locator('[data-empty-workspace-create-board="true"]').click();
+    await page.locator('[data-main-sidebar-toggle="true"]').click();
+    await workspaceSidebar.getByRole('button', { name: '新增看板', exact:true }).click();
+    const destination = workspaceSidebar.getByRole('combobox', {name:'選擇看板歸屬'});
+    if (await destination.isVisible()) await destination.selectOption({ label: workspaceTitle });
     await page.getByPlaceholder('請輸入文字...').fill(boardTitle);
     const boardsPath = `/api/v1/workspaces/${encodeURIComponent(workspace.id)}/boards`;
     const board = await saveThroughUi(boardsPath, 'POST', () => page.locator('[data-global-dialog-decision-index="1"]').click());
@@ -844,7 +861,7 @@ async (page) => {
     await saveThroughUi(`${boardsPath}/${encodeURIComponent(board.id)}/transfer`, 'POST',
       () => transferDialog.getByRole('button', { name: '移動到 B workspace', exact: true }).click());
     await transferDialog.waitFor({ state: 'hidden' });
-    if (await workspaceSidebar.isVisible()) await page.getByRole('button', { name: '關閉工作區與看板' }).click();
+    if (await workspaceSidebar.isVisible()) await page.getByRole('button', { name: '關閉看板', exact: true }).click();
     const movedTasksPath = `/api/v1/workspaces/ws-b/boards/${encodeURIComponent(board.id)}/tasks`;
     const movedTasks = await saveThroughUi(movedTasksPath, 'GET', () => page.reload({ waitUntil: 'domcontentloaded' }));
     assert(movedTasks.some(task => task.id === taskId && task.title === privateTitle), 'normal board transfer lost its task after reload');

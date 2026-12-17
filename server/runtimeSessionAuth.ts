@@ -1,3 +1,4 @@
+import { proJetSetting } from './proJetSetting.js';
 import { readSessionProfile } from './sessionHttp.js';
 import { createAppSessionService } from './appSessionService.js';
 import type { RuntimeConfig } from './config.js';
@@ -52,12 +53,12 @@ export function createRuntimeSessionAuth(
   if (config.env === 'disposable') return {};
   if (CURRENT_PRODUCTION_IDENTITY_PINS.length === 0) return {};
   if (config.env !== 'managed') configError();
-  const brokerOrigin = origin(env.PROJED_SSO_BROKER_ORIGIN);
-  const main = origin(env.PROJED_MAIN_PUBLIC_ORIGIN);
-  const quick = origin(env.PROJED_QUICK_PUBLIC_ORIGIN ?? main);
+  const brokerOrigin = origin(proJetSetting(env, 'SSO_BROKER_ORIGIN'));
+  const main = origin(proJetSetting(env, 'MAIN_PUBLIC_ORIGIN'));
+  const quick = origin(proJetSetting(env, 'QUICK_PUBLIC_ORIGIN') ?? main);
   const origins = Object.freeze({
-    main: publicOrigins(main, env.PROJED_MAIN_ADDITIONAL_PUBLIC_ORIGINS),
-    quick: publicOrigins(quick, env.PROJED_QUICK_ADDITIONAL_PUBLIC_ORIGINS),
+    main: publicOrigins(main, proJetSetting(env, 'MAIN_ADDITIONAL_PUBLIC_ORIGINS')),
+    quick: publicOrigins(quick, proJetSetting(env, 'QUICK_ADDITIONAL_PUBLIC_ORIGINS')),
   });
   // Preserve an explicitly shared legacy primary, but do not collapse two
   // independent entries onto one added origin with the same host-only cookie.
@@ -98,15 +99,16 @@ export function createRuntimeSessionAuth(
     pins: CURRENT_PRODUCTION_IDENTITY_PINS, mappings,
     verifier: createPlatformIdentityVerifier({ handoffs,stateReader:states,binding,environment:'production' }),
   });
-  if (env.PROJED_REMEMBERED_DEVICE_ENABLED !== undefined && !['true','false'].includes(env.PROJED_REMEMBERED_DEVICE_ENABLED)) configError();
+  const remembered = proJetSetting(env, 'REMEMBERED_DEVICE_ENABLED');
+  if (remembered !== undefined && !['true','false'].includes(remembered)) configError();
   const auth = createAppSessionService({
     store: new PostgresAppSessionStore(database,{readApplicationAdministrator}), consumer, mappings, binding,
     pins: CURRENT_PRODUCTION_IDENTITY_PINS, origins, environment:'production',
-    rememberedDeviceEnabled: env.PROJED_REMEMBERED_DEVICE_ENABLED !== 'false',
+    rememberedDeviceEnabled: proJetSetting(env, 'REMEMBERED_DEVICE_ENABLED') !== 'false',
     readSessionProfile: (actor,expiresAtMs,rememberedDevice) => readSessionProfile(database,config,actor,undefined,expiresAtMs,rememberedDevice),
   });
   return { ai:createRuntimeAiOptions(database,main,binding,env),...createExternalInvitationServices(env),dispatchAuth:auth.dispatchAuth,resolveActor:auth.resolveActor,
-    originSwitchCampaign:parseOriginSwitchConfig(env.PROJED_ORIGIN_SWITCH_CAMPAIGN,origins),
+    originSwitchCampaign:parseOriginSwitchConfig(proJetSetting(env, 'ORIGIN_SWITCH_CAMPAIGN'),origins),
     resolveSessionInfo:auth.resolveSessionInfo,resolveLogoutIdentity:auth.resolveLogoutIdentity,
     destroySession:auth.destroySession,resolveMeetingRunActor:auth.resolveMeetingRunActor };
 }

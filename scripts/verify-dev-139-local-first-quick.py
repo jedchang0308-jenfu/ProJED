@@ -558,7 +558,7 @@ async def modal_behavior(browser, origin, checks):
         await details.locator('[data-task-details-save-status="unknown"]').wait_for()
         # Wait for the new failed-state checkpoint before reopening.
         await modal.wait_for_function("""() => new Promise(resolve => {
-          const open = indexedDB.open('projed-task-detail-drafts-v1', 1);
+          const open = indexedDB.open('projet-task-detail-drafts-v1', 1);
           open.onsuccess = () => {
             const db = open.result;
             const rows = db.transaction('drafts').objectStore('drafts').getAll();

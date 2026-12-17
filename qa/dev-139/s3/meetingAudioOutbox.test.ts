@@ -85,7 +85,7 @@ class FakeDatabase {
   transaction(name: string, mode: IDBTransactionMode): IDBTransaction {
     const rows = this.stores.get(name);
     if (!rows) throw new Error(`Unknown fake IndexedDB store: ${name}`);
-    const transaction = new FakeTransaction(this, name, mode, rows, this.abortNextCommit);
+    const transaction = new FakeTransaction(this, name, mode, rows, mode === 'readwrite' && this.abortNextCommit);
     if (mode === 'readwrite') this.abortNextCommit = false;
     return transaction as unknown as IDBTransaction;
   }
@@ -238,7 +238,20 @@ class FakeIndexedDbFactory {
   readonly databases = new Map<string, FakeDatabase>();
   readonly database = new FakeDatabase();
 
-  open(name: string): IDBOpenDBRequest {
+  // Outbox unit cases start after migration. Real upgrades and fencing run
+  // in qa/dev-148/drafts.browser.js against Chromium's IndexedDB.
+  constructor() {
+    const anchor = new FakeDatabase();
+    for (const db of [anchor, this.database]) db.seed('__projet_cutover', 'token', 'fixture');
+    this.database.createObjectStore(SEGMENT_STORE);
+    this.database.createObjectStore(POINTER_STORE);
+    this.databases.set('projed-dev123-meeting-audio', anchor);
+    this.databases.set('projet-dev123-meeting-audio', this.database);
+  }
+
+  open(name: string, version: number): IDBOpenDBRequest {
+    assert.ok(this.databases.has(name));
+    assert.equal(version, name.startsWith('projed-') ? 2 : 1);
     const request = requestValue<IDBDatabase>() as TinyRequest<IDBDatabase> & {
       onupgradeneeded: ((event: Event) => void) | null;
     };

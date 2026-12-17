@@ -1,3 +1,4 @@
+import { readNavigation, writeNavigation } from './proJetPreferences';
 import useAuthStore from '../store/useAuthStore';
 import dayjs from 'dayjs';
 import useBoardStore from '../store/useBoardStore';
@@ -84,7 +85,7 @@ const makeNode = (
   updatedAt: Date.now(),
 });
 
-const makeBoard = (id = LOCAL_TEST_BOARD_ID, title = 'ProJED 品質驗證測試看板', order = 1): Board => ({
+const makeBoard = (id = LOCAL_TEST_BOARD_ID, title = 'ProJet 品質驗證測試看板', order = 1): Board => ({
   id,
   title,
   dependencies: [],
@@ -94,7 +95,7 @@ const makeBoard = (id = LOCAL_TEST_BOARD_ID, title = 'ProJED 品質驗證測試�
 
 const makeWorkspace = (boards: Board[]): Workspace => ({
   id: LOCAL_TEST_WS_ID,
-  title: 'ProJED 固定品質驗證帳號',
+  title: 'ProJet 固定品質驗證帳號',
   boards,
   ownerId: 'local-test-user',
   members: ['local-test-user'],
@@ -211,9 +212,9 @@ export const seedLocalTestEnvironment = (options: SeedOptions = {}) => {
   const nextNodes = force || !localStorage.getItem(LOCAL_TEST_SEEDED_KEY)
     ? Object.fromEntries(nodes.map(node => [node.id, node]))
     : existingNodes;
-  const storedActiveWorkspaceId = force ? null : localStorage.getItem('projed-last-ws');
-  const storedActiveBoardId = force ? null : localStorage.getItem('projed-last-board');
-  const storedView = force ? null : localStorage.getItem('projed-last-view');
+  const storedActiveWorkspaceId = force ? null : readNavigation('projet-last-ws');
+  const storedActiveBoardId = force ? null : readNavigation('projet-last-board');
+  const storedView = force ? null : readNavigation('projet-last-view');
   const nextView: ViewMode = storedView && LOCAL_TEST_RESTORABLE_VIEWS.has(storedView as ViewMode)
     ? (storedView as ViewMode)
     : 'board';
@@ -239,13 +240,13 @@ export const seedLocalTestEnvironment = (options: SeedOptions = {}) => {
   if (force) localTestStorage.writeBoardInvites({});
   localStorage.setItem(LOCAL_TEST_SEEDED_KEY, 'true');
   localStorage.setItem(LOCAL_TEST_SIZE_KEY, String(taskCount));
-  localStorage.setItem('projed-last-ws', nextActiveWorkspaceId);
+  writeNavigation('projet-last-ws', nextActiveWorkspaceId);
   if (nextActiveBoardId) {
-    localStorage.setItem('projed-last-board', nextActiveBoardId);
+    writeNavigation('projet-last-board', nextActiveBoardId);
   } else {
-    localStorage.removeItem('projed-last-board');
+    writeNavigation('projet-last-board', null);
   }
-  localStorage.setItem('projed-last-view', nextView);
+  writeNavigation('projet-last-view', nextView);
 
   useBoardStore.setState({
     workspaceLoadAccountId: useAuthStore.getState().user?.uid ?? null,

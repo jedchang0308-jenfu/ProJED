@@ -83,7 +83,7 @@ export async function reconcileCentralPeople(client:Client,people:CentralPerson[
     const admission=(await client.query('SELECT * FROM orgmaster_contract.read_projed_authority_admission_v1($1)',[person.principalId])).rows;
     if(admission.length!==1||admission[0].contract_version!=='orgmaster.projed-authority-admission.v1'
       ||admission[0].principal_id!==person.principalId||admission[0].application_id!=='projed'
-      ||admission[0].global_pending!==false||admission[0].application_pending!==false||admission[0].ready!==true)throw Error('ProJED authority publication is pending.');
+      ||admission[0].global_pending!==false||admission[0].application_pending!==false||admission[0].ready!==true)throw Error('ProJet authority publication is pending.');
     const states=(await client.query('SELECT principal_id,auth_epoch::text FROM platform_contract.read_principal_auth_state_v3($1)',[person.principalId])).rows;
     if(states.length!==1||states[0].principal_id!==person.principalId)throw Error('Use normal Portal login to initialize the actual Principal epoch.');
     const publication=canonical[0].mapping_version,epoch=Number(states[0].auth_epoch);

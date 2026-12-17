@@ -35,7 +35,7 @@ function invalid(): never {
 }
 
 function contractUnavailable(): never {
-  throw new KernelError('IDENTITY_CONTRACT_UNAVAILABLE', 'Pinned ProJED handoff contract is unavailable', 503);
+  throw new KernelError('IDENTITY_CONTRACT_UNAVAILABLE', 'Pinned ProJet handoff contract is unavailable', 503);
 }
 
 function configInvalid(): never {

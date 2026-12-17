@@ -2,7 +2,7 @@ import type { Client } from 'pg';
 import { DEFAULT_PERMISSIONS } from '../../server/collaborationWrite.js';
 
 export const people = [
-  { key: 'admin', label: 'ProJED 測試管理員', id: 'c96c64e0-a303-4c85-99b7-f3c356209901', role: 'owner' },
+  { key: 'admin', label: 'ProJet 測試管理員', id: 'c96c64e0-a303-4c85-99b7-f3c356209901', role: 'owner' },
   { key: 'viewer', label: '唯讀成員', id: 'c96c64e0-a303-4c85-99b7-f3c356209902', role: 'viewer' },
   { key: 'outsider', label: '其他工作區人員', id: 'c96c64e0-a303-4c85-99b7-f3c356209903', role: null },
 ] as const;

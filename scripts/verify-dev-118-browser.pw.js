@@ -37,7 +37,7 @@ async (page) => {
 
   const account = {
     id: 'local-test-user', uid: 'local-test-user', email: 'test@projed.local',
-    displayName: 'ProJED 測試使用者', createdAt: 1704067200000,
+    displayName: 'ProJet 測試使用者', createdAt: 1704067200000,
   };
   const boardA = 'dev118-v6-board-a';
   const boardB = 'dev118-v6-board-b';
@@ -329,10 +329,10 @@ async (page) => {
     const boardBMember = group(workbenchPanel, 'people').getByRole('button', { name: '本機測試成員', exact: true });
     await boardBMember.waitFor({ state: 'visible', timeout: 5000 });
     assert(await boardBMember.isEnabled(), 'non-active Board B member option must become enabled only after selected-scope sources are ready');
-    assert(await group(workbenchPanel, 'people').getByRole('button', { name: 'ProJED 測試使用者', exact: true }).count() === 0, 'Board B options must not reuse active Board A members');
+    assert(await group(workbenchPanel, 'people').getByRole('button', { name: 'ProJet 測試使用者', exact: true }).count() === 0, 'Board B options must not reuse active Board A members');
     assert(await page.evaluate(() => localStorage.getItem('projed-last-board')) === boardA, 'selecting Workbench Board B must not change active Board A');
     await workbenchBoardSelect.selectOption(boardA);
-    const boardAOwner = group(workbenchPanel, 'people').getByRole('button', { name: 'ProJED 測試使用者', exact: true });
+    const boardAOwner = group(workbenchPanel, 'people').getByRole('button', { name: 'ProJet 測試使用者', exact: true });
     await boardAOwner.waitFor({ state: 'visible', timeout: 5000 });
     assert(await boardAOwner.isEnabled(), 'Workbench Board A options must reload from Board A scope');
     assert(await group(workbenchPanel, 'people').getByRole('button', { name: '本機測試成員', exact: true }).count() === 0, 'Board A options must not retain Board B members');

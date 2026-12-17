@@ -165,6 +165,9 @@ try {
 
   $env:PGPASSWORD = $adminPassword
   Invoke-PgTool 'psql.exe' @('-h', '127.0.0.1', '-p', "$port", '-U', 'postgres', '-d', $databaseName, '-v', 'ON_ERROR_STOP=1', '-f', 'qa/dev-139/s3/seed.sql')
+  if ($DatabaseOnly -or $env:DEV139_BROWSER_SMOKE -eq "true") {
+    Invoke-PgTool 'psql.exe' @('-X', '-h', '127.0.0.1', '-p', "$port", '-U', 'postgres', '-d', $databaseName, '-v', 'ON_ERROR_STOP=1', '-f', 'qa/dev-148/schema-rehearsal.sql')
+  }
 
   $env:PROJED_ENV = 'disposable'
   $env:PROJED_APP_ENTRY = 'main'

@@ -4,7 +4,7 @@ import test from 'node:test';
 import { parseBackupPackage } from '../../../server/backup';
 import { KernelError } from '../../../server/errors';
 import { BackupError, type BackupPayloadV2 } from '../../../src/features/backup/types';
-import { calculateBackupChecksum, validateBackupPayload } from '../../../src/features/backup/package';
+import { inspectBackupText, buildBackupFilename, calculateBackupChecksum, validateBackupPayload } from '../../../src/features/backup/package';
 
 const includesV3 = [
   '看板名稱', '進行中與封存任務', '任務說明與詳細筆記', '父子階層與排序',
@@ -102,4 +102,24 @@ test('backup round trip preserves unassigned tasks with neither date', async () 
   assert.equal(saved.endDate,undefined);
   assert.deepEqual(saved.assigneeIds,[]);
   assert.equal(saved.assigneeId,undefined);
+});
+
+test('DEV-148 backup readers accept both brands, preserve content and reject tampering', async () => {
+  const original = await packageFor({
+    board:{title:'ProJED user text'}, tasks:[], tags:[], dependencies:[], trackingReferences:[],
+  }) as Record<string, unknown>;
+  for (const format of ['projed-backup','projet-backup']) {
+    const value = {...original, format};
+    const {package: pkg} = await inspectBackupText(JSON.stringify(value));
+    assert.equal(pkg.format, 'projet-backup');
+    assert.match(buildBackupFilename(pkg), /^projet-/);
+    assert.deepEqual(parseBackupPackage(value).payload, pkg.payload);
+    assert.equal(pkg.payload.board.title, 'ProJED user text');
+    const altered = JSON.stringify(value).replace('ProJED user text','changed');
+    await assert.rejects(inspectBackupText(altered));
+    assert.throws(() => parseBackupPackage(JSON.parse(altered)));
+  }
+  const unknown = {...original, format:'unknown'};
+  await assert.rejects(inspectBackupText(JSON.stringify(unknown)));
+  assert.throws(() => parseBackupPackage(unknown));
 });

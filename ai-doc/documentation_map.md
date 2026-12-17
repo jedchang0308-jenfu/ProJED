@@ -1,4 +1,6 @@
-# ProJED Documentation Map
+# ProJet Documentation Map
+
+- [DEV-148 ProJet 主控](dev_task.md#dev-148-projet) · [更名計畫](specs/SPEC-148-projet-system-rename.md) · [跨專案交接](specs/DEV-148-handoffs.md)
 
 - [DEV-146 手機清單與心智圖](dev_task.md#dev-146-mobile-list-mindmap) · [SPEC-146 需求與驗收案例](specs/SPEC-146-mobile-list-mindmap.md)
 

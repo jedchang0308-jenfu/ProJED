@@ -1,4 +1,12 @@
-# ProJED Dev Task Control Board
+# ProJet Dev Task Control Board
+
+<a id="dev-148-projet"></a>
+
+## DEV-148 ProJet 全系統更名與相容遷移
+
+2026-12-17 · ProJet 主控 · 開發中，未發布。網址、資料與功能維持不變。PR #117 已涵蓋顯示、設定雙讀、備份、導覽偏好、SSO v7 隔離接收及 PostgreSQL 改名演練。Platform #332 共用八組向量，OrgMaster #362 仍為候選。正式契約、IAM、資料及網址未切換，須另核准。
+
+[計畫與驗收](specs/SPEC-148-projet-system-rename.md) · [交接指令](specs/DEV-148-handoffs.md)
 
 <a id="dev-146-mobile-list-mindmap"></a>
 

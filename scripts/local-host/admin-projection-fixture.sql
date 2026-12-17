@@ -1,4 +1,4 @@
--- Test-only owner projection for the ProJED-owned nonce database.
+-- Test-only owner projection for the ProJet-owned nonce database.
 CREATE SCHEMA IF NOT EXISTS orgmaster_contract;
 CREATE TABLE IF NOT EXISTS orgmaster_contract.projed_administration_fixture_v1 (
   principal_id text PRIMARY KEY,

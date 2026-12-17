@@ -80,7 +80,7 @@ export async function inspectLocalDrafts(scope: LocalInventoryScope, ports: Loca
     if (value.scope.accountId === scope.accountId) result.pending++;
   };
   try {
-    const names = new Set((await factory.databases()).map(item => item.name));
+    const versions = new Map((await factory.databases()).map(item => [item.name, item.version]));
     const stores: Array<[string, string[], (value: unknown) => void]> = [
       [QUICK_CAPTURE_DB, [QUICK_CAPTURE_STORE], quick],
       ...(scope.entry === 'main' ? [
@@ -90,7 +90,18 @@ export async function inspectLocalDrafts(scope: LocalInventoryScope, ports: Loca
       ] as Array<[string, string[], (value: unknown) => void]> : []),
     ];
     for (const [name, storeNames, visit] of stores) {
-      if (names.has(name)) await readExistingStores(factory, name, storeNames, visit);
+      if (name === QUICK_CAPTURE_DB) {
+        if (versions.has(name)) await readExistingStores(factory, name, storeNames, visit);
+        continue;
+      }
+      const target = name.replace(/^projed-/, 'projet-');
+      if (versions.get(name) === 2) {
+        if (!versions.has(target)) throw new Error('INVENTORY_MISSING_TARGET');
+        await readExistingStores(factory, target, storeNames, visit);
+      } else {
+        if (versions.has(name)) await readExistingStores(factory, name, storeNames, visit);
+        if (versions.has(target)) throw new Error('INVENTORY_MIGRATION_PENDING');
+      }
     }
     if (scope.entry === 'main') {
       if (!sessions) valid = false;

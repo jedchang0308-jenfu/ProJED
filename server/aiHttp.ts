@@ -134,7 +134,7 @@ export function describeAiOperations(visible: Set<string>,audioAvailable=false) 
   }));
   return {contractVersion:AI_CONTRACT,appKey:'projed',descriptorVersion:'projed.ai.2026-12-07.v7',
     resources:[...new Set(operations.map(op=>op.resourceType))].map(resourceType=>({resourceType,title:resourceType,
-      description:'原生可見完整欄位、關聯與業務狀態，日期沿 ProJED Asia/Taipei；會議回執 TwdMicros 為 TWD 百萬分之一元的十進位字串。',
+      description:'原生可見完整欄位、關聯與業務狀態，日期沿 ProJet Asia/Taipei；會議回執 TwdMicros 為 TWD 百萬分之一元的十進位字串。',
       fields:{id:{type:'string'},updatedAt:{type:'integer',description:'Unix milliseconds'},status:{type:'string'}},relations:[]})),
     moneyUnits:{TwdMicros:{currency:'TWD',unit:'0.000001 TWD',encoding:'decimal string'}},
     operations,coverage:{data:[...Object.keys(queries).map(name=>({name,status:'available'})),

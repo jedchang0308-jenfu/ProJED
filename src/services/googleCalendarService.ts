@@ -5,7 +5,7 @@
  * 設計意圖 (Design Intent)：
  * 封裝所有 Google Calendar API v3 的操作邏輯，包括：
  * 1. OAuth Token 管理（取得、持久化、過期偵測）
- * 2. 日曆 CRUD（自動建立 "ProJED Tasks" 日曆）
+ * 2. 日曆 CRUD（自動建立 "ProJet Tasks" 日曆）
  * 3. 事件同步（全量差異同步 + 單筆即時同步）
  * 4. EVENT_ID_CACHE 狀態維護與資料扁平化。
  *
@@ -122,7 +122,7 @@ function clearEventIdCache(): void {
   localStorage.removeItem(EVENT_ID_CACHE_KEY);
 }
 
-function getProjedIdFromDescription(description?: string): string | null {
+function getProJetIdFromDescription(description?: string): string | null {
   const match = description?.match(/(?:^|\n)PROJED_ID:\s*(\S+)/);
   return match?.[1] || null;
 }
@@ -231,7 +231,9 @@ function formatItemToEvent(item: SyncableItem): GoogleCalendarEvent {
       '',
       '---',
       `🔗 在 ProJet 查看: ${deepLink}`,
+      // Legacy clients use this marker to identify updates and deletions.
       `PROJED_ID: ${item.id}`,
+      `PROJET_ID: ${item.id}`,
     ].join('\n'),
     start: { date: targetDate },
     end: { date: targetDateExclusive },
@@ -331,12 +333,12 @@ export const googleCalendarService = {
     const googleEvents = eventsResp.items || [];
     console.log(`✅ 讀取到 ${googleEvents.length} 個 Google Calendar 事件`);
 
-    // 建立 ProJED ID → Google Event 的對照表
+    // 建立 ProJet ID → Google Event 的對照表
     const googleEventMap = new Map<string, typeof googleEvents[0]>();
     googleEvents.forEach(e => {
-      const projedId = getProjedIdFromDescription(e.description);
-      if (projedId) {
-        googleEventMap.set(projedId, e);
+      const proJetId = getProJetIdFromDescription(e.description);
+      if (proJetId) {
+        googleEventMap.set(proJetId, e);
       }
     });
 
@@ -386,14 +388,14 @@ export const googleCalendarService = {
     }
 
     // 3. 刪除多餘的事件
-    for (const [projedId, gEvent] of googleEventMap.entries()) {
-      if (!syncedIds.has(projedId)) {
+    for (const [proJetId, gEvent] of googleEventMap.entries()) {
+      if (!syncedIds.has(proJetId)) {
         try {
           await apiCall(
             `/calendars/${encodedCalId}/events/${gEvent.id}`, 'DELETE'
           );
           result.deleted++;
-          delete updatedCache[projedId];
+          delete updatedCache[proJetId];
         } catch (e) {
           console.warn('刪除失敗:', e);
         }
@@ -435,7 +437,7 @@ export const googleCalendarService = {
         `/calendars/${encodedCalId}/events?maxResults=2500&singleEvents=true`
       );
       const existingEvent = (eventsResp.items || []).find(
-        e => getProjedIdFromDescription(e.description) === item.id
+        e => getProJetIdFromDescription(e.description) === item.id
       );
 
       if (existingEvent) {
@@ -499,7 +501,7 @@ export const googleCalendarService = {
         `/calendars/${encodedCalId}/events?maxResults=2500&singleEvents=true`
       );
       const existingEvent = (eventsResp.items || []).find(
-        e => getProjedIdFromDescription(e.description) === itemId
+        e => getProJetIdFromDescription(e.description) === itemId
       );
 
       if (!existingEvent) {
@@ -510,7 +512,7 @@ export const googleCalendarService = {
 
       return deleteEventById(existingEvent.id);
     } catch (error) {
-      console.warn('[Google Calendar] Failed to delete synced ProJED event:', error);
+      console.warn('[Google Calendar] Failed to delete synced ProJet event:', error);
       return false;
     }
   },

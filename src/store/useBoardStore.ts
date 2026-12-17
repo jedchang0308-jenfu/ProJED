@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { readNavigation, writeNavigation } from '../utils/proJetPreferences';
 import { create } from 'zustand';
 import useAuthStore from './useAuthStore';
 import useUndoStore from './useUndoStore';
@@ -22,10 +23,10 @@ const getUserId = (): string => {
 };
 
 // ===== 本機視圖與狀態持久化輔助函式 =====
-const VIEW_STORAGE_KEY = 'projed-last-view';
-const WS_STORAGE_KEY = 'projed-last-ws';
-const BOARD_STORAGE_KEY = 'projed-last-board';
-const MODAL_STORAGE_KEY = 'projed-last-modal';
+const VIEW_STORAGE_KEY = 'projet-last-view';
+const WS_STORAGE_KEY = 'projet-last-ws';
+const BOARD_STORAGE_KEY = 'projet-last-board';
+const MODAL_STORAGE_KEY = 'projet-last-modal';
 const BOARD_TASK_VIEWS = new Set<ViewMode>(['list', 'mindmap', 'board', 'goal', 'gantt', 'calendar']);
 const reloadLocation = readPwaReloadLocation();
 
@@ -45,14 +46,13 @@ const getStoredDisplaySettings = () => {
 
 const safeSetItem = (key: string, value: string | null) => {
     try {
-        if (value === null || value === undefined) localStorage.removeItem(key);
-        else localStorage.setItem(key, value);
+        writeNavigation(key, value);
     } catch { /* ignore */ }
 };
 
 const getStoredView = () => {
     try {
-        const stored = reloadLocation?.view ?? localStorage.getItem(VIEW_STORAGE_KEY);
+        const stored = reloadLocation?.view ?? readNavigation(VIEW_STORAGE_KEY);
         if (stored === 'list') {
             safeSetItem(VIEW_STORAGE_KEY, 'goal');
             return 'goal';
@@ -100,7 +100,7 @@ const normalizeTaskContextMenuState = (state: BoardContextMenuState, currentView
 };
 
 const getStoredId = (key: string) => {
-    try { return localStorage.getItem(key) || null; } catch { return null; }
+    try { return readNavigation(key) || null; } catch { return null; }
 };
 
 const getStoredModal = () => {
@@ -108,7 +108,7 @@ const getStoredModal = () => {
         if (typeof window !== 'undefined' && window.location.search.includes('modal=')) {
             return null;
         }
-        const stored = localStorage.getItem(MODAL_STORAGE_KEY);
+        const stored = readNavigation(MODAL_STORAGE_KEY);
         if (stored) return JSON.parse(stored);
     } catch { /* ignore */ }
     return null;

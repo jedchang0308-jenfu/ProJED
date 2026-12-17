@@ -217,7 +217,7 @@ export const LOCAL_TEST_ACCOUNTS: LocalTestAccount[] = [
 const localTestUser: FirestoreUser = {
   uid: 'local-test-user',
   email: 'test@projed.local',
-  displayName: 'ProJED 固定測試帳號',
+  displayName: 'ProJet 固定測試帳號',
   createdAt: 1704067200000,
 };
 

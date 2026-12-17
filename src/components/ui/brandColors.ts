@@ -1,5 +1,5 @@
 /**
- * ProJED 品牌藍的非 CSS 使用入口。
+ * ProJet 品牌藍的非 CSS 使用入口。
  * SVG attribute、color input 與持久化樣式需要實際 hex，色值必須與 index.css 同步。
  */
 export const BRAND_BLUE = {

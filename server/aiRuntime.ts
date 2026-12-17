@@ -1,3 +1,4 @@
+import { proJetSetting } from './proJetSetting.js';
 import type {RuntimeDatabase} from './db.js';
 import type {AiHttpOptions} from './aiHttp.js';
 import {AiSessions,type AiNativeResolver} from './aiSessions.js';
@@ -8,7 +9,7 @@ import {createPlatformPrincipalStateReader,PLATFORM_PROJED_PRINCIPAL_STATE_CONTR
 import type {PlatformHandoffBinding} from './platformHandoff.js';
 
 export function createRuntimeAiOptions(database:RuntimeDatabase,origin:string,binding:PlatformHandoffBinding,env:NodeJS.ProcessEnv):AiHttpOptions|undefined {
-  if(env.PROJED_AI_ENABLED!=='1')return undefined;
+  if(proJetSetting(env, 'AI_ENABLED')!=='1')return undefined;
   const transport=createAiTransport(env,origin);
   if(transport.environment==='local')throw new AiError('contract_mismatch',503);
   return {...transport,origin,sessions:new AiSessions(database,origin,createAiNativeResolver(binding))};

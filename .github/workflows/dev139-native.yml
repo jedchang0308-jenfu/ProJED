@@ -25,6 +25,7 @@ on:
       - db/**
       - config/dev-139/**
       - qa/dev-139/**
+      - qa/dev-148/**
       - scripts/check-db-boundary.mjs
       - scripts/migrate-dev-139-s1.mjs
       - scripts/build-dev139-cloud-run.mjs
@@ -108,6 +109,9 @@ jobs:
       - name: S3 unit tests
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: npm run verify:dev-139:s3:unit
+      - name: ProJet migration compatibility
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: npm run verify:dev-148
       - name: Migration unit tests
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: npx tsx --test qa/dev-139/migration/*.test.ts

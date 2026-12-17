@@ -235,8 +235,16 @@ async (page) => {
       window.__DEV123_FAIL_RECORDER_START = false;
       Object.assign(window.__DEV123_MEDIA, { getUserMediaCalls: 0, tracksStopped: 0, recorderStarts: 0, recorderStops: 0, recorderStartFailures: 0, recorderStopFailures: 0 });
       await new Promise(resolve => {
-        const request = indexedDB.deleteDatabase('projed-dev123-meeting-audio');
-        request.onsuccess = request.onerror = request.onblocked = () => resolve();
+        const request = indexedDB.open('projet-dev123-meeting-audio', 1);
+        request.onupgradeneeded = () => request.transaction.abort();
+        request.onerror = request.onblocked = () => resolve();
+        request.onsuccess = () => {
+          const db = request.result;
+          const tx = db.transaction(['segments','pointers'], 'readwrite');
+          tx.objectStore('segments').clear();
+          tx.objectStore('pointers').clear();
+          tx.oncomplete = tx.onabort = () => { db.close(); resolve(); };
+        };
       });
     });
     operations.length = 0;
@@ -260,8 +268,16 @@ async (page) => {
     await page.evaluate(async () => {
       Object.assign(window.__DEV123_MEDIA, { getUserMediaCalls: 0, tracksStopped: 0, recorderStarts: 0, recorderStops: 0, recorderStartFailures: 0 });
       await new Promise(resolve => {
-        const request = indexedDB.deleteDatabase('projed-dev123-meeting-audio');
-        request.onsuccess = request.onerror = request.onblocked = () => resolve();
+        const request = indexedDB.open('projet-dev123-meeting-audio', 1);
+        request.onupgradeneeded = () => request.transaction.abort();
+        request.onerror = request.onblocked = () => resolve();
+        request.onsuccess = () => {
+          const db = request.result;
+          const tx = db.transaction(['segments','pointers'], 'readwrite');
+          tx.objectStore('segments').clear();
+          tx.objectStore('pointers').clear();
+          tx.oncomplete = tx.onabort = () => { db.close(); resolve(); };
+        };
       });
     });
     operations.length = 0;
@@ -288,8 +304,16 @@ async (page) => {
       window.__DEV123_FAIL_RECORDER_STOP = false;
       Object.assign(window.__DEV123_MEDIA, { getUserMediaCalls: 0, tracksStopped: 0, recorderStarts: 0, recorderStops: 0, recorderStartFailures: 0, recorderStopFailures: 0 });
       await new Promise(resolve => {
-        const request = indexedDB.deleteDatabase('projed-dev123-meeting-audio');
-        request.onsuccess = request.onerror = request.onblocked = () => resolve();
+        const request = indexedDB.open('projet-dev123-meeting-audio', 1);
+        request.onupgradeneeded = () => request.transaction.abort();
+        request.onerror = request.onblocked = () => resolve();
+        request.onsuccess = () => {
+          const db = request.result;
+          const tx = db.transaction(['segments','pointers'], 'readwrite');
+          tx.objectStore('segments').clear();
+          tx.objectStore('pointers').clear();
+          tx.oncomplete = tx.onabort = () => { db.close(); resolve(); };
+        };
       });
     });
     operations.length = 0;
@@ -328,7 +352,7 @@ async (page) => {
     const stopCount = operations.filter(item => item.operation === 'stop').length;
     const completeCount = operations.filter(item => item.operation === 'complete-upload').length;
     const outboxCount = await page.evaluate(() => new Promise(resolve => {
-      const request = indexedDB.open('projed-dev123-meeting-audio', 1);
+      const request = indexedDB.open('projet-dev123-meeting-audio', 1);
       request.onerror = () => resolve(-1);
       request.onsuccess = () => {
         const db = request.result;

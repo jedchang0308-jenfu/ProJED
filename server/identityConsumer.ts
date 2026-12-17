@@ -140,7 +140,7 @@ function assertPinned(identity: ProducerVerifiedIdentity, pins: readonly Identit
     && pin.issuer === identity.issuer
     && pin.audience === identity.audience);
   if (!match) {
-    throw new KernelError('IDENTITY_CONTRACT_UNAVAILABLE', 'No pinned ProJED identity contract matches the verified input', 503);
+    throw new KernelError('IDENTITY_CONTRACT_UNAVAILABLE', 'No pinned ProJet identity contract matches the verified input', 503);
   }
 }
 
@@ -166,7 +166,7 @@ export class IdentityConsumer {
   /** Verifies one owner proof without requiring or resolving a local account mapping. */
   async verifyIdentity(input: unknown): Promise<ProducerVerifiedIdentity> {
     if (this.#dependencies.pins.length === 0) {
-      throw new KernelError('IDENTITY_CONTRACT_UNAVAILABLE', 'No ProJED identity contract is published', 503);
+      throw new KernelError('IDENTITY_CONTRACT_UNAVAILABLE', 'No ProJet identity contract is published', 503);
     }
 
     let identity: ProducerVerifiedIdentity;

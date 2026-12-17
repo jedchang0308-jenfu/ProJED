@@ -264,7 +264,7 @@ const localTestProfiles = {
   'local-test-user': {
     id: 'local-test-user',
     email: 'test@projed.local',
-    displayName: 'ProJED 測試使用者',
+    displayName: 'ProJet 測試使用者',
   },
   'local-test-admin': {
     id: 'local-test-admin',

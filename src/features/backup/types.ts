@@ -1,7 +1,7 @@
 import type { DependencySide, TagColor, TaskDetailNote, TaskStatus } from '../../types';
 import type { TaskTrackingReference } from '../taskTracking/types';
 
-export const BACKUP_FORMAT = 'projed-backup' as const;
+export const BACKUP_FORMAT = 'projet-backup' as const;
 export const BACKUP_SCHEMA_VERSION = 3 as const;
 export const BACKUP_MAX_FILE_BYTES = 10 * 1024 * 1024;
 export const BACKUP_MAX_TASKS = 10_000;

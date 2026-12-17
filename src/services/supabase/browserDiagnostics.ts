@@ -35,7 +35,8 @@ type BrowserSmokeSummary = {
 
 declare global {
   interface Window {
-    ProJEDSupabaseDiagnostics?: {
+    ProJEDSupabaseDiagnostics?: Window['ProJetSupabaseDiagnostics'];
+    ProJetSupabaseDiagnostics?: {
       session: () => Promise<DiagnosticSession>;
       runSmoke: () => Promise<BrowserSmokeSummary>;
     };
@@ -234,10 +235,10 @@ export const installSupabaseBrowserDiagnostics = () => {
     return;
   }
 
-  window.ProJEDSupabaseDiagnostics = {
+  window.ProJEDSupabaseDiagnostics = window.ProJetSupabaseDiagnostics = {
     session: readSession,
     runSmoke,
   };
 
-  console.info('[ProJED] Supabase browser diagnostics enabled.');
+  console.info('[ProJet] Supabase browser diagnostics enabled.');
 };

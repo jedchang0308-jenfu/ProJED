@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 
 import { KernelError } from '../../../server/errors.js';
 import {
   createPlatformHandoffClient,
-  parsePlatformHandoffV4,
+  parsePlatformHandoffV4, parseProJetCandidateV7,
   type PlatformHandoffBinding,
   type PlatformHandoffClientConfig,
 } from '../../../server/platformHandoff.js';
@@ -286,4 +287,30 @@ test('callback config matches Platform’s fixed callback route and optional sha
       quick: 'https://quick.projed.example.test/api/auth/jenfu-sso/callback',
     },
   })), hasCode('CONFIG_INVALID'));
+});
+
+test('DEV-148 isolated v7 accepts only the paired ProJet contract, v4 cannot consume it', () => {
+  const pair = {contractVersion: 'jenfu.sso-handoff.v7', audience: 'projet'} as const;
+  const candidate = {...BINDING, ...pair, manifestSha256: '7'.repeat(64)};
+  // Shared with Jenfu-Platform PR 332, contracts/projet-148/handoff.json.
+  const vectors = JSON.parse(readFileSync('qa/dev-148/platform-vectors.json', 'utf8'));
+  assert.equal(vectors.length, 8);
+  for (const {clientId, audience, contractVersion, accept} of vectors) {
+    const input = wire({audience, contractVersion});
+    const decode = () => clientId === 'projet'
+      ? parseProJetCandidateV7(input, candidate, NOW)
+      : parsePlatformHandoffV4(input, BINDING, NOW);
+    if (accept) assert.doesNotThrow(decode);
+    else assert.throws(decode, hasCode('IDENTITY_CONTRACT_UNAVAILABLE'));
+  }
+  const parsed = parseProJetCandidateV7(wire(pair), candidate, NOW);
+  const previous = parsePlatformHandoffV4(wire(), BINDING, NOW);
+  assert.deepEqual(parsed, {...previous, ...pair});
+  assert.throws(() => parsePlatformHandoffV4(wire(pair), BINDING, NOW));
+  for (const bad of [wire(), wire({...pair,audience:'projed'}), wire({audience:'projet'}),
+    wire({...pair,issuer:'https://other.example/api/sso'}), wire({...pair,extra:'refuse'}),
+    wire({...pair,authState:{authEpoch:5,revokedBefore:'2026-10-29T11:55:00.000Z'}})]) {
+    assert.throws(() => parseProJetCandidateV7(bad, candidate, NOW));
+  }
+  assert.throws(() => parseProJetCandidateV7(wire(pair), candidate, NOW + 31_000));
 });

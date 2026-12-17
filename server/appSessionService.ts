@@ -70,7 +70,7 @@ export interface AppSessionServiceOptions {
   readonly now?: () => number;
   readonly createContextId?: () => string;
   readonly rememberedDeviceEnabled?: boolean;
-  /** Set only by the normal disposable ProJED joint launcher after its data guard. */
+  /** Set only by the normal disposable ProJet joint launcher after its data guard. */
   readonly localSessionMode?: 'solo' | 'joint';
   /** Namespaces finite local Google/v4 cookies without granting local persistence. */
   readonly localCookieMode?: 'solo' | 'joint';
@@ -484,7 +484,7 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
     sessionToken: string,
     publicOrigin: string,
   ): Promise<StoredAppSession | null> => {
-    if (!contractPinned) throw new KernelError('IDENTITY_CONTRACT_UNAVAILABLE', 'No ProJED identity contract is pinned', 503);
+    if (!contractPinned) throw new KernelError('IDENTITY_CONTRACT_UNAVAILABLE', 'No ProJet identity contract is pinned', 503);
     let stored: StoredAppSession | null;
     try {
       stored = await options.store.readSession(hash(sessionToken));
@@ -499,7 +499,7 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
         || (stored.localSessionPolicy==='local-unbounded'&&(environment!=='development'||!localSessionMode
           ||stored.localSessionMode!==localSessionMode))) invalidSession();
     if (!pins.some((pin) => pinMatches(pin, binding))) {
-      throw new KernelError('IDENTITY_CONTRACT_UNAVAILABLE', 'No ProJED identity contract is pinned', 503);
+      throw new KernelError('IDENTITY_CONTRACT_UNAVAILABLE', 'No ProJet identity contract is pinned', 503);
     }
     return stored;
   };
@@ -577,7 +577,7 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
   const resolveMeetingRunActor = async (runId: string): Promise<ServerActorV1> => {
     if (!UUID_RE.test(runId)) invalidSession();
     if (!contractPinned || !pins.some(pin => pinMatches(pin,binding))) {
-      throw new KernelError('IDENTITY_CONTRACT_UNAVAILABLE','No ProJED identity contract is pinned',503);
+      throw new KernelError('IDENTITY_CONTRACT_UNAVAILABLE','No ProJet identity contract is pinned',503);
     }
     if (!options.store.readMeetingRunSession) unavailable();
     let stored: StoredAppSession | null;

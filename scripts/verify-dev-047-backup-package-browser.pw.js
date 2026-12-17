@@ -96,7 +96,7 @@ async (page) => {
     const validPath = await download.path();
     assert(validPath, 'download must have a readable path');
     assert(
-      download.suggestedFilename().startsWith('projed-')
+      download.suggestedFilename().startsWith('projet-')
         && download.suggestedFilename().endsWith('.backup.json')
         && download.suggestedFilename().includes(target.boardTitle.replace(/\s+/g, '-')),
       'download filename must identify board scope',
@@ -106,7 +106,7 @@ async (page) => {
     let validText = '';
     for await (const chunk of stream) validText += chunk.toString('utf8');
     const packageValue = JSON.parse(validText);
-    assert(packageValue.format === 'projed-backup' && packageValue.schemaVersion === 3, 'new export must use the current V3 package contract', packageValue);
+    assert(packageValue.format === 'projet-backup' && packageValue.schemaVersion === 3, 'new export must use the current V3 package contract', packageValue);
     assert(packageValue.scope?.type === 'board', 'download scope must be one board', packageValue.scope);
     assert(packageValue.source.boardId === target.boardId, 'download source must match selected board', { source: packageValue.source, target });
 
@@ -143,7 +143,7 @@ async (page) => {
       let batchText = '';
       for await (const chunk of batchStream) batchText += chunk.toString('utf8');
       const batchPackage = JSON.parse(batchText);
-      assert(batchPackage.format === 'projed-backup' && batchPackage.schemaVersion === 3, 'batch download must use the current V3 package contract', batchPackage);
+      assert(batchPackage.format === 'projet-backup' && batchPackage.schemaVersion === 3, 'batch download must use the current V3 package contract', batchPackage);
       assert(batchPackage.scope?.type === 'board', 'batch download must stay single-board scoped', batchPackage.scope);
       batchBoardIds.add(batchPackage.source.boardId);
     }
@@ -232,7 +232,7 @@ async (page) => {
     const preBackupPromise = page.waitForEvent('download');
     await destructiveButton.click();
     const preBackupDownload = await preBackupPromise;
-    assert(preBackupDownload.suggestedFilename().startsWith('projed-') && preBackupDownload.suggestedFilename().endsWith('.backup.json'), 'replace must download a pre-replacement package');
+    assert(preBackupDownload.suggestedFilename().startsWith('projet-') && preBackupDownload.suggestedFilename().endsWith('.backup.json'), 'replace must download a pre-replacement package');
     await page.locator('[data-backup-import-success="true"]').waitFor({ state: 'visible', timeout: 20000 });
     const replaceSuccess = await page.locator('[data-backup-import-success="true"]').innerText();
     assert(replaceSuccess.includes('執行前安全備份也已下載'), 'replace report must communicate pre-backup evidence', { replaceSuccess });

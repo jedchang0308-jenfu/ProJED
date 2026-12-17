@@ -144,7 +144,7 @@ try {
  await assert.rejects(reconcile(),/publication is pending/);
  await admin.query("UPDATE orgmaster_core.principal_lifecycle_events_v2 SET reason_code='administration_changed',snapshot_text=$2 WHERE event_id=$1",[pendingEvent,eventSnapshot(['ai-pdm'])]);
  assert.equal((await reconcile())[0].firstBinding,false);assert.equal(await status(bound),200);
- results.push('real-PG reconcile rejects identity and ProJED pending despite active canonical, permits unrelated-App pending, and replay preserves floor/generation/Session');
+ results.push('real-PG reconcile rejects identity and ProJet pending despite active canonical, permits unrelated-App pending, and replay preserves floor/generation/Session');
  publication=14;await finish(await start({...pending,authEpoch:0}),401);publication=16;
  await admin.query('UPDATE orgmaster_contract.central_authority_fixture_v1 SET mapping_version=14 WHERE principal_id=$1',[pending.principalId]);
  await assert.rejects(reconcile(),/rollback/);await admin.query('UPDATE orgmaster_contract.central_authority_fixture_v1 SET mapping_version=16,auth_epoch=1 WHERE principal_id=$1',[pending.principalId]);
