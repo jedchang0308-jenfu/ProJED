@@ -5,7 +5,7 @@ import pg from 'pg';
 import {loadRuntimeConfig,sha256} from '../../server/config.js';
 import {RuntimeDatabase} from '../../server/db.js';
 import {AiSessions,type AiProof} from '../../server/aiSessions.js';
-import {publishSyntheticPrincipalState} from '../dev-139/s2/principalStateFixture.js';
+import {publishAiTestPrincipals} from '../dev-139/s2/principalStateFixture.js';
 import {AI_CONTRACT} from '../../server/aiContract.js';
 import {createAiTransport} from '../../server/aiTransport.js';
 import {createKernelHttpServer} from '../../server/http.js';
@@ -69,13 +69,7 @@ async function enroll(p=proof()) {
 try {
   await admin.connect();
   await database.assertRuntimeBoundary(expected);assert.equal(await database.readiness(expected),true);
-  for(const who of ['a','b']){
-    const now=Date.now();
-    await publishSyntheticPrincipalState(config,{contractVersion:'jenfu.sso-handoff.v4',manifestSha256:'a'.repeat(64),issuer:'https://platform.example.test/api/sso',audience:'projed',
-      principalId:`principal:${who}`,principalKind:'employee',employeeId:`employee-${who}`,googleSubject:`synthetic-google-${who}`,
-      identityIssuer:'https://securetoken.google.com/local-test',identitySubject:`firebase-${who}`,mappingRevision:'12',authEpoch:1,
-      authenticatedAtMs:now-60000,revokedBeforeMs:null,sourceSessionExpiresAtMs:now+3600000,issuedAtMs:now,expiresAtMs:now+60000,currentStateExpiresAtMs:now+10000});
-  }
+  await publishAiTestPrincipals(config);
   const fence=(await admin.query("SELECT pg_get_functiondef('projed_core.app_session_principal_fence_v1()'::regprocedure) AS body")).rows[0].body as string;
   assert.ok(fence.includes('jenfu.ai-app.v1')&&fence.includes('jenfu.local-host-handoff.v2'));
   const policy=(await admin.query("SELECT pg_get_expr(polqual,polrelid) AS using_clause,pg_get_expr(polwithcheck,polrelid) AS check_clause FROM pg_policy WHERE polname='remembered_session_renew_v1' AND polrelid='projed_core.app_sessions'::regclass")).rows[0];
