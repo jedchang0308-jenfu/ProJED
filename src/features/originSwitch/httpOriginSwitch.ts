@@ -1,5 +1,5 @@
 import { HttpApiClient, HttpApiError, type HttpExpectedActor } from '../../services/httpApi/httpApiClient';
-import { createHttpSessionAdapter, type ProjedAppEntry } from '../../services/httpApi/sessionAdapter';
+import { createHttpSessionAdapter, type ProJetAppEntry } from '../../services/httpApi/sessionAdapter';
 import { guideStorageKey, type DestinationInspection, type GuideEntry, type GuideScope, type GuideStorage } from './guide';
 import { ORIGIN_SWITCH_UUID } from './locator';
 
@@ -7,8 +7,8 @@ export interface OriginSwitchRoute {
   entry: GuideEntry;
   sourceOrigin: string;
   targetOrigin: string;
-  sourceSessionEntry: ProjedAppEntry;
-  targetSessionEntry: ProjedAppEntry;
+  sourceSessionEntry: ProJetAppEntry;
+  targetSessionEntry: ProJetAppEntry;
 }
 export interface OriginSwitchConfig { campaign: string; routes: OriginSwitchRoute[] }
 export interface OriginSwitchIntent extends GuideScope { id: string; expiresAt: number }

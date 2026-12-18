@@ -9,7 +9,7 @@ import {
   PLATFORM_PROJED_PRINCIPAL_STATE_SQL,
   PLATFORM_PRINCIPAL_STATE_MAX_READ_AGE_MS,
   PlatformPrincipalNotAdmittedError,
-  verifyProjedHandoffPrincipalState,
+  verifyProJetHandoffPrincipalState,
   type PlatformPrincipalState,
   type PlatformPrincipalStateQueryPort,
 } from '../../../server/platformPrincipalState.js';
@@ -309,7 +309,7 @@ test('denies stale proof after current Google, kind, Employee, mapping, epoch, o
       readAt: String(currentState.read_at),
     };
     const parsedProof = parsePlatformHandoffV4(proof, HANDOFF_BINDING, NOW);
-    assert.throws(() => verifyProjedHandoffPrincipalState(parsedProof, parsed, NOW), hasCode('IDENTITY_INVALID'), name);
+    assert.throws(() => verifyProJetHandoffPrincipalState(parsedProof, parsed, NOW), hasCode('IDENTITY_INVALID'), name);
   }
 });
 

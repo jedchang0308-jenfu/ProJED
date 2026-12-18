@@ -6,7 +6,7 @@ import type {
   CalendarWorkspaceMember,
   CalendarWorkspaceRef,
 } from '../supabase/calendarSubscriptionService';
-import type { ProjedDomainReadAdapter } from './domainReadAdapter';
+import type { ProJetDomainReadAdapter } from './domainReadAdapter';
 import { HttpApiClient } from './httpApiClient';
 
 type References = { workspaces: CalendarWorkspaceRef[]; boards: CalendarBoardRef[] };
@@ -59,7 +59,7 @@ function absoluteFeedUrl(value: unknown): string {
     : value;
 }
 
-export function createHttpCalendarAdapter(client: HttpApiClient, reads: ProjedDomainReadAdapter) {
+export function createHttpCalendarAdapter(client: HttpApiClient, reads: ProJetDomainReadAdapter) {
   // Do not share in-flight actor-bound directory data across Session changes.
   const references = async () => parseReferences(dataOf(await client.request<unknown>('/api/v1/calendar-subscriptions/references')));
   const idPath = (id: string, suffix = '') => {

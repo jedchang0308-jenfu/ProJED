@@ -10,12 +10,12 @@ export interface HttpSessionProfile extends FirestoreUser {
   session?: { expiresAt: null; persistence: 'local-unbounded'; policyVersion: 'jenfu.local-session-policy.v1' };
 }
 
-export type ProjedAppEntry = 'main' | 'quick';
+export type ProJetAppEntry = 'main' | 'quick';
 
-export interface ProjedSessionAdapter {
+export interface ProJetSessionAdapter {
   getSession(signal?: AbortSignal): Promise<HttpSessionProfile>;
-  verifyBoundActor(accountId: string, entry: ProjedAppEntry, signal?: AbortSignal): Promise<Readonly<HttpExpectedActor>>;
-  startLogin(entry: ProjedAppEntry, returnPath?: string, signal?: AbortSignal, rememberDevice?: boolean, accountSelection?: boolean): Promise<string>;
+  verifyBoundActor(accountId: string, entry: ProJetAppEntry, signal?: AbortSignal): Promise<Readonly<HttpExpectedActor>>;
+  startLogin(entry: ProJetAppEntry, returnPath?: string, signal?: AbortSignal, rememberDevice?: boolean, accountSelection?: boolean): Promise<string>;
   deviceRenewalDue(): boolean;
   renew(signal?: AbortSignal): Promise<HttpSessionProfile>;
   updateDisplayName(displayName: string, signal?: AbortSignal): Promise<HttpSessionProfile>;
@@ -153,7 +153,7 @@ function parseSession(value: unknown): HttpSessionProfile {
   };
 }
 
-export function createHttpSessionAdapter(client: HttpApiClient): ProjedSessionAdapter {
+export function createHttpSessionAdapter(client: HttpApiClient): ProJetSessionAdapter {
   let nextRead = 0;
   let appliedRead = 0;
   let renewal: { accountId: string; contextId: string; dueAt: number } | undefined;

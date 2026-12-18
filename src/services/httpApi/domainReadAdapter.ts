@@ -22,7 +22,7 @@ import {
 import { isTaskNoteRichContent } from '../../utils/taskNoteRichContent';
 import { HttpApiClient } from './httpApiClient';
 
-export interface ProjedDomainReadAdapter {
+export interface ProJetDomainReadAdapter {
   getCurrentBoardAccess(workspaceRef: string, boardRef: string, signal?: AbortSignal): Promise<CurrentBoardAccess>;
   listWorkspaces(signal?: AbortSignal): Promise<Workspace[]>;
   listWorkspaceMembers(workspaceRef: string, signal?: AbortSignal): Promise<WorkspaceMember[]>;
@@ -317,7 +317,7 @@ function boardPath(workspaceRef: string, boardRef: string, suffix: string): stri
   return `/api/v1/workspaces/${ref(workspaceRef, 'WORKSPACE_REF')}/boards/${ref(boardRef, 'BOARD_REF')}/${suffix}`;
 }
 
-export function createHttpDomainReadAdapter(client: HttpApiClient): ProjedDomainReadAdapter {
+export function createHttpDomainReadAdapter(client: HttpApiClient): ProJetDomainReadAdapter {
   return {
     async getCurrentBoardAccess(workspaceRef, boardRef, signal) {
       const response = await client.request<unknown>(boardPath(workspaceRef, boardRef, 'access'), { signal });

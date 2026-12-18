@@ -24,7 +24,7 @@ export interface ResourceRevision {
   updatedAt: number;
 }
 
-export interface ProjedCollaborationAdapter {
+export interface ProJetCollaborationAdapter {
   createWorkspace(title?: string, signal?: AbortSignal): Promise<Workspace>;
   updateWorkspace(workspaceRef: string, updates: Pick<Partial<Workspace>, 'title' | 'order'>, signal?: AbortSignal): Promise<Workspace>;
   deleteWorkspace(workspaceRef: string, signal?: AbortSignal): Promise<void>;
@@ -158,7 +158,7 @@ function sparseUpdate(value: Record<string, unknown>, fields: readonly string[])
   return Object.fromEntries(fields.filter(field => hasOwn(value, field)).map(field => [field, value[field]]));
 }
 
-export function createHttpCollaborationAdapter(client: HttpApiClient): ProjedCollaborationAdapter {
+export function createHttpCollaborationAdapter(client: HttpApiClient): ProJetCollaborationAdapter {
   return {
     async createWorkspace(title, signal) {
       const response = await client.request<unknown>('/api/v1/workspaces', {

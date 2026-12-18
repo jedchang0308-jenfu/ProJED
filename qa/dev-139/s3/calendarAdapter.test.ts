@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import type { CalendarSubscriptionInput } from '../../../src/services/supabase/calendarSubscriptionService';
 import { createHttpCalendarAdapter } from '../../../src/services/httpApi/calendarAdapter';
-import type { ProjedDomainReadAdapter } from '../../../src/services/httpApi/domainReadAdapter';
+import type { ProJetDomainReadAdapter } from '../../../src/services/httpApi/domainReadAdapter';
 import { HttpApiClient } from '../../../src/services/httpApi/httpApiClient';
 
 const json = (value: unknown) => new Response(JSON.stringify(value), {
@@ -22,7 +22,7 @@ const subscription = {
   updatedAt: '2026-10-27T00:00:00.000Z',
 };
 
-const reads: ProjedDomainReadAdapter = {
+const reads: ProJetDomainReadAdapter = {
   async getCurrentBoardAccess() { throw new Error('not used'); },
   async listWorkspaces() { return []; },
   async listWorkspaceMembers() { throw new Error('management directory is forbidden'); },
