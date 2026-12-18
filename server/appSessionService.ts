@@ -546,6 +546,7 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
     const actor: ServerActorV1 = Object.freeze({
       principalId: identity.principalId,
       principalKind: identity.principalKind,
+      employeeId: identity.employeeId,
       googleSubject: identity.googleSubject,
       localUserId: stored.localUserId,
       sessionTokenHash: stored.tokenHash,

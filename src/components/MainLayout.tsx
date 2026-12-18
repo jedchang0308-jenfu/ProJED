@@ -1,3 +1,5 @@
+import { agentSettingsUrls } from '../services/platformLogout'
+import useAuthStore from '../store/useAuthStore';
 import React, { useCallback, useEffect } from 'react';
 import {
   CalendarDays,
@@ -51,6 +53,17 @@ import { consumeQuickWorkbenchIntent } from '../features/taskWorkbench/entryInte
 
 interface MainLayoutProps {
   children: React.ReactNode;
+}
+
+function AgentSettings() {
+  const user = useAuthStore(s => s.user);
+  const links = user && agentSettingsUrls();
+  return links ? <span style={{ display: 'inline-flex', position: 'relative', flex: '0 0 40px', height: 40 }}>
+    <iframe src={links.pet} title="AI 代理人狀態" referrerPolicy="origin" width={40} height={40}
+      aria-hidden="true" tabIndex={-1} style={{ border: 0, pointerEvents: 'none' }} />
+    <a href={links.manage} target="_blank" rel="noopener noreferrer" aria-label="我的 AI 代理人"
+      title="我的 AI 代理人（另開分頁）" style={{ position: 'absolute', inset: 0, borderRadius: 8 }} />
+  </span> : null;
 }
 
 const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
@@ -486,6 +499,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
             <span>AI</span>
           </button>
 
+          <AgentSettings />
           <AppMoreMenu
             isRecordsView={isRecordsView}
             isSettingsScopeView={isSettingsScopeView}

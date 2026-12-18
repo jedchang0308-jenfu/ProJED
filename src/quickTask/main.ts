@@ -1,3 +1,4 @@
+import { watchAgentStatus, agentSettingsUrls } from '../services/platformLogout'
 import { fromPlatformLaunch } from '../services/platformLogout'
 import { requestPlatformLogout } from '../services/platformLogout'
 import './quick-task.css';
@@ -186,6 +187,29 @@ const setAuthStatus = (text: string, showLogin: boolean, showLogout = false) => 
     }
   }
   if (showLogout) {
+    const links = agentSettingsUrls();
+    if (links) {
+      const container = document.createElement('span');
+      Object.assign(container.style, { display: 'inline-flex', position: 'relative', flex: '0 0 40px', height: '40px' });
+      const pet = document.createElement('iframe');
+      pet.title = 'AI 代理人狀態';
+      pet.tabIndex = -1;
+      pet.setAttribute('aria-hidden', 'true');
+      pet.width = pet.height = '40';
+      pet.style.border = '0';
+      pet.style.pointerEvents = 'none';
+      pet.referrerPolicy = 'origin';
+      pet.src = links.pet;
+      const settings = document.createElement('a');
+      settings.href = links.manage;
+      settings.target = '_blank';
+      settings.rel = 'noopener noreferrer';
+      settings.setAttribute('aria-label', '我的 AI 代理人');
+      settings.title = '我的 AI 代理人（另開分頁）';
+      Object.assign(settings.style, { position: 'absolute', inset: '0', borderRadius: '8px' });
+      container.append(pet, settings);
+      authStatus.append(container);
+    }
     const logoutButton = document.createElement('button');
     logoutButton.type = 'button';
     logoutButton.textContent = '登出';
@@ -1014,6 +1038,8 @@ void (async () => {
   window.addEventListener('online', onOnline);
   window.addEventListener('offline', onOffline);
   const onPageShow = () => { if (!pageActive) void resumePage(); else retryAndCleanup(); };
+  const stopAgentStatus = watchAgentStatus();
+  window.addEventListener('pagehide', event => { if (!event.persisted) stopAgentStatus(); });
   window.addEventListener('pageshow', onPageShow);
   document.addEventListener('visibilitychange', retryAndCleanup);
   cleanupTimer = window.setInterval(() => { void removeExpiredCaptures().catch(() => undefined); }, 24 * 60 * 60 * 1000);
