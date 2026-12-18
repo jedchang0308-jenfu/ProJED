@@ -9,7 +9,7 @@ const SOURCE_BUCKET = 'jenfu-platform-prod_asia-east1_cloudbuild';
 const BUILDER_ACCOUNT = `projects/${CLOUD_RUN_TARGET.project}/serviceAccounts/projed-prod-builder@${CLOUD_RUN_TARGET.project}.iam.gserviceaccount.com`;
 
 function invalid() {
-  throw Object.assign(new Error('Analysis image build input is outside the ProJED contract'), {
+  throw Object.assign(new Error('Analysis image build input is outside the ProJet contract'), {
     code: 'ANALYSIS_IMAGE_BUILD_INVALID',
   });
 }

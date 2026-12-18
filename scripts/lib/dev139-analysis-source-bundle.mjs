@@ -9,7 +9,7 @@ const RELEASE_ID = /^[a-z][a-z0-9-]{0,40}$/;
 const INPUT_KEYS = ['outputDir', 'releaseId', 'repoRoot', 'sourceRevision'];
 const MAX_GIT_OUTPUT = 256 * 1024 * 1024;
 
-function invalid(message = 'Analysis source bundle input is outside the ProJED contract') {
+function invalid(message = 'Analysis source bundle input is outside the ProJet contract') {
   throw Object.assign(new Error(message), { code: 'ANALYSIS_SOURCE_BUNDLE_INVALID' });
 }
 
