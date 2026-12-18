@@ -1,6 +1,7 @@
 /** Signed real HTTP + disposable native PG/storage/publisher. No real provider,
  * external mail, managed credentials, or other worktree runtime is touched. */
 import assert from 'node:assert/strict';
+import {publishAiTestPrincipals} from '../dev-139/s2/principalStateFixture.js';
 import {readFileSync} from 'node:fs';
 import {createHash,generateKeyPairSync,randomUUID} from 'node:crypto';
 import {loadRuntimeConfig,sha256} from '../../server/config.js';
@@ -75,6 +76,7 @@ async function command(token:string,operation:string,input:Record<string,unknown
 }
 try{
  const address=await server.listen();base='http://127.0.0.1:'+address.port;
+ await publishAiTestPrincipals(config);
  const a=await enroll('a'),b=await enroll('b');
  const failures:unknown[]=[];
  try{

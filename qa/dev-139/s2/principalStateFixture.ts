@@ -63,3 +63,13 @@ export async function publishSyntheticPrincipalState(config: RuntimeConfig, proo
       [proof.principalId,proof.googleSubject,proof.employeeId]);
   } finally { await admin.end(); }
 }
+
+export async function publishAiTestPrincipals(config: RuntimeConfig) {
+  for(const who of ['a','b']){
+    const now=Date.now();
+    await publishSyntheticPrincipalState(config,{contractVersion:'jenfu.sso-handoff.v4',manifestSha256:'a'.repeat(64),issuer:'https://platform.example.test/api/sso',audience:'projed',
+      principalId:`principal:${who}`,principalKind:'employee',employeeId:`employee-${who}`,googleSubject:`synthetic-google-${who}`,
+      identityIssuer:'https://securetoken.google.com/local-test',identitySubject:`firebase-${who}`,mappingRevision:'12',authEpoch:1,
+      authenticatedAtMs:now-60000,revokedBeforeMs:null,sourceSessionExpiresAtMs:now+3600000,issuedAtMs:now,expiresAtMs:now+60000,currentStateExpiresAtMs:now+10000});
+  }
+}

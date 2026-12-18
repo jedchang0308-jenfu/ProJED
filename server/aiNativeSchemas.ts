@@ -45,7 +45,7 @@ export function nativePayloadSchema(name:string,task:Record<string,Schema>):Sche
   switch(name){
     case 'tasks.create':return taskCreate;
     case 'tasks.update':return taskUpdate;
-    case 'tasks.batch.update':return obj({updates:arr(obj({id:s,data:taskUpdate},['id','data'],true),1,200)},['updates'],true);
+    case 'tasks.batch.update':return obj({updates:arr(obj({id:described(s,'從同一看板 tasks.list 取任務 id。'),data:taskUpdate},['id','data'],true),1,200)},['updates'],true);
     case 'tasks.notes.update':return obj({expected:noteSnapshot,next:noteSnapshot},['expected','next']);
     case 'tasks.order.update':return any(
       obj({kind:choice('create'),node:taskCreate,destination:orderDestination(),protectedTaskIds:arr(s,0,10000),reopenParent:b},['kind','node','destination','protectedTaskIds']),
