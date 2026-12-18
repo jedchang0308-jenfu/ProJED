@@ -175,7 +175,7 @@ test('task references are discoverable for creation, update and batch without ch
     assert.match(props.boardId.description,/boards.list/);
     const fields=props.value.properties.updates?.items.properties.data.properties??props.value.properties;
     for(const key of ['assigneeId','assigneeIds','collaboratorIds'])assert.match(fields[key].description,/board_members.list.*userId/);
-    assert.match(fields.tagIds.description,/tags.list/);
+    assert.match(fields.tagIds.description,/工作區 tags.list/);
   }
   const batch=inputSchema('tasks.batch.update',true);
   const item={id:'t',data:{assigneeIds:['u'],tagIds:['tag']}};

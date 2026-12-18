@@ -6,7 +6,7 @@ type Schema=Record<string,unknown>;
 const s={type:'string'},n={type:'number'},b={type:'boolean'},ids={type:'array',items:s},nullableString={type:['string','null']};
 const page={cursor:{type:'string',maxLength:1024},pageSize:{type:'integer',minimum:1,maximum:200}};
 const memberSource='從同一看板 board_members.list 取 userId。';
-const taskTags={...ids,description:'從同一看板 tags.list 取標籤 id，勿填標籤名稱。'};
+const taskTags={...ids,description:'從同一工作區 tags.list 取標籤 id，勿填標籤名稱。'};
 const taskId={...s,description:'從同一看板 tasks.list 取任務 id。'};
 const task:Record<string,Schema>={id:s,parentId:{...nullableString,description:'從 tasks.list 選父任務 id，根層填 null。'},title:s,description:nullableString,status:{enum:['todo','in_progress','onhold','completed','delayed','unsure']},
   assigneeId:{...nullableString,description:memberSource+'只有未提供 assigneeIds 時才採用。'},
