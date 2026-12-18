@@ -35,3 +35,49 @@ test('AI native resolver keeps valid native mapping and rejects ambiguous, SQL/t
   await assert.rejects(resolver(failed,proof),e=>e instanceof KernelError&&e.httpStatus===503&&e.code==='IDENTITY_STATE_UNAVAILABLE');
  }
 });
+
+test('AI personal admission requires an exact personal state, active mapping and current epoch',async()=>{
+ const resolver=createAiNativeResolver(binding,'development'),localUserId=randomUUID();
+ const personal={...proof,principal:{...proof.principal,employeeId:null}};
+ let active=true;
+ const client={query:async(sql:string)=>{
+  if(sql===PLATFORM_PROJED_PRINCIPAL_STATE_SQL)return {rows:[{...row(),principal_kind:'personal',employee_id:null}]};
+  if(sql.includes('FROM projed_core.google_identity_proofs'))return {rows:[{local_user_id:localUserId}]};
+  if(sql.includes('FROM projed_core.account_authorization_guards'))return {rows:[{active,revision:'1'}]};
+  assert.ok(sql.includes('set_config')||sql.includes('pg_advisory_xact_lock_shared'));
+  return {rows:[]};
+ }} as unknown as PoolClient;
+ const admitted=await resolver(client,personal);
+ assert.equal(admitted.localUserId,localUserId);
+ assert.equal(admitted.principalKind,'personal');
+ assert.equal(admitted.googleSubject,'synthetic-google');
+ for(const wrong of [proof,{...personal,authEpoch:0}])
+  await assert.rejects(resolver(client,wrong),e=>e instanceof AiError&&e.status===401);
+ active=false;
+ await assert.rejects(resolver(client,personal),e=>e instanceof AiError&&e.status===403);
+});
+
+test('personal AI permissions intersect native and invited roles on the one active approved board',async()=>{
+ const {captureSessionPermissions}=await import('../../server/sessionPermissions.js');
+ const identity={principalKind:'personal' as const,principalId:'external',googleSubject:'subject'};
+ const board={id:'approved',workspace_id:'shared',board_role:'editor',inherited_role:'admin',
+  capabilities:['read_board','edit_task'],approved_capabilities:['read_board'],direct_capabilities:['read_board','edit_task'],
+  owns_workspace:false,created_board:false,external_invite_id:'accepted',approved_role:'viewer',external_revoked_at:null};
+ const client={query:async(sql:string,args:unknown[])=>{
+  if(sql.includes('to_regprocedure'))return {rows:[{available:true}]};
+  if(sql.includes('read_projed_employee_relationship_v1'))return {rows:[{contract_version:'orgmaster.projed-employee-relationship.v1',
+   principal_id:identity.principalId,google_subject:identity.googleSubject,employee_id:null,status:'NONE',revision:null,relationship_source:null,valid_until:null}]};
+  if(sql.includes('FROM projed_core.tenants tenant')){assert.equal(args[1],false);return {rows:[]};}
+  if(sql.includes('FROM projed_core.projects board'))return {rows:[board,{...board,id:'pending',external_invite_id:'pending'},
+   {...board,id:'revoked',external_revoked_at:new Date()},{...board,id:'other',external_invite_id:null}]};
+  assert.ok(sql.includes('read_projed_external_qualification_v1'));
+  assert.equal(args[1],identity.principalId);assert.equal(args[3],identity.googleSubject);
+  return {rowCount:args[0]==='accepted'&&args[4]==='approved'&&args[5]==='viewer'?1:0};
+ }} as unknown as PoolClient;
+ const permissions=await captureSessionPermissions(client,identity);
+ assert.deepEqual(permissions.workspaces,{});
+ assert.deepEqual(Object.keys(permissions.boards),['approved']);
+ assert.ok(permissions.boards.approved);
+ assert.deepEqual(permissions.boards.approved.capabilities,['read_board']);
+ assert.equal(permissions.boards.approved.inheritedRole,null);
+});

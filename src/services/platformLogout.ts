@@ -1,7 +1,7 @@
 // Only paired portal origins may receive this navigation. GET never ends a session.
 function pairedPortal() {
   const origin = window.location.origin
-  const portal = import.meta.env.DEV && origin === 'http://127.0.0.1:1040' ? 'http://localhost:1000'
+  const portal = import.meta.env.DEV && ['http://127.0.0.1:1040','http://localhost:1040'].includes(origin) ? 'http://localhost:1000'
     : ["https://projed-prod-9536592944.asia-east1.run.app","https://projed-prod-56gnizku7q-de.a.run.app"].includes(origin) ? 'https://jenfu-platform-prod-9536592944.asia-east1.run.app' : null
   return portal
 }
@@ -56,3 +56,11 @@ export function watchSignedOut(path: string) {
 }
 
 export function isLinkedPortal() { return pairedPortal()?.startsWith('https://') === true }
+
+export function agentSettingsUrls() {
+  const portal = typeof window === 'undefined' ? null : pairedPortal()
+  return portal ? {
+    manage: portal + '/ai-connections?app=projed',
+    pet: portal + '/ai-connections/pet?app=projed',
+  } : null
+}
