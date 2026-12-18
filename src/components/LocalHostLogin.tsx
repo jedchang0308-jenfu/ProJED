@@ -30,7 +30,7 @@ export function LocalHostLogin({ people }: { people: LocalHostPerson[] }) {
         </select>
       </label>
       {error && <p role="alert">{error}</p>}
-      <button className="w-full rounded bg-blue-600 p-3" disabled={pending}>{pending ? <span className="projed-wait">登入中…</span> : '登入'}</button>
+      <button className="w-full rounded bg-blue-600 p-3" disabled={pending}>{pending ? <span className="projet-wait">登入中…</span> : '登入'}</button>
     </form>
   </main>;
 }

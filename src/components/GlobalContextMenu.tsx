@@ -948,7 +948,7 @@ export const GlobalContextMenu: React.FC = () => {
                   className="flex min-h-9 w-full items-center gap-2.5 px-3 py-1.5 text-left text-red-600 transition-colors hover:bg-red-50 disabled:opacity-50 dark:text-red-400 dark:hover:bg-red-900/20"
                 >
                   <Trash2 size={14} className="flex-shrink-0 text-red-500" />
-                  <span>{isDeletingWorkspace ? <span className="projed-wait">刪除中...</span> : '刪除工作區'}</span>
+                  <span>{isDeletingWorkspace ? <span className="projet-wait">刪除中...</span> : '刪除工作區'}</span>
                 </button>
               </>
             ) : menuKind === 'board' ? (
@@ -1302,7 +1302,7 @@ const BoardWorkspaceTransferDialog = ({
             disabled={!canSubmit}
             className="h-10 bg-indigo-600 px-4 text-sm font-bold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-300"
           >
-            {isMoving ? <span className="projed-wait">搬移中...</span> : `移動到 ${selectedTarget?.title || '工作區'}`}
+            {isMoving ? <span className="projet-wait">搬移中...</span> : `移動到 ${selectedTarget?.title || '工作區'}`}
           </button>
         </div>
       </div>

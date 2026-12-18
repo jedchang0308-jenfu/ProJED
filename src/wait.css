@@ -1,6 +1,6 @@
-@keyframes projed-wait-turn { to { transform: rotate(1turn); } }
-.projed-boot { position: fixed; top: 48%; left: 50%; color: #0f766e; }
-.projed-wait::before, .projed-request-wait::before,
+@keyframes projet-wait-turn { to { transform: rotate(1turn); } }
+.projet-boot { position: fixed; top: 48%; left: 50%; color: #0f766e; }
+.projet-wait::before, .projet-request-wait::before,
 #quick-task-draft-status[data-state="saving"]::before,
 #quick-task-submit[aria-busy="true"]::before {
   content: "";
@@ -14,9 +14,9 @@
   border-radius: 50%;
   vertical-align: -.13em;
   margin-inline-end: .35em;
-  animation: projed-wait-turn .8s linear infinite;
+  animation: projet-wait-turn .8s linear infinite;
 }
-.projed-request-wait {
+.projet-request-wait {
   pointer-events: none;
   position: fixed;
   z-index: 2147483646;
@@ -32,9 +32,9 @@
   color: #0f766e;
   box-shadow: 0 1px 5px #0f172a30;
 }
-.projed-request-wait::before { margin: 0; }
+.projet-request-wait::before { margin: 0; }
 @media (prefers-reduced-motion: reduce) {
-  .projed-wait::before, .projed-request-wait::before,
+  .projet-wait::before, .projet-request-wait::before,
   #quick-task-draft-status[data-state="saving"]::before,
   #quick-task-submit[aria-busy="true"]::before { animation: none; border-style: dotted; }
 }

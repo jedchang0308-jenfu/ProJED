@@ -1599,7 +1599,7 @@ const RecordSidebar: React.FC = () => {
                         : null}
                       <span className="truncate">
                         {meetingDraftRecovery.cloudStatus === 'saving' || String(meetingDraftRecovery.localStatus) === 'saving'
-                          ? <span className="projed-wait" aria-hidden="true" /> : null}
+                          ? <span className="projet-wait" aria-hidden="true" /> : null}
                         {meetingRecoveryStatus}
                       </span>
                     </div>
@@ -1931,7 +1931,7 @@ const RecordSidebar: React.FC = () => {
           <section data-record-recent-records className="p-3">
             <div className="mb-2 flex items-center justify-between">
               <h3 className="text-xs font-semibold text-slate-600">最近紀錄</h3>
-              {recordsLoading ? <span className="text-[11px] text-slate-400"><span className="projed-wait">載入中</span></span> : null}
+              {recordsLoading ? <span className="text-[11px] text-slate-400"><span className="projet-wait">載入中</span></span> : null}
             </div>
             {recordsLoadError ? (
               <div role="alert" className="mb-2 flex items-center justify-between gap-2 rounded border border-red-200 bg-red-50 px-2 py-1.5 text-[11px] text-red-700">

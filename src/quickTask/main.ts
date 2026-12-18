@@ -274,7 +274,7 @@ const verifyAndFlush = async (expected: NonNullable<typeof authSnapshot>) => {
   syncRequested = false;
   clearRetryTimer();
   syncInFlight = true;
-  authStatus?.classList.add('projed-wait');
+  authStatus?.classList.add('projet-wait');
   window.dispatchEvent(new Event('projed:quick-reload-state'));
   try {
     const auth = await getAuthApi();
@@ -347,7 +347,7 @@ const verifyAndFlush = async (expected: NonNullable<typeof authSnapshot>) => {
     }
   } finally {
     syncInFlight = false;
-    authStatus?.classList.remove('projed-wait');
+    authStatus?.classList.remove('projet-wait');
     window.dispatchEvent(new Event('projed:quick-reload-state'));
     await renderRecovery();
     const latestSnapshot = authSnapshot;

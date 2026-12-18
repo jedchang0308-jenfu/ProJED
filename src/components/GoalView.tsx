@@ -446,7 +446,7 @@ const OwnedCell: React.FC<{
               />
             </React.Suspense>
           ) : content}
-          {isSessionCell && goalSession.session.status === 'saving' ? <span className="mt-1 block text-[11px] text-slate-400" role="status" data-goal-cell-saving="true"><span className="projed-wait">儲存中…</span></span> : null}
+          {isSessionCell && goalSession.session.status === 'saving' ? <span className="mt-1 block text-[11px] text-slate-400" role="status" data-goal-cell-saving="true"><span className="projet-wait">儲存中…</span></span> : null}
           {isSessionCell && goalSession.session.status === 'unknown' ? <span className="mt-1 block text-[11px] text-amber-700" role="status" data-goal-cell-unknown="true">儲存結果未確認</span> : null}
           {isSessionCell && goalSession.session.status === 'error' ? (
             <span className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-red-600" role="alert" data-goal-cell-save-error="true">
