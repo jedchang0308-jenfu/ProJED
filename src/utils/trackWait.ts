@@ -9,7 +9,7 @@ export function trackWait<T>(operation: Promise<T>): Promise<T> {
     timer = setTimeout(() => {
       if (!pending || !document.body) return;
       indicator = document.createElement('span');
-      indicator.className = 'projed-request-wait';
+      indicator.className = 'projet-request-wait';
       indicator.setAttribute('role', 'status');
       indicator.setAttribute('aria-label', '處理中');
       document.body.appendChild(indicator);

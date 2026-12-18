@@ -1,12 +1,12 @@
 import { HttpApiClient } from '../../services/httpApi/httpApiClient';
-import { createHttpSessionAdapter, type ProjedAppEntry } from '../../services/httpApi/sessionAdapter';
+import { createHttpSessionAdapter, type ProJetAppEntry } from '../../services/httpApi/sessionAdapter';
 import { createHttpQuickTaskAdapter } from '../../services/httpApi/quickTaskAdapter';
 import { inspectLocalDrafts, type LocalInventoryPorts, type LocalInventoryScope } from './localDraftInventory';
 import type { GuidePorts } from './guide';
 
 /** Attach to GuidePorts.inspectDrafts. Session entry is independent of guide
  * entry: existing same-origin Quick may legitimately use the Main Session. */
-export function createHttpGuideDraftInspector(scope: LocalInventoryScope, sessionEntry: ProjedAppEntry,
+export function createHttpGuideDraftInspector(scope: LocalInventoryScope, sessionEntry: ProJetAppEntry,
   client: HttpApiClient, activity: LocalInventoryPorts['activity'],
   inventory: typeof inspectLocalDrafts = inspectLocalDrafts): GuidePorts['inspectDrafts'] {
   const frozen = client.snapshotExpectedActor();

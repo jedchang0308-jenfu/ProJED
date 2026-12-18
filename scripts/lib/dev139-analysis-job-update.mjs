@@ -16,7 +16,7 @@ const BINDING_KEYS = ['cloudSqlInstance', 'connectionMode', 'databaseName', 'dat
 const JOB_NAME = `projects/${CLOUD_RUN_TARGET.project}/locations/${CLOUD_RUN_TARGET.region}/jobs/${CLOUD_RUN_TARGET.analysisJob}`;
 const JOB_URL = `https://run.googleapis.com/v2/${JOB_NAME}?allowMissing=false&validateOnly=false`;
 
-function invalid(message = 'Analysis Job update input is outside the ProJED contract') {
+function invalid(message = 'Analysis Job update input is outside the ProJet contract') {
   throw Object.assign(new Error(message), { code: 'ANALYSIS_JOB_UPDATE_INVALID' });
 }
 

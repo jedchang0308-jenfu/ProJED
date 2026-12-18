@@ -1,6 +1,6 @@
-# DEV-139 ProJED 資料庫邊界
+# DEV-139 ProJet 資料庫邊界
 
-這個目錄只放 ProJED DEV-139 的 Cloud SQL／PostgreSQL app-owned schema 與 forward-only migration。它不是現有 `supabase/migrations/` 的別名，也不能把 Supabase policy、`auth.uid()`、RPC 或歷史 migration 原封搬入。
+這個目錄只放 ProJet DEV-139 的 Cloud SQL／PostgreSQL app-owned schema 與 forward-only migration。它不是現有 `supabase/migrations/` 的別名，也不能把 Supabase policy、`auth.uid()`、RPC 或歷史 migration 原封搬入。
 
 ## 所有權與執行責任
 
@@ -50,4 +50,4 @@
 
 `0056` 依 server 綁定的不可變 App Session 快照識別 exact `application_system_admin(projed)`，涵蓋本 App 全部業務 capability 與私人 record；仍驗 actor／guard／expiry，保留 FORCE RLS、交易、版本及 immutable owner 規則。中央投影僅在登入／續期解析，撤銷沿 0045 先失效再發布。本機共享 profile 僅供 loopback 隔離副本，不變動正式 managed binding。
 
-`0057` 保存 ProJED 自有 Principal generation、登入順序游標及 exact operation receipt，沿 app mutex／原帳號guard失效；不是 Platform global auth epoch。發布者只能經版本化 metadata view／INVOCER hook 操作，不讀私人 Session payload。`0058` 補 owner-RLS 既有純JSON predicate的精確EXECUTE與qualified CAS，保持0057已套bytes。`0059` 在runtime Session INSERT再核對server trigger綁定的登入意圖游標，舊消費端也不能以新guard重用撤權前意圖；Google v4與中央測試v1不改wire，standalone自有身份不借用中央Principal。runtime無fence／receipt／guard寫權，pending舊意圖升級後須重開；已有Session保留直到其精確Principal被撤權。
+`0057` 保存 ProJet 自有 Principal generation、登入順序游標及 exact operation receipt，沿 app mutex／原帳號guard失效；不是 Platform global auth epoch。發布者只能經版本化 metadata view／INVOCER hook 操作，不讀私人 Session payload。`0058` 補 owner-RLS 既有純JSON predicate的精確EXECUTE與qualified CAS，保持0057已套bytes。`0059` 在runtime Session INSERT再核對server trigger綁定的登入意圖游標，舊消費端也不能以新guard重用撤權前意圖；Google v4與中央測試v1不改wire，standalone自有身份不借用中央Principal。runtime無fence／receipt／guard寫權，pending舊意圖升級後須重開；已有Session保留直到其精確Principal被撤權。

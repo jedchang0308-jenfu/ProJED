@@ -6,7 +6,7 @@ import { HttpApiClient, HttpApiError } from './httpApiClient';
 import type { ScheduleCommand } from '../../../shared/dependencySchedule';
 import type { ScheduleGroupResult } from '../../features/dependencySchedule/recovery';
 
-export interface ProjedDomainWriteAdapter {
+export interface ProJetDomainWriteAdapter {
   commitDependencySchedule(workspaceRef: string, boardRef: string, command: ScheduleCommand, readOnly?: boolean, signal?: AbortSignal): Promise<ScheduleGroupResult>;
   commitBoardOrder(command: BoardTaskOrderCommand, signal?: AbortSignal): Promise<BoardTaskOrderResult>;
   compareAndSetNotes(workspaceRef: string, boardRef: string, taskRef: string, expected: TaskNotePersistenceSnapshot, next: TaskNotePersistenceSnapshot, signal?: AbortSignal): Promise<TaskNoteCompareAndSetResult>;
@@ -135,7 +135,7 @@ function sameValue(a: unknown, b: unknown) {
   return Object.is(a,b) || JSON.stringify(canonicalizeJsonValue(a)) === JSON.stringify(canonicalizeJsonValue(b));
 }
 
-export function createHttpDomainWriteAdapter(client: HttpApiClient): ProjedDomainWriteAdapter {
+export function createHttpDomainWriteAdapter(client: HttpApiClient): ProJetDomainWriteAdapter {
   return {
     async commitDependencySchedule(workspaceRef, boardRef, command, readOnly = false, signal) {
       const result = data(await client.request<unknown>(boardPath(workspaceRef, boardRef,

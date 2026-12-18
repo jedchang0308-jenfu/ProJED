@@ -52,7 +52,7 @@ const TaskMeetingQuickNoteSection: React.FC<TaskMeetingQuickNoteSectionProps> = 
     >
       <div className="mb-1 flex items-center justify-between gap-2">
         <h3 className="text-sm font-semibold text-slate-700">會議紀錄</h3>
-        {loading ? <span className="text-[11px] text-slate-400"><span className="projed-wait">載入中</span></span> : null}
+        {loading ? <span className="text-[11px] text-slate-400"><span className="projet-wait">載入中</span></span> : null}
       </div>
 
       {visibleEntries.length > 0 ? (

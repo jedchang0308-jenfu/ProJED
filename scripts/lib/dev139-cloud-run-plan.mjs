@@ -25,7 +25,7 @@ const INPUT_KEYS = ['analysisImage', 'audioBucket', 'binding', 'jobsImage', 'rel
   'sourceBundleVersion', 'sourceRevision'];
 const BINDING_KEYS = ['cloudSqlInstance', 'connectionMode', 'databaseName', 'databasePort', 'iamLogins',
   'migrationSha256', 'profileSha256', 'runtimeRole', 'staticFixtureSha256'];
-function invalid() { throw Object.assign(new Error('Cloud Run render inputs are outside the ProJED contract'), { code: 'CLOUD_RUN_INPUT_INVALID' }); }
+function invalid() { throw Object.assign(new Error('Cloud Run render inputs are outside the ProJet contract'), { code: 'CLOUD_RUN_INPUT_INVALID' }); }
 function exactKeys(value, keys) {
   if (!value || typeof value !== 'object' || Array.isArray(value)
       || Object.keys(value).sort().join('|') !== [...keys].sort().join('|')) invalid();

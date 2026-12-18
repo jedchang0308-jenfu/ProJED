@@ -35,7 +35,7 @@ export interface PlatformPrincipalStateQueryPort {
 
 export type PlatformPrincipalKind = 'employee' | 'personal';
 
-export interface ProjedPrincipalIdentityKey {
+export interface ProJetPrincipalIdentityKey {
   readonly identityIssuer: string;
   readonly identitySubject: string;
   readonly principalId: string;
@@ -55,7 +55,7 @@ export interface PlatformPrincipalState {
   readonly readAt: string;
 }
 
-export interface VerifiedProjedHandoffPrincipalState {
+export interface VerifiedProJetHandoffPrincipalState {
   readonly handoff: PlatformHandoffV4;
   readonly state: PlatformPrincipalState;
   readonly stateReadAtMs: number;
@@ -70,8 +70,8 @@ export interface PlatformPrincipalStateReaderOptions {
 }
 
 export interface PlatformPrincipalStateReader {
-  readCurrent(identity: ProjedPrincipalIdentityKey): Promise<PlatformPrincipalState>;
-  readForHandoff(handoff: unknown): Promise<VerifiedProjedHandoffPrincipalState>;
+  readCurrent(identity: ProJetPrincipalIdentityKey): Promise<PlatformPrincipalState>;
+  readForHandoff(handoff: unknown): Promise<VerifiedProJetHandoffPrincipalState>;
 }
 
 /** A successful pinned native reader found no admitted identity. No identity
@@ -182,7 +182,7 @@ const STATE_ROW_KEYS = [
 
 function parseStateRow(
   value: unknown,
-  expected: ProjedPrincipalIdentityKey,
+  expected: ProJetPrincipalIdentityKey,
 ): PlatformPrincipalState {
   if (!hasExactKeys(value, STATE_ROW_KEYS)) unavailable();
   if (value.contract_version !== PLATFORM_PROJED_PRINCIPAL_STATE_CONTRACT.contractVersion) contractUnavailable();
@@ -255,11 +255,11 @@ function bindingMatches(value: unknown): value is typeof PLATFORM_PROJED_PRINCIP
 }
 
 /** Match a DTO already returned by parsePlatformHandoffV4 against one current-state read. */
-export function verifyProjedHandoffPrincipalState(
+export function verifyProJetHandoffPrincipalState(
   handoff: PlatformHandoffV4,
   state: PlatformPrincipalState,
   nowMs: number,
-): VerifiedProjedHandoffPrincipalState {
+): VerifiedProJetHandoffPrincipalState {
   if (!Number.isSafeInteger(nowMs) || nowMs < 0) identityInvalid();
   const currentState = validateStateShape(state);
   const stateReadAtMs = parseIsoTimestamp(currentState.readAt);
@@ -303,11 +303,11 @@ export function createPlatformPrincipalStateReader(
       || (options.now !== undefined && typeof options.now !== 'function')) contractUnavailable();
 
   const now = options.now ?? Date.now;
-  async function readCurrent(identityInput: ProjedPrincipalIdentityKey): Promise<PlatformPrincipalState> {
+  async function readCurrent(identityInput: ProJetPrincipalIdentityKey): Promise<PlatformPrincipalState> {
     if (!hasExactKeys(identityInput, ['identityIssuer', 'identitySubject', 'principalId'])
         || !validHttpsIssuer(identityInput.identityIssuer) || !boundedText(identityInput.identitySubject)
         || !boundedText(identityInput.principalId)) identityInvalid();
-    const identity: ProjedPrincipalIdentityKey = {
+    const identity: ProJetPrincipalIdentityKey = {
       identityIssuer: identityInput.identityIssuer,
       identitySubject: identityInput.identitySubject,
       principalId: identityInput.principalId,
@@ -360,7 +360,7 @@ export function createPlatformPrincipalStateReader(
 
   return Object.freeze({
     readCurrent,
-    async readForHandoff(handoffInput: unknown): Promise<VerifiedProjedHandoffPrincipalState> {
+    async readForHandoff(handoffInput: unknown): Promise<VerifiedProJetHandoffPrincipalState> {
       const initialNowMs = now();
       if (!Number.isSafeInteger(initialNowMs) || initialNowMs < 0) identityInvalid();
       const handoff = parseHandoff(handoffInput, initialNowMs, options.handoffBinding, options.environment ?? 'production');
@@ -369,7 +369,7 @@ export function createPlatformPrincipalStateReader(
         identitySubject: handoff.identity.identitySubject,
         principalId: handoff.identity.principalId,
       });
-      return verifyProjedHandoffPrincipalState(handoff, state, now());
+      return verifyProJetHandoffPrincipalState(handoff, state, now());
     },
   });
 }

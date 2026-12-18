@@ -24,7 +24,7 @@ export function ScheduleRecoveryNotice() {
       const meetingPending = operation.groups.some(group => group.phase === 'applied' && !group.effectsDone && group.meetingStatus === 'pending');
       const meetingClosed = operation.groups.some(group => group.phase === 'applied' && !group.effectsDone && group.meetingStatus === 'closed');
       return <div key={`${operation.workspaceId}:${operation.operationId}`} className="flex flex-wrap items-center gap-2">
-        <span>{snapshot.inFlight ? <span className="projed-wait">依賴排程儲存中</span> : '依賴排程尚未完成'}（已確認 {done}/{operation.groups.length} 組）</span>
+        <span>{snapshot.inFlight ? <span className="projet-wait">依賴排程儲存中</span> : '依賴排程尚未完成'}（已確認 {done}/{operation.groups.length} 組）</span>
         {conflict && <span>任務已有後續修改，已停止覆寫。請確認最新日期。</span>}
         {denied && <span>目前權限無法完成此排程。</span>}
         {meetingPending && <span>改期已保存，原會議尚未補記。請恢復原會議草稿後重試。</span>}

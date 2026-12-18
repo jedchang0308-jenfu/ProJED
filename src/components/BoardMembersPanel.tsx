@@ -487,7 +487,7 @@ const ScopedBoardShareDialog: React.FC<BoardShareDialogProps> = ({ open, onOpenC
                 onRemove={handleRemove}
               />
             ) : pendingInvitesLoading ? (
-              <p role="status" className="text-sm text-slate-500"><span className="projed-wait">正在讀取邀請清單…</span></p>
+              <p role="status" className="text-sm text-slate-500"><span className="projet-wait">正在讀取邀請清單…</span></p>
             ) : pendingInvitesError ? (
               <div role="status" className="flex items-center gap-3 text-sm text-amber-700">
                 <span>無法讀取邀請清單，請重試。</span>

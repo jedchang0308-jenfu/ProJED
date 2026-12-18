@@ -9,7 +9,7 @@ import {
 import {
   PLATFORM_PRINCIPAL_STATE_MAX_READ_AGE_MS,
   PlatformPrincipalNotAdmittedError,
-  verifyProjedHandoffPrincipalState,
+  verifyProJetHandoffPrincipalState,
   type PlatformPrincipalStateReader,
 } from './platformPrincipalState.js';
 
@@ -137,9 +137,9 @@ export function createPlatformIdentityVerifier(
           || !exactKeys(stateResult as unknown as Record<string, unknown>, ['handoff', 'state', 'stateReadAtMs'])) unavailable();
       if (!sameCanonicalHandoff(handoff, stateResult.handoff)) invalid();
 
-      let verifiedState: ReturnType<typeof verifyProjedHandoffPrincipalState>;
+      let verifiedState: ReturnType<typeof verifyProJetHandoffPrincipalState>;
       try {
-        verifiedState = verifyProjedHandoffPrincipalState(handoff, stateResult.state, verifiedAtMs);
+        verifiedState = verifyProJetHandoffPrincipalState(handoff, stateResult.state, verifiedAtMs);
       } catch (error) {
         return mapDependencyFailure(error);
       }

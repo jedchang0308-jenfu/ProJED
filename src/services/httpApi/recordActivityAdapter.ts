@@ -8,7 +8,7 @@ import type {
 } from '../../types';
 import { HttpApiClient } from './httpApiClient';
 
-export interface ProjedRecordActivityAdapter {
+export interface ProJetRecordActivityAdapter {
   listRecords(workspaceRef: string, boardRef: string, signal?: AbortSignal): Promise<EditableKnowledgeRecord[]>;
   listRecordsByTask(
     workspaceRef: string,
@@ -185,7 +185,7 @@ function activityPath(workspaceId: string, boardId?: string | null, suffix = 'ac
     : `${workspace}/${suffix}`;
 }
 
-export function createHttpRecordActivityAdapter(client: HttpApiClient): ProjedRecordActivityAdapter {
+export function createHttpRecordActivityAdapter(client: HttpApiClient): ProJetRecordActivityAdapter {
   return {
     async listRecords(workspaceRef, boardRef, signal) {
       const response = await client.request<unknown>(boardPath(workspaceRef, boardRef, 'records'), { signal });

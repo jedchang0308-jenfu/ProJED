@@ -3,14 +3,14 @@ import test from 'node:test';
 
 import { startQuickGoogleSignIn } from '../../../src/features/quickTaskCapture/authHttp.js';
 import { httpSessionService } from '../../../src/services/httpApi/backend.js';
-import type { ProjedAppEntry } from '../../../src/services/httpApi/sessionAdapter.js';
+import type { ProJetAppEntry } from '../../../src/services/httpApi/sessionAdapter.js';
 
 function withLocation(origin: string, run: (assigned: string[]) => Promise<void>) {
   return async () => {
     const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
     const previousStartLogin = httpSessionService.startLogin;
     const assigned: string[] = [];
-    const calls: Array<{ entry: ProjedAppEntry; returnPath?: string }> = [];
+    const calls: Array<{ entry: ProJetAppEntry; returnPath?: string }> = [];
     Object.defineProperty(globalThis, 'window', {
       configurable: true,
       value: { location: { origin, assign: (value: string) => assigned.push(value) } },
