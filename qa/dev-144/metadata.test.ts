@@ -167,3 +167,21 @@ test('own preference delete preserves optional native version CAS instead of for
   }
   assert.throws(()=>validateInput({boardId:'board',expectedVersion:5},inputSchema('preferences.filters.delete',true)));
 });
+
+test('task references are discoverable for creation, update and batch without changing native limits',()=>{
+  for(const name of ['tasks.create','tasks.update','tasks.batch.update']){
+    const props=JSON.parse(JSON.stringify(inputSchema(name,true))).properties;
+    assert.match(props.workspaceId.description,/workspaces.list/);
+    assert.match(props.boardId.description,/boards.list/);
+    const fields=props.value.properties.updates?.items.properties.data.properties??props.value.properties;
+    for(const key of ['assigneeId','assigneeIds','collaboratorIds'])assert.match(fields[key].description,/board_members.list.*userId/);
+    assert.match(fields.tagIds.description,/tags.list/);
+  }
+  const batch=inputSchema('tasks.batch.update',true);
+  const item={id:'t',data:{assigneeIds:['u'],tagIds:['tag']}};
+  const check=(updates:unknown[])=>validateInput({workspaceId:'w',boardId:'b',value:{updates}},batch);
+  check([item]);
+  assert.throws(()=>check([]));
+  assert.throws(()=>check([item,{data:{}}]));
+  assert.throws(()=>check(Array(201).fill(item)));
+});

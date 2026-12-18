@@ -5,8 +5,13 @@ export {operationGuidance};
 type Schema=Record<string,unknown>;
 const s={type:'string'},n={type:'number'},b={type:'boolean'},ids={type:'array',items:s},nullableString={type:['string','null']};
 const page={cursor:{type:'string',maxLength:1024},pageSize:{type:'integer',minimum:1,maximum:200}};
-const task:Record<string,Schema>={id:s,parentId:nullableString,title:s,description:nullableString,status:{enum:['todo','in_progress','onhold','completed','delayed','unsure']},
-  assigneeId:nullableString,assigneeIds:ids,collaboratorIds:ids,tagIds:ids,startDate:nullableString,endDate:nullableString,
+const memberSource='從同一看板 board_members.list 取 userId。';
+const taskTags={...ids,description:'從同一看板 tags.list 取標籤 id，勿填標籤名稱。'};
+const taskId={...s,description:'從同一看板 tasks.list 取任務 id。'};
+const task:Record<string,Schema>={id:s,parentId:{...nullableString,description:'從 tasks.list 選父任務 id，根層填 null。'},title:s,description:nullableString,status:{enum:['todo','in_progress','onhold','completed','delayed','unsure']},
+  assigneeId:{...nullableString,description:memberSource+'只有未提供 assigneeIds 時才採用。'},
+  assigneeIds:{...ids,description:memberSource+'優先於 assigneeId。'},
+  collaboratorIds:{...ids,description:memberSource+'與負責人重複的項目會移除。'},tagIds:taskTags,startDate:nullableString,endDate:nullableString,
   isDurationLocked:{type:['boolean','null']},nodeType:{enum:['group','task','milestone',null]},kanbanStageId:nullableString,
   order:n,isArchived:b,detailNotes:{type:'array',items:{type:'object',required:['id','title','content'],properties:{id:s,title:s,content:s,richContent:{type:'object',required:['schema','editorState'],properties:{schema:{enum:['task-note.lexical-v1']},editorState:{type:'object',required:['root'],properties:{root:{type:'object',required:['type'],properties:{type:{enum:['root']},children:{type:'array',items:{type:'object'}}},description:'Original Lexical tree from tasks.list: root/paragraph/heading/list/listitem/link/text/linebreak nodes, recursively nested children; preserve formatting fields.'}}}}}}}}};
 function obj(properties:Record<string,Schema>,required:string[]=[]):Schema{return{type:'object',properties,required,additionalProperties:false};}
@@ -21,8 +26,8 @@ export function inputSchema(name:string,command:boolean):Schema{
   const props:Record<string,Schema>=command?{}:{...page};const required:string[]=[];
   const workspaceScoped=name!=='invites.accept'&&(/^(tasks\.(list|create|update|batch|delete|notes|order|schedule|tags)|tags\.|dependencies\.|workspace_members\.|board_members\.|permissions\.|invites\.|records\.|tracking\.|boards\.(create|update|delete|transfer)|backup\.(read|fingerprint))/.test(name)||['workspaces.update','workspaces.delete','activity.create','audit.create'].includes(name));
   const boardScoped=name!=='invites.accept'&&/^(tasks\.(list|create|update|batch|delete|notes|order|schedule|tags)|dependencies\.|board_members\.|permissions\.|invites\.|records\.|boards\.(update|delete|transfer)|backup\.(read|fingerprint))/.test(name);
-  if(workspaceScoped){props.workspaceId=s;required.push('workspaceId');}
-  if(boardScoped){props.boardId=s;required.push('boardId');}
+  if(workspaceScoped){props.workspaceId={...s,description:'從 workspaces.list 取工作區 id。'};required.push('workspaceId');}
+  if(boardScoped){props.boardId={...s,description:'從該工作區 boards.list 取看板 id。'};required.push('boardId');}
   if(name.startsWith('preferences.filters.')){props.boardId=s;required.push('boardId');}
   if(name==='boards.list')props.workspaceId=s;
   if(['activity.create','audit.create'].includes(name))props.boardId=s;
@@ -42,7 +47,8 @@ export function inputSchema(name:string,command:boolean):Schema{
   }
   if(name==='tasks.unplaced.upsert')props.expectedTask={anyOf:[nativePayloadSchema(name,task)!,{type:'null'}],description:'CAS: copy the complete original tasks.unplaced.list row, or null only when creating a new task.'};
   if(name==='preferences.filters.delete')props.expectedVersion={enum:[6],description:'Optional native CAS; omit for the normal unconditional delete of your own preference.'};
-  if(name==='tasks.tags.set'){props.tagIds=ids;required.push('tagIds');}
+  if(name==='tasks.update'||name==='tasks.tags.set')props.id=taskId;
+  if(name==='tasks.tags.set'){props.tagIds=taskTags;required.push('tagIds');}
   if(name==='board_members.upsert'){props.role={enum:['owner','admin','project_manager','member','viewer']};required.push('role');}
   if(name==='calendar.set_active'){props.active=b;required.push('active');}
   return {...obj(props,required),description:operationGuidance(name)};
