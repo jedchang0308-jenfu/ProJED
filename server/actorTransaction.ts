@@ -5,6 +5,7 @@ import type { RuntimeDatabase, ScopedQuery } from './db.js';
 import { KernelError, asKernelError } from './errors.js';
 
 export interface ServerActorV1 {
+  readonly employeeId?: string | null;
   readonly principalId: string;
   readonly principalKind?: 'employee' | 'personal';
   readonly googleSubject?: string;

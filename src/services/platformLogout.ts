@@ -32,6 +32,7 @@ export function requestPlatformLogout() {
 
 export function watchSignedOut(path: string) {
   let pending = false
+  const stopAgent = watchAgentStatus()
   const controller = new AbortController()
   const verify = async () => {
     if (document.hidden || pending) return
@@ -48,6 +49,7 @@ export function watchSignedOut(path: string) {
   document.addEventListener('visibilitychange', verify)
   return () => {
     window.clearInterval(timer)
+    stopAgent()
     controller.abort()
     window.removeEventListener('focus', verify)
     window.removeEventListener('pageshow', verify)
@@ -63,4 +65,37 @@ export function agentSettingsUrls() {
     manage: portal + '/ai-connections?app=projed',
     pet: portal + '/ai-connections/pet?app=projed',
   } : null
+}
+
+// The embedded Platform frame is cross-site. Keep the native cookie on this origin.
+export function watchAgentStatus() {
+  const portal = pairedPortal()
+  if (!portal?.startsWith('https://')) return () => {}
+  const appKey = 'projed'
+  const expected = portal + '/ai-connections/pet?app=' + appKey
+  const controller = new AbortController()
+  let busy = false
+  async function receive(event: MessageEvent) {
+    if (document.hidden || busy || event.origin !== portal || !event.source ||
+        event.data?.type !== 'jenfu.agent.request.v1' || event.data.appKey !== appKey ||
+        typeof event.data.nonce !== 'string' || !/^[0-9a-f-]{36}$/.test(event.data.nonce)) return
+    const frame = Array.from(document.querySelectorAll('iframe')).find(item =>
+      item.src === expected && item.contentWindow === event.source)
+    if (!frame) return
+    busy = true
+    let status = 'error'
+    try {
+      const response = await fetch('/api/v1/session', { credentials:'same-origin', redirect:'error', cache:'no-store',
+        headers:{'x-jenfu-agent-status':'v1'}, signal:AbortSignal.any([controller.signal,AbortSignal.timeout(9000)]) })
+      if (response.ok) {
+        const data = await response.json()
+        if (['ready','recent','empty'].includes(data.status)) status = data.status
+      }
+    } catch { /* Never infer authorization from a failed request. */ }
+    finally { busy = false }
+    if (!controller.signal.aborted && frame.isConnected && frame.src === expected && frame.contentWindow === event.source)
+      frame.contentWindow?.postMessage({type:'jenfu.agent.status.v1',appKey,nonce:event.data.nonce,status},portal)
+  }
+  window.addEventListener('message',receive)
+  return () => { controller.abort(); window.removeEventListener('message',receive) }
 }

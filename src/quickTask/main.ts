@@ -1,4 +1,4 @@
-import { agentSettingsUrls } from '../services/platformLogout'
+import { watchAgentStatus, agentSettingsUrls } from '../services/platformLogout'
 import { fromPlatformLaunch } from '../services/platformLogout'
 import { requestPlatformLogout } from '../services/platformLogout'
 import './quick-task.css';
@@ -1038,6 +1038,8 @@ void (async () => {
   window.addEventListener('online', onOnline);
   window.addEventListener('offline', onOffline);
   const onPageShow = () => { if (!pageActive) void resumePage(); else retryAndCleanup(); };
+  const stopAgentStatus = watchAgentStatus();
+  window.addEventListener('pagehide', event => { if (!event.persisted) stopAgentStatus(); });
   window.addEventListener('pageshow', onPageShow);
   document.addEventListener('visibilitychange', retryAndCleanup);
   cleanupTimer = window.setInterval(() => { void removeExpiredCaptures().catch(() => undefined); }, 24 * 60 * 60 * 1000);

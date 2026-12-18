@@ -157,6 +157,14 @@ export function createSessionHttpDispatcher(
         if (request.headers['x-projed-expected-account-id'] !== undefined || request.headers['x-projed-expected-context-id'] !== undefined) {
           assertExpectedActor(request, actor);
         }
+        if (request.headers['x-jenfu-agent-status'] === 'v1') {
+          if (!(actor.principalKind === 'personal' && actor.employeeId === null ||
+              actor.principalKind === 'employee' && typeof actor.employeeId === 'string' && actor.employeeId))
+            throw new KernelError('ACTOR_INVALID','Session identity required',401);
+          const {agentStatus} = await import('./agentStatus.js');
+          return { matched:true, status:200, headers:{'cache-control':'no-store'},
+            body:await agentStatus(actor.principalId,actor.employeeId) };
+        }
         const sessionInfo = resolveSessionInfo ? await resolveSessionInfo(request, actor) : undefined;
         const expiresAtMs = sessionInfo?.expiresAtMs ?? actor.expiresAtMs;
         if (!Number.isSafeInteger(expiresAtMs) || (actor.localSessionPolicy!=='local-unbounded'&&expiresAtMs <= Date.now())) {
