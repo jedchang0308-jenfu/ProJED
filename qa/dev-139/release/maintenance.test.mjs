@@ -105,6 +105,25 @@ test('park, isolate, stage matching pair, activate, then return through maintena
   assert.equal(abort.web.traffic[0].revision, abort.base.revision);
 });
 
+test('independently pinned worker survives a Web-only predecessor and rolls back exactly', () => {
+  const f = fixture();
+  const row = f.analysis.template.template.containers[0].env.find(x => x.name === 'PROJED_RUNTIME_BINDING_JSON');
+  const binding = { ...JSON.parse(row.value), staticFixtureSha256: '9'.repeat(64) };
+  row.value = JSON.stringify(binding);
+  f.analysis.labels['projed-source'] = '7'.repeat(40);
+  f.analysis.labels['projed-release'] = 'worker-before';
+  assert.throws(() => step(clone(f), 'pause'), /analysis template drift/);
+  f.base.analysisBaseline = { sourceRevision: '7'.repeat(40), releaseId: 'worker-before', binding };
+  const bad = clone(f);
+  bad.base.analysisBaseline.binding.profileSha256 = '8'.repeat(64);
+  assert.throws(() => step(bad, 'pause'), /analysis binding drift/);
+  const original = clone(f.analysis);
+  for (const action of [...forward, 'verify-live', 'pause', 'hold', 'rollback-job', 'restore', 'verify-paused']) step(f, action);
+  original.template.template.containers[0].command = ['node', 'dist-server/server/meetingAsrJob.js', '--check-only'];
+  assert.deepEqual(f.analysis.template, original.template);
+  assert.deepEqual(f.analysis.labels, original.labels);
+});
+
 test('failed admission leaves all provider inputs unchanged', () => {
   for (const change of [
     f => { f.web.trafficStatuses.push({ revision: f.base.revision, tag: 'unsafe' }); },

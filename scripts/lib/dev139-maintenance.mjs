@@ -76,6 +76,7 @@ function buildPair(input) {
   app.image = webImage;
   const row = env(app, 'PROJED_RUNTIME_BINDING_JSON');
   const oldBinding = JSON.parse(row.value);
+  if (base.webBinding !== undefined) guard(equal(base.webBinding, oldBinding), 'original Web binding drift');
   if(Object.keys(oldBinding.migrationSha256).length===61){
     guard(release.aiConnection==='disabled'&&release.binding!==undefined,'stage compatible disabled binary first');
   }
@@ -101,9 +102,13 @@ function buildPair(input) {
   // Pin the previous Job shape before the first change and retain it for rollback.
   const entryStage = base.analysisEntryStage === undefined ? 'legacy' : base.analysisEntryStage;
   guard(entryStage === 'legacy' || entryStage === 'direct', 'analysis baseline');
+  // A previous Web-only rollout can leave the worker on an older static tree.
+  // Only its verified source, release and static hash may differ, never its DB contract.
+  const worker = base.analysisBaseline ?? { sourceRevision: base.sourceRevision, releaseId: base.releaseId, binding: oldBinding };
+  guard(equal(worker.binding, { ...oldBinding, staticFixtureSha256: worker.binding.staticFixtureSha256 }), 'analysis binding drift');
   const originalJob = renderProjedCloudRun({ deploymentScope: 'candidate', entryStage,
     ...(Object.keys(oldBinding.migrationSha256).length===61?{migrationStage:'pre-ai'}:{}),
-    sourceRevision: base.sourceRevision, releaseId: base.releaseId, binding: oldBinding,
+    sourceRevision: worker.sourceRevision, releaseId: worker.releaseId, binding: worker.binding,
     runtimeImage: base.webImage, analysisImage: base.analysisImage, audioBucket: MANAGED_MEETING_AUDIO_BUCKET,
     jobsImage: c.repository + '/projed-prod-jobs@sha256:' + '0'.repeat(64) }).jobs.analysis;
   if (entryStage === 'direct') {
