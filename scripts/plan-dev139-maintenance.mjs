@@ -29,6 +29,22 @@ function artifact(pinPath, evidencePath) {
   return { evidence, images: { webImage: pin.imageDigest, analysisImage, sourceRevision: pin.sourceRevision } };
 }
 
+export function verifiedBaseline(web, worker) {
+  const binding = verifyPairedEvidence(worker);
+  const webBinding = verifyPairedEvidence(web);
+  for (const evidence of [web, worker]) {
+    check(/^[a-f0-9]{40}$/.test(evidence.sourceRevision) && evidence.provider.status === 'SUCCESS' && evidence.buildProof.every(proof =>
+      proof.sourceRevision === evidence.sourceRevision && proof.releaseId === evidence.buildProof[0].releaseId
+      && proof.web === 4 && proof.analysis === 1));
+  }
+  check(isDeepStrictEqual(binding, { ...webBinding, staticFixtureSha256: binding.staticFixtureSha256 }));
+  return {
+    sourceRevision: web.sourceRevision, releaseId: web.buildProof[0].releaseId,
+    webImage: web.imageDigest, webBinding, analysisImage: worker.projectedPair.job,
+    analysisBaseline: { sourceRevision: worker.sourceRevision, releaseId: worker.buildProof[0].releaseId, binding },
+  };
+}
+
 export async function collectMaintenance(action, approved, get, probe) {
   const { base, release } = approved;
   const web = await get(api + service);
@@ -112,6 +128,10 @@ if (import.meta.main) {
         serviceUid: cfg.serviceUid, jobUid: cfg.jobUid },
       release: { ...next.images, releaseId: proofs[0].releaseId, staticFixtureSha256: proofs[0].staticFixtureSha256 },
     };
+    if (cfg.activeAnalysis || cfg.activeAnalysisEvidence) {
+      const worker = artifact(cfg.activeAnalysis, cfg.activeAnalysisEvidence);
+      Object.assign(approved.base, verifiedBaseline(old.evidence, worker.evidence));
+    }
     if(cfg.aiConnection!==undefined||cfg.candidateBinding!==undefined){
       // A schema-changing package must carry the exact binding extracted by
       // both immutable image checks; a local config/hash cannot invent it.

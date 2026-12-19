@@ -18,6 +18,8 @@
 
 核對前版分析 Job。首次切換可省略 `analysisEntryStage` 或指定 `legacy`。已配對直連的前版須在輸入 JSON 指定 `"analysisEntryStage": "direct"`，全程與回復固定同一值。兩個直連網址及各自唯一舊別名均由原生設定產生，任何差異都停止。
 
+若上次只更新 Web，分析 Job 仍使用較早的映像，另提供 `activeAnalysis` 和 `activeAnalysisEvidence` 指向該 Job 原建置的容量綁定與完整證據。兩版各自驗證配對映像，僅允許靜態檔雜湊、來源和版本不同。原 Job 必須符合其完整設定，回復時沿用該版本。候選仍須來自同一建置。
+
 Node 24.12 以上。從專案根目錄執行。設定 JSON 的 `active`、`activeEvidence`、`candidate`、`candidateEvidence` 分別指向主控核准的兩份原生容量綁定及其雜湊證據檔。`serviceUid`、`jobUid` 取自開始前的 ProJet v2 正式讀回，全程固定。只接受同一 DB binding 與既有直連、別名組合，不含 migration。核對前任、候選 digest 與建置收據。先確認現役 revision、排程、是否有人工或帶 override 的啟動、發布鎖與在途作業。不得開啟 impersonation。
 
 ```powershell
