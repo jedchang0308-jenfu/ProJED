@@ -39,13 +39,30 @@ const requiredCases = [
   'B24-capability-visible-error-and-convergence',
 ];
 
+const allCases = [
+  ...requiredCases.slice(0, 2),
+  'B18A-mindmap-reference-archive-parity',
+  'B18B-mindmap-archive-recovery-isolation',
+  'B18G-mindmap-archive-live-recovery',
+  'B18H-mindmap-archive-uncommitted-recovery',
+  'B18I-mindmap-stale-mixed-recovery',
+  'B18C-mindmap-dense-sibling-creation',
+  'B18D-global-menu-order-transaction',
+  'B18E-wbs-order-transaction',
+  'B18F-sidebar-order-transaction',
+  ...requiredCases.slice(2),
+];
+
 check('QC-IP01-current-evidence-envelope', 'current B17-B24 browser artifact and S07-S10 source artifact are complete and clean', () => {
   assert.equal(browser.devId, 'DEV-095');
   assert.equal(browser.environment, 'local-test-browser-interaction-parity');
   assert.equal(browser.provider, 'local-test');
   assert.equal(browser.status, 'passed');
-  assert.deepEqual(browser.summary, { PASS: 8, FAIL: 0, NOT_RUN: 0, BLOCKED: 0 });
-  assert.deepEqual([...cases.keys()], requiredCases);
+  assert.deepEqual(browser.summary, { PASS: allCases.length, FAIL: 0, NOT_RUN: 0, BLOCKED: 0 });
+  assert.equal(browser.cases.length, allCases.length);
+  assert.deepEqual([...cases.keys()], allCases);
+  assert.equal(cases.get('B18D-global-menu-order-transaction')!.actual.savedBeforeNaming, true);
+  assert.equal(cases.get('B18E-wbs-order-transaction')!.actual.swapPersistedAndReloaded, true);
   assert.ok([...cases.values()].every(item => item.status === 'PASS' && item.failure === null));
   assert.deepEqual(browser.diagnostics, []);
   assert.equal(source.environment, 'source-interaction-parity');
@@ -54,6 +71,8 @@ check('QC-IP01-current-evidence-envelope', 'current B17-B24 browser artifact and
 
 check('QC-IP02-one-surface-controller-and-tree', 'primary and tracking placements use one renderer/controller/tree; dashed styling is isolated to TaskSurfaceFrame', () => {
   assert.equal(existsSync(resolve(root, 'src/components/Wbs/TrackingReferenceItem.tsx')), false);
+  assert.match(readSource('src/components/Wbs/KanbanChecklist.tsx'), /<TaskChecklistTree\b/);
+  assert.match(readSource('src/components/GoalView.tsx'), /useTaskPlacementController/);
   const frame = readSource('src/components/Wbs/TaskSurfaceFrame.tsx');
   const controller = readSource('src/components/Wbs/useTaskPlacementController.ts');
   const tree = readSource('src/components/Wbs/TaskPlacementTree.tsx');
@@ -67,7 +86,7 @@ check('QC-IP02-one-surface-controller-and-tree', 'primary and tracking placement
   for (const path of [
     'src/components/Wbs/WbsNodeItem.tsx',
     'src/components/Wbs/KanbanCard.tsx',
-    'src/components/Wbs/KanbanChecklist.tsx',
+    'src/components/Wbs/TaskChecklistTree.tsx',
     'src/components/Wbs/KanbanColumn.tsx',
   ]) {
     const content = readSource(path);
@@ -115,13 +134,24 @@ check('QC-IP04-pointer-keyboard-and-two-mobile-widths', 'desktop pointer, Keyboa
 
 check('QC-IP05-visual-parity-and-viewports', 'primary/reference inner surfaces match; only reference frame is dashed; 1440/390/320 screenshots have exact dimensions and no page overflow', () => {
   const b21 = cases.get(requiredCases[4])!;
-  for (const surface of [b21.actual.board, b21.actual.checklist, b21.actual.list]) {
+  for (const surface of [b21.actual.board, b21.actual.checklist]) {
     assert.equal(surface.primaryBorder, 'solid');
     assert.equal(surface.referenceBorder, 'dashed');
     assert.deepEqual(surface.referenceStyle, surface.primaryStyle);
     assert.equal(surface.visibleTrackingCopy, false);
     assert.match(surface.accessibleName, /追蹤副本/);
   }
+  // The unified list distinguishes references with an accessible link icon on a shared row.
+  const goal = b21.actual.goal;
+  assert.equal(goal.primaryKind, 'primary');
+  assert.equal(goal.referenceKind, 'tracking-reference');
+  assert.equal(goal.primaryIndicators, 0);
+  assert.equal(goal.referenceIndicator, true);
+  assert.equal(goal.visibleTrackingCopy, false);
+  assert.deepEqual(goal.referenceStyle, goal.primaryStyle);
+  assert.ok(goal.primaryTitle);
+  assert.equal(goal.primaryTitle, goal.referenceTitle);
+  assert.equal(goal.primaryTitle, b21.actual.board.primaryTitle);
   assert.equal(b21.actual.board.primaryTitle, b21.actual.board.referenceTitle);
   assert.deepEqual(b21.actual.viewports.map((item: JsonRecord) => [item.viewport.width, item.viewport.height]), [[1440, 900], [390, 844], [320, 844]]);
   for (const item of b21.actual.viewports as JsonRecord[]) {

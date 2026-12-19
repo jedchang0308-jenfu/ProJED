@@ -110,7 +110,7 @@ await check('P02-cycle-archive-dedupe', 'archived/missing rows are excluded, dup
   assert.equal(cycle.kind, 'invalid');
 });
 
-await check('P03-local-collapse-navigation', 'navigation helpers are local immutable state; collapse is local UI state and does not write provider/localStorage.', () => {
+await check('P03-local-collapse-navigation', 'navigation helpers are local immutable state; the full ancestor path stays visible and does not write provider/localStorage.', () => {
   let entries = openTaskDetailsNavigation({ taskId: 'root' });
   entries = pushTaskDetailsNavigation(entries, { taskId: 'p1', returnFocusPlacementId: primaryPlacementId('p1') });
   assert.equal(entries.length, 2);
@@ -119,8 +119,11 @@ await check('P03-local-collapse-navigation', 'navigation helpers are local immut
   assert.deepEqual(popped.entries.map(entry => entry.taskId), ['root']);
   assert.deepEqual(clearTaskDetailsNavigation(), []);
   const section = readFileSync(resolve(root, 'src/components/TaskDetailsSubtaskSection.tsx'), 'utf8');
-  assert.match(section, /aria-expanded=\{isPathExpanded\}/);
-  assert.match(section, /setIsPathExpanded\(expanded => !expanded\)/);
+  assert.match(section, /ancestorPath\.map\(\(ancestor, index\)/);
+  assert.doesNotMatch(section, /ancestorPath\.slice|isPathExpanded/);
+  assert.match(section, /disabled=\{navigationPending \|\| !onNavigateToAncestor\}/);
+  assert.match(section, /onNavigateToAncestor\?\.\(ancestor\)/);
+  assert.match(section, /trackingReference=\{trackingReference\}.*aria-current="location"/);
   assert.doesNotMatch(section, /localStorage/);
 });
 
@@ -179,7 +182,10 @@ await check('P09-save-reject-recovery', 'save rejection decision preserves curre
   assert.equal(resolveTaskDetailsPersistenceDecision({ pendingCount: 0, hasFailedUpdates: true, hasPendingTransition: true }), 'stay');
   const modal = readFileSync(resolve(root, 'src/components/TaskDetailsModal.tsx'), 'utf8');
   assert.match(modal, /data-task-details-save-retry="true"/);
-  assert.match(modal, /saveState === 'unknown' \? '狀態未確認，請重試' : '儲存失敗，請重試'/);
+  assert.match(modal, /showSaveRecovery = saveState === 'error' \|\| saveState === 'unknown'/);
+  assert.match(modal, /saveState === 'unknown' \? '本機草稿待確認' : '變更未能同步'/);
+  assert.match(modal, /onClick=\{retryFailedSave\} disabled=\{submissionPending\}/);
+  assert.match(modal, /\{recoveryTitle\}<\/p>/);
   assert.match(modal, /pendingTransitionRef\.current = null/);
 });
 

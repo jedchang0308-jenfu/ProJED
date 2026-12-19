@@ -224,6 +224,13 @@ async function scenario(browser, width, viewer = false, empty = false, startView
       await el('[data-goal-task-table]').getAttribute('data-goal-description-column-state'),
       'expanded',
     );
+    if (!mobile) {
+      assert.ok(Math.abs((await el('#goal-column-task').boundingBox()).width - 252) < 1, 'default task width');
+      for (const column of ['owner', 'status', 'start-date', 'end-date', 'duration']) {
+        const label = el('[data-goal-column-label="' + column + '"]');
+        assert.ok(await label.evaluate(node => node.clientWidth > 1 && node.scrollWidth <= node.clientWidth && node.scrollHeight <= node.clientHeight), column + ' label fits');
+      }
+    }
     const firstX = async () => (await el(first + ' th').boundingBox()).x;
     const checkGuides = async () => {
       const gaps = await page.locator('[data-goal-task-cell]').evaluateAll(cells => cells.map(cell => {
@@ -258,10 +265,12 @@ async function scenario(browser, width, viewer = false, empty = false, startView
     if (!empty) {
       assert.equal(await el(purpose).getAttribute('rowspan'), '2');
       assert.match(await el('[data-goal-owner="A2"]').innerText(), /延長續航/);
-      assert.equal(
-        await page.locator('[data-goal-task-row-id="B"] [data-goal-description-owner]').count(),
-        0,
-      );
+      const blank = page.locator('[data-goal-task-row-id="B"] [data-goal-column="description"]');
+      assert.equal(await blank.count(), 1);
+      assert.equal((await blank.innerText()).trim(), '');
+      assert.equal(await blank.evaluate(cell => cell.rowSpan), 1);
+      assert.equal(await blank.getAttribute('data-goal-description-owner'), viewer ? null : 'true');
+      assert.equal(await blank.getAttribute('data-goal-owner'), viewer ? null : 'B');
     }
     if (width === 360) {
       const head = el('thead [data-goal-column-toggle="description"]');
