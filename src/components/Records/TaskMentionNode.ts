@@ -3,8 +3,6 @@ import {
   DecoratorNode,
   type DOMConversionMap,
   type DOMExportOutput,
-  type EditorConfig,
-  type LexicalEditor,
   type NodeKey,
   type SerializedLexicalNode,
   type Spread,
@@ -65,7 +63,7 @@ export class TaskMentionNode extends DecoratorNode<null> {
     };
   }
 
-  createDOM(_config: EditorConfig, _editor: LexicalEditor): HTMLElement {
+  createDOM(): HTMLElement {
     const span = document.createElement('span');
     span.contentEditable = 'false';
     span.setAttribute('data-record-task-mention', 'true');
@@ -159,4 +157,3 @@ export const $createTaskMentionNode = (nodeId: string, title: string): TaskMenti
 
 export const $isTaskMentionNode = (node: unknown): node is TaskMentionNode =>
   node instanceof TaskMentionNode;
-

@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { WbsDependencyContext } from './dependencyContexts';
 import React, { useState } from 'react';
 import { useWbsStore } from '../../store/useWbsStore';
 import useBoardStore from '../../store/useBoardStore';
@@ -15,7 +16,8 @@ import { useBoardPermissions } from '../../hooks/useBoardPermissions';
 import { prepareNewTaskNaming } from '../../utils/taskInteractions';
 import type { TaskTrackingReference } from '../../features/taskTracking/types';
 import { buildTaskFilterNodesWithTrackingReferences, primaryPlacementId } from '../../features/taskTracking/model';
-import { buildTaskPlacementTreeRows, TaskPlacementTree } from './TaskPlacementTree';
+import { buildTaskPlacementTreeRows } from './taskPlacementRows';
+import { TaskPlacementTree } from './TaskPlacementTree';
 import { createBlankTaskNode } from '../../features/taskCreation/createBlankTaskNode';
 import { createOrderedBoardTask, moveOrderedBoardTask } from '../../features/taskCreation/boardTaskOrderActions';
 
@@ -32,7 +34,7 @@ export const WbsListView: React.FC<WbsListViewProps> = ({ boardId }) => {
   // 從全域 Store 取出顯示狀態
   const showDependencies = useBoardStore(s => s.showDependencies);
   const showStartDate = useBoardStore(s => s.showStartDate);
-  const { dependencies, addDependency, removeDependency, updateDependency, trackingReferences, moveTrackingReference } = useWbsStore();
+  const { dependencies, addDependency, trackingReferences, moveTrackingReference } = useWbsStore();
   const { canCreateTask, canMoveTask, canManageTaskReference, canCreateDependency } = useBoardPermissions();
 
   // DnD 狀態
@@ -82,13 +84,7 @@ export const WbsListView: React.FC<WbsListViewProps> = ({ boardId }) => {
       return () => {
           window.removeEventListener('keydown', handleKeyDown);
       };
-  }, [dependencySelection]);
-
-  // 取得任意節點名稱
-  const getTaskTitle = (id: string) => {
-      const node = useWbsStore.getState().nodes[id];
-      return node ? node.title : '未知任務';
-  };
+  }, [dependencySelection, setDependencySelection]);
 
   /**
    * 處理依賴關係的點擊選取（復刻舊版行內點選邏輯）
@@ -137,11 +133,11 @@ export const WbsListView: React.FC<WbsListViewProps> = ({ boardId }) => {
           }
           setDependencySelection(null);
       }
-  }, [canCreateDependency, dependencySelection, dependencies, addDependency, setDependencySelection]);
+  }, [canCreateDependency, dependencySelection, addDependency, setDependencySelection]);
 
   // 計算依賴關係圖示 (全域 a,b,c 編號)
   const dependencyMarkers = React.useMemo(() => {
-      return useWbsStore.getState().getDependencyMarkers();
+      return useWbsStore.getState().getDependencyMarkers(dependencies);
   }, [dependencies]);
 
   // 利用 Context 提供遞迴子元件存取
@@ -296,12 +292,3 @@ export const WbsListView: React.FC<WbsListViewProps> = ({ boardId }) => {
     </WbsDependencyContext.Provider>
   );
 };
-
-// 匯出 Context 以供 WbsNodeItem 讀取
-export const WbsDependencyContext = React.createContext<{
-    showDependencies: boolean;
-    handleDependencySelect: (id: string, side: 'start'|'end', title: string) => void;
-    dependencySelection: { id: string; side: 'start'|'end'; title: string } | null;
-    dependencyMarkers: Record<string, Array<{ id: string, label: string, role: 'active' | 'passive', isSelf?: boolean, offset?: number }>>;
-    dependencies: import('../../types').Dependency[];
-} | null>(null);

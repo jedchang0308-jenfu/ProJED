@@ -26,7 +26,7 @@ const formatTaskDate = (value?: string | null) => {
   return date.year() !== dayjs().year() ? date.format('YY/MM/DD') : date.format('MM/DD');
 };
 
-export const hasVisibleTaskDate = (
+const hasVisibleTaskDate = (
   startDate: string | null | undefined,
   endDate: string | null | undefined,
   showStartDate: boolean,

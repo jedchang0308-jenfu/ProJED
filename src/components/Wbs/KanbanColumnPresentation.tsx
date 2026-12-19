@@ -3,8 +3,6 @@ import type { TaskStatus } from '../../types';
 import { TaskDateBadge } from './TaskDateBadge';
 import { MeetingTaskReservationMark } from './MeetingTaskReservationMark';
 
-export const KANBAN_COLUMN_FRAME_CLASS = 'relative flex max-h-full w-[270px] flex-shrink-0 flex-col overflow-hidden rounded-lg border border-border-strong bg-surface-panel shadow-[0_4px_12px_rgba(15,23,42,0.05)] transition-all';
-
 type KanbanColumnPresentationProps = {
   title: string;
   status: TaskStatus;

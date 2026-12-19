@@ -25,7 +25,8 @@ import { TaskPlacementPendingIndicator } from './taskDrag/TaskPlacementPendingIn
 import { primaryPlacementId } from '../../features/taskTracking/model';
 import type { TaskTrackingReference } from '../../features/taskTracking/types';
 import { TaskSurfaceFrame } from './TaskSurfaceFrame';
-import { buildTaskPlacementTreeRows, TaskPlacementTree } from './TaskPlacementTree';
+import { buildTaskPlacementTreeRows } from './taskPlacementRows';
+import { TaskPlacementTree } from './TaskPlacementTree';
 import { useTaskPlacementController } from './useTaskPlacementController';
 import type { TaskCommandDependencies } from '../../interactions/task/taskCommandExecutor';
 import type { TaskInteractionSurfaceId } from '../../interactions/task/types';

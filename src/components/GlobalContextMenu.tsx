@@ -238,7 +238,7 @@ export const GlobalContextMenu: React.FC = () => {
     closeContextMenu();
   };
 
-  const closeContextMenu = (options: { preserveTaskSelection?: boolean } = {}) => {
+  const closeContextMenu = React.useCallback((options: { preserveTaskSelection?: boolean } = {}) => {
     const currentContextMenuState = useBoardStore.getState().contextMenuState;
     const wasTaskMenu = currentContextMenuState?.kind === 'task';
     setContextMenuState(null);
@@ -261,7 +261,7 @@ export const GlobalContextMenu: React.FC = () => {
     // its hover/target state remains visible. Once dismissed, restore the
     // task represented by the modal instead of leaving the child highlighted.
     if (detailsNodeId) setSelectedTaskId(detailsNodeId);
-  };
+  }, [detailsNodeId, setContextMenuState, setSelectedTaskId]);
 
   useEffect(() => {
     if (!contextMenuState?.isOpen || contextMenuState.kind !== 'task') {
@@ -390,7 +390,7 @@ export const GlobalContextMenu: React.FC = () => {
     return () => {
       document.removeEventListener(OPEN_TASK_DETAILS_EVENT, handleOpenTaskDetails);
     };
-  }, [detailsNavigation.openRoot, detailsNodeId, detailsTrackingReferenceId, setSelectedTaskId]);
+  }, [detailsNavigation, detailsNodeId, detailsTrackingReferenceId, setSelectedTaskId]);
 
   useEffect(() => {
     if (!contextMenuState) return;
@@ -407,7 +407,7 @@ export const GlobalContextMenu: React.FC = () => {
       window.removeEventListener('scroll', close, true);
       window.removeEventListener('keydown', handleKey);
     };
-  }, [contextMenuState, detailsNodeId, setContextMenuState]);
+  }, [contextMenuState, detailsNodeId, closeContextMenu]);
 
   useEffect(() => {
     const handleTaskShortcut = (event: KeyboardEvent) => {

@@ -275,7 +275,7 @@ const placementControllerSource = readFileSync(resolve(process.cwd(), 'src/compo
 assert.match(placementControllerSource, /useTaskInteractionBinding/);
 assert.match(placementControllerSource, /useTaskGestureSurface/);
 assert.match(placementControllerSource, /useSortable/);
-const placementTreeSource = readFileSync(resolve(process.cwd(), 'src/components/Wbs/TaskPlacementTree.tsx'), 'utf8');
+const placementTreeSource = readFileSync(resolve(process.cwd(), 'src/components/Wbs/taskPlacementRows.ts'), 'utf8');
 assert.match(placementTreeSource, /primaryTasks/);
 assert.match(placementTreeSource, /trackingReferences/);
 const checklistTreeSource = readFileSync(resolve(process.cwd(), 'src/components/Wbs/TaskChecklistTree.tsx'), 'utf8');

@@ -6,7 +6,6 @@ import type { TaskNode } from '../types';
 import {
   resolveTaskMeetingRecordCapability,
   taskMeetingRecordAvailabilityMessage,
-  taskMeetingRecordScopeKey,
 } from '../utils/taskMeetingRecordCapability';
 import {
   getMeetingTaskQuickNotes,
@@ -30,13 +29,13 @@ export const useTaskMeetingQuickNotes = (
   const [loadError, setLoadError] = React.useState(false);
   const loadGenerationRef = React.useRef(0);
 
+  const { id, workspaceId, boardId } = node ?? {};
   const capability = React.useMemo(
-    () => resolveTaskMeetingRecordCapability(node, activeMeetingBoardId),
-    [activeMeetingBoardId, node?.boardId, node?.id, node?.workspaceId],
+    () => resolveTaskMeetingRecordCapability(id == null || workspaceId == null || boardId == null ? null : { id, workspaceId, boardId }, activeMeetingBoardId),
+    [activeMeetingBoardId, boardId, id, workspaceId],
   );
   const readCapability = capability.read;
   const appendCapability = capability.append;
-  const scopeKey = taskMeetingRecordScopeKey(readCapability);
 
   const recordsFingerprint = records
     .filter(record => readCapability.status === 'supported'
@@ -81,7 +80,7 @@ export const useTaskMeetingQuickNotes = (
     } finally {
       if (loadGenerationRef.current === generation) setLoading(false);
     }
-  }, [readCapability, scopeKey]);
+  }, [readCapability]);
 
   React.useEffect(() => {
     void refresh();

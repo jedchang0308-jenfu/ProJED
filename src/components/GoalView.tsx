@@ -62,7 +62,7 @@ import {
 } from './Wbs/taskDrag/goalDesktopTaskDragAdapter';
 import TaskAssignmentPicker, { type TaskAssignmentOption } from './TaskAssignmentPicker';
 import { TagChip } from './Tags/TagChip';
-import { useGoalCellSession } from './GoalCellSessionProvider';
+import { useGoalCellSession } from './goalCellSession';
 import { getTaskDetailNotesWithCanonicalPurpose, getTaskPurposeText, taskNoteToPlainText } from '../utils/taskNoteRichContent';
 import {
   hydrateAccountLayoutPreferences,

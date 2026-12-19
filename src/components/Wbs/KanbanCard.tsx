@@ -12,7 +12,7 @@ import { useWbsStore } from '../../store/useWbsStore';
 import useBoardStore from '../../store/useBoardStore';
 import useRecordStore from '../../store/useRecordStore';
 import { KanbanChecklist } from './KanbanChecklist';
-import { KanbanDependencyContext } from '../BoardView';
+import { KanbanDependencyContext } from './dependencyContexts';
 import { useTagStore } from '../../store/useTagStore';
 import { getNodeTags } from '../../utils/tags';
 import { KanbanTagSticker } from '../Tags/KanbanTagSticker';
@@ -28,10 +28,12 @@ import type { TaskTrackingReference } from '../../features/taskTracking/types';
 import { primaryPlacementId } from '../../features/taskTracking/model';
 import { TaskSurfaceFrame } from './TaskSurfaceFrame';
 import { useTaskPlacementController } from './useTaskPlacementController';
-import { KANBAN_CARD_FRAME_CLASS, KanbanCardPresentation } from './KanbanCardPresentation';
+import { KanbanCardPresentation } from './KanbanCardPresentation';
 import { getMeetingTaskReservationValue } from '../../utils/meetingTaskReservation';
 import { TaskDescriptionIndicator } from '../TaskDescriptionIndicator';
 import { TaskHierarchyDisclosure } from './TaskHierarchyIndentedRow';
+
+const KANBAN_CARD_FRAME_CLASS = 'kanban-task-card relative mb-[2px] rounded-lg border border-slate-300 bg-surface-task shadow-[0_2px_7px_rgba(15,23,42,0.14)] transition-shadow';
 
 interface KanbanCardProps {
   nodeId: string;       // Level 2 TaskNode 的 ID

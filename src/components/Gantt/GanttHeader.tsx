@@ -66,7 +66,7 @@ export const GanttGrid: React.FC<GanttHeaderProps> = ({ mode, gridStart, totalUn
             if (mode === 'Month') {
                 const startOfMonth = gridStart.add(i, 'month');
                 let curr = startOfMonth;
-                let monthLines = [];
+                const monthLines = [];
                 while (curr.month() === startOfMonth.month()) {
                     if (curr.day() === 1 && curr.date() > 1) { 
                         const fraction = (curr.date() - 1) / startOfMonth.daysInMonth();

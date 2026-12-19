@@ -597,13 +597,14 @@ const CalendarSubscriptionsView: React.FC = () => {
     }
   };
 
-  useEffect(() => {
+  const resetSubscriptions = React.useEffectEvent(() => {
     setGeneratedUrls({});
     resetForm();
     setViewMode('list');
     setSubscriptionToDelete(null);
     if (identity) void loadSubscriptions();
-  }, [identity]);
+  });
+  useEffect(() => { resetSubscriptions(); }, [identity]);
 
   useEffect(() => {
     if (editingId) return;

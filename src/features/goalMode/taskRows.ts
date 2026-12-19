@@ -1,6 +1,6 @@
 import type { TaskNode } from '../../types';
 import type { HierarchicalTaskViewItem } from '../../utils/taskHierarchy';
-import { buildTaskPlacementTreeRows } from '../../components/Wbs/TaskPlacementTree';
+import { buildTaskPlacementTreeRows } from '../../components/Wbs/taskPlacementRows';
 import { createTaskVisibilityCheck } from '../taskTracking/model';
 import type { TaskTrackingReference } from '../taskTracking/types';
 

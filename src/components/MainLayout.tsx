@@ -48,7 +48,8 @@ import { useTaskFilterStore } from '../store/useTaskFilterStore';
 import { clearTaskSelection } from '../utils/taskInteractions';
 import TaskDescriptionHoverCard from './TaskDescriptionHoverCard';
 import TaskWorkbenchPanel from './TaskWorkbenchPanel';
-import { getHostModeFromView, TaskInteractionScope } from '../interactions/task/TaskInteractionScope';
+import { getHostModeFromView } from '../interactions/task/taskInteractionContext';
+import { TaskInteractionScope } from '../interactions/task/TaskInteractionScope';
 import { consumeQuickWorkbenchIntent } from '../features/taskWorkbench/entryIntent';
 
 interface MainLayoutProps {
@@ -266,10 +267,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
     return () => narrowViewport.removeEventListener?.('change', closeDesktopSidebarAfterViewportNarrowing);
   }, [setSidebarOpen]);
 
-  useEffect(() => {
-    if (canPreviewPanels) return;
-    setPreviewedPanel(null);
-  }, [canPreviewPanels]);
+  if (!canPreviewPanels && previewedPanel !== null) setPreviewedPanel(null);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {

@@ -9,7 +9,7 @@ import {
 } from '../../utils/taskInteractions';
 import { resolveTaskInteraction } from './resolveTaskInteraction';
 import { createTaskCommandExecutor, type TaskCommandDependencies } from './taskCommandExecutor';
-import { useTaskInteractionScope } from './TaskInteractionScope';
+import { useTaskInteractionScope } from './taskInteractionContext';
 import type {
   InteractionContext,
   InteractionTrigger,

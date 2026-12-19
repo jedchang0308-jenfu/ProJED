@@ -6,7 +6,8 @@ import useDialogStore from '../store/useDialogStore';
 import { afterTaskDetailsSave } from './taskDetailsNavigation';
 import { isHttpBackend } from '../services/dataBackend';
 
-import { AddBoardButton, boardChoices } from './BoardChoices';
+import { boardChoices } from './boardOptions';
+import { AddBoardButton } from './BoardChoices';
 
 const HomeView = () => {
     const { workspaces, removeBoard, switchBoard } = useBoardStore();

@@ -1,5 +1,5 @@
 import { openDraftStorage } from './proJetDraftStorage';
-import type { MeetingDraftRecoverySnapshot, MeetingDraftRecoverySnapshotV2 } from '../types';
+import type { MeetingDraftCheckpointInput, MeetingDraftCheckpointResult, MeetingDraftRecoverySnapshot, MeetingDraftRecoverySnapshotV2 } from '../types';
 import { isRecordSessionLogout } from './recordSessionProtection';
 
 export const MEETING_DRAFT_RECOVERY_DB_NAME = 'projet-draft-recovery';
@@ -19,6 +19,12 @@ export class MeetingDraftCheckpointError extends Error {
     this.kind = kind;
   }
 }
+
+export const rejectDisabledCheckpoint: (
+  workspaceId: string, boardId: string, input: MeetingDraftCheckpointInput,
+) => Promise<MeetingDraftCheckpointResult> = async () => {
+  throw new MeetingDraftCheckpointError('transient', '會議雲端 checkpoint 已停用；請使用本機 recovery。');
+};
 
 export type MeetingDraftRecoverySaveResult = {
   indexedDbSaved: boolean;

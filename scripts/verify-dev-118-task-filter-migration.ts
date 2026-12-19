@@ -533,7 +533,7 @@ await check('account and board scope isolation prevents cross-scope restore', as
 await check('store consumer binds every async preference operation to auth, scope and captured generation', () => {
   const source = readFileSync(resolve('src/store/useTaskFilterStore.ts'), 'utf8');
   const boardSource = readFileSync(resolve('src/components/BoardView.tsx'), 'utf8');
-  const resultStateSource = readFileSync(resolve('src/components/ui/TaskFilterResultState.tsx'), 'utf8');
+  const resultStateSource = readFileSync(resolve('src/components/ui/taskFilterResult.ts'), 'utf8');
   assert.match(source, /const canSendScoped = \(scope: AccountBoardTaskFilterScope, generation: number\)/);
   assert.match(source, /isAccountSessionCurrent\(scope\) && sameScope\(current, scope\) && current\.generation === generation/);
   assert.match(source, /taskFilterPreferenceRepository\.hydrate\([\s\S]*?canSendScoped\(scope, generation\)/);

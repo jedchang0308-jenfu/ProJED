@@ -1,4 +1,5 @@
-import { createContext, useContext, useEffect, useMemo } from 'react';
+import { TaskInteractionScopeContext, getHostModeFromView } from './taskInteractionContext';
+import { useEffect, useMemo } from 'react';
 import type { PropsWithChildren } from 'react';
 import useBoardStore from '../../store/useBoardStore';
 import type { TaskHostMode, TaskInteractionLocation, TaskInteractionOrigin } from './types';
@@ -14,16 +15,6 @@ export type TaskInteractionScopeProps = PropsWithChildren<{
   enablePlacementHoverSync?: boolean;
 }>;
 
-const viewToHostMode = (view: string): TaskHostMode => {
-  if (view === 'mindmap' || view === 'board' || view === 'goal' || view === 'gantt' || view === 'calendar') return view;
-  return 'list';
-};
-
-const TaskInteractionScopeContext = createContext<TaskInteractionLocation>({
-  hostMode: 'list',
-  origin: 'mode-primary',
-});
-
 export const TaskInteractionScope = ({
   children,
   hostMode,
@@ -32,7 +23,7 @@ export const TaskInteractionScope = ({
 }: TaskInteractionScopeProps) => {
   const currentView = useBoardStore(state => state.currentView);
   const value = useMemo<TaskInteractionLocation>(() => ({
-    hostMode: hostMode || viewToHostMode(currentView),
+    hostMode: hostMode || getHostModeFromView(currentView),
     origin,
   }), [currentView, hostMode, origin]);
 
@@ -68,7 +59,3 @@ export const TaskInteractionScope = ({
 
   return <TaskInteractionScopeContext.Provider value={value}>{children}</TaskInteractionScopeContext.Provider>;
 };
-
-export const useTaskInteractionScope = (): TaskInteractionLocation => useContext(TaskInteractionScopeContext);
-
-export const getHostModeFromView = viewToHostMode;

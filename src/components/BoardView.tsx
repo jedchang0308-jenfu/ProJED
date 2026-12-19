@@ -63,7 +63,7 @@ import {
 } from './Wbs/taskDrag/desktopL1DropPolicy';
 import { useTaskDragSession } from './Wbs/taskDrag/useTaskDragSession';
 import { useMeetingRecordAvailability } from '../utils/meetingRecordAvailability';
-import { useKanbanViewSize } from '../features/kanbanViewSize/KanbanViewSizeProvider';
+import { useKanbanViewSize } from '../features/kanbanViewSize/kanbanViewSizeContext';
 import { createKanbanViewportAdapter } from '../features/kanbanViewSize/kanbanViewSizeAnchor';
 import { collectTaskDragDescendantIds } from './Wbs/taskDrag/taskDragScope';
 import {
@@ -95,11 +95,7 @@ const DESKTOP_TASK_DRAG_OVERLAY_HEIGHT_PX = 40;
  * 依賴關係選取 Context—讓 KanbanCard 能存取当前選取狀態與處理函式
  * 設計意圖：複用 WbsListView 的依賴模块，但適用於看板的 UI 互動模式。
  */
-export const KanbanDependencyContext = React.createContext<{
-    dependencySelection: { id: string; side: 'start' | 'end'; title: string } | null;
-    handleKanbanDependencySelect: (targetId: string, targetSide: 'start' | 'end', targetTitle: string) => void;
-    dependencies: import('../types').Dependency[];
-} | null>(null);
+import { KanbanDependencyContext } from './Wbs/dependencyContexts';
 
 const recordDesktopTaskDragDebug = (entry: Record<string, unknown>) => {
     if (typeof window === 'undefined' || import.meta.env.MODE !== 'test') return;
@@ -619,7 +615,7 @@ const BoardView = () => {
             }
             setDependencySelection(null);
         }
-    }, [canCreateDependency, dependencySelection, dependencies, addDependency, setDependencySelection, showStartDate, toggleStartDate]);
+    }, [canCreateDependency, dependencySelection, addDependency, setDependencySelection, showStartDate, toggleStartDate]);
 
     // ESC 取消選取模式
     React.useEffect(() => {

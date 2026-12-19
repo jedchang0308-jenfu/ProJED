@@ -4,7 +4,7 @@ import {
   projectTaskFilterResults,
   snapshotTaskFilterProjectionIdentities,
 } from '../src/features/taskFilters/index';
-import { resolveTaskFilterResultState } from '../src/components/ui/TaskFilterResultState';
+import { resolveTaskFilterResultState } from '../src/components/ui/taskFilterResult';
 import type { TaskNode } from '../src/types';
 
 const results: Array<{ name: string; ok: boolean; details?: string }> = [];

@@ -602,7 +602,7 @@ const useBoardStore = create<BoardStore>()(
             console.log("現由 useWbsStore 處理.");
         },
 
-        importData: async (jsonData: string | object) => {
+        importData: async () => {
              console.log("現由 useWbsStore 處理.");
         },
     })

@@ -13,6 +13,7 @@ const check = (id: string, evidence: string, assertion: () => void) => {
 const frame = read('src/components/Wbs/TaskSurfaceFrame.tsx');
 const controller = read('src/components/Wbs/useTaskPlacementController.ts');
 const tree = read('src/components/Wbs/TaskPlacementTree.tsx');
+const rows = read('src/components/Wbs/taskPlacementRows.ts');
 const sharedChecklistTree = read('src/components/Wbs/TaskChecklistTree.tsx');
 const listItem = read('src/components/Wbs/WbsNodeItem.tsx');
 const card = read('src/components/Wbs/KanbanCard.tsx');
@@ -71,9 +72,9 @@ check('S09-shared-drag-kernel', 'Sortable, pointer/keyboard sensors and mobile l
 });
 
 check('S10-shared-recursive-placement-tree', 'Primary and tracking descendants merge by placementId in one recursive tree and the same child surface components.', () => {
-  assert.match(tree, /primaryTasks/);
-  assert.match(tree, /trackingReferences/);
-  assert.match(tree, /primaryPlacementId/);
+  assert.match(rows, /primaryTasks/);
+  assert.match(rows, /trackingReferences/);
+  assert.match(rows, /primaryPlacementId/);
   assert.match(tree, /SortableContext items=\{rows\.map\(row => row\.placementId\)\}/);
   for (const [name, source] of [['list', read('src/components/Wbs/WbsListView.tsx')], ['list item', listItem], ['column', column]] as const) {
     assert.match(source, /TaskPlacementTree/, `${name} does not use TaskPlacementTree`);

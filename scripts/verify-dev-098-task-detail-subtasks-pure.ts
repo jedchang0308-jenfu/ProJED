@@ -4,7 +4,7 @@ import { dirname, resolve } from 'node:path';
 import type { TaskNode, TaskNotePersistenceSnapshot } from '../src/types';
 import type { TaskTrackingReference } from '../src/features/taskTracking/types';
 import { primaryPlacementId } from '../src/features/taskTracking/model';
-import { buildTaskPlacementTreeRows } from '../src/components/Wbs/TaskPlacementTree';
+import { buildTaskPlacementTreeRows } from '../src/components/Wbs/taskPlacementRows';
 import {
   isTaskDropIntentOrigin,
   isValidTaskDropIntent,

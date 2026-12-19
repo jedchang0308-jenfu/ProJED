@@ -58,7 +58,7 @@ httpDomainReadService.listTags = async workspaceId => workspaceId === 'ws-A' && 
 useMemberStore.setState({ loadMembers: async workspaceId => { if (workspaceId === 'ws-A') await (scopeMembers ?? slowOldMembers); } });
 useRecordStore.setState({ loadRecords: async () => undefined });
 
-function Probe() {
+export function Probe() {
   useHttpSync();
   const workspaces = useBoardStore(state => state.workspaces);
   const nodes = useWbsStore(state => state.nodes);

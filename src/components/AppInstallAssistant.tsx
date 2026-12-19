@@ -216,7 +216,6 @@ export const AppInstallAssistant: React.FC<AppInstallAssistantProps> = ({ mode =
   const user = useAuthStore((state) => state.user);
   const isAndroidDevice = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent || '');
   const [context, setContext] = useState<PwaInstallContext>(() => getPwaInstallContext());
-  const [isVisible, setIsVisible] = useState(false);
   const [selectedApp, setSelectedApp] = useState<'main' | 'quick' | null>(null);
   const [showManualMainInstall, setShowManualMainInstall] = useState(false);
 
@@ -226,11 +225,6 @@ export const AppInstallAssistant: React.FC<AppInstallAssistantProps> = ({ mode =
     updateContext();
     return subscribePwaInstallContext(updateContext);
   }, []);
-
-  useEffect(() => {
-    if (mode !== 'auto') return;
-    setIsVisible(Boolean(user && context.shouldAutoShow));
-  }, [context.shouldAutoShow, mode, user]);
 
   if (mode === 'settings') {
     return (
@@ -329,6 +323,12 @@ export const AppInstallAssistant: React.FC<AppInstallAssistantProps> = ({ mode =
     );
   }
 
+  if (!user || !context.shouldAutoShow) return null;
+  return <AutoInstallPrompt key={user.uid} context={context} />;
+};
+
+const AutoInstallPrompt = ({ context }: { context: PwaInstallContext }) => {
+  const [isVisible, setIsVisible] = useState(true);
   if (!isVisible) return null;
 
   return (

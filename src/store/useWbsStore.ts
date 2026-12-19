@@ -279,7 +279,7 @@ export interface WbsBoardActions {
    * 計算所有依賴的標籤 Map（排序穩定）
    * 設計意圖：統一標籤算法，確保 ListView 與 GanttView 顯示一致的字母標籤
    */
-  getDependencyMarkers: () => Record<string, Array<{ id: string; label: string; role: 'active' | 'passive'; isSelf?: boolean; offset?: number }>>;
+  getDependencyMarkers: (dependencies?: readonly Dependency[]) => Record<string, Array<{ id: string; label: string; role: 'active' | 'passive'; isSelf?: boolean; offset?: number }>>;
 
   /**
    * 取得節點的日期鎖定狀態（是否被依賴關係鎖定）
@@ -3115,8 +3115,7 @@ export const useWbsStore = create<WbsStore>((set, get) => ({
 
   // ===== 共用 Getter（跨視圖一致性） =====
 
-  getDependencyMarkers: () => {
-      const { dependencies } = get();
+  getDependencyMarkers: (dependencies = get().dependencies) => {
       const markers: Record<string, Array<{ id: string; label: string; role: 'active' | 'passive'; isSelf?: boolean; offset?: number }>> = {};
 
       // 設計意圖：按 id 字典序排序，確保 ListView 與 GanttView 顯示的字母標籤完全一致
