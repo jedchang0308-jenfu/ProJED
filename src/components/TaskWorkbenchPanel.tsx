@@ -164,7 +164,7 @@ const WorkbenchUnclassifiedSection: React.FC<{
   return (
     <section
       ref={setNodeRef}
-      className={`min-h-0 shrink-0 overflow-y-auto overscroll-contain bg-slate-100 px-3 pb-3 transition-colors ${isOver ? 'bg-primary/10 ring-2 ring-inset ring-primary/30' : ''}`}
+      className={`min-h-0 shrink-0 overflow-y-auto overscroll-contain touch-pan-y touch-pinch-zoom bg-slate-100 px-3 pb-3 transition-colors ${isOver ? 'bg-primary/10 ring-2 ring-inset ring-primary/30' : ''}`}
       style={style}
       data-task-workbench-unclassified-section="true"
       data-task-workbench-unplaced-lane="true"
@@ -741,11 +741,11 @@ const TaskWorkbenchPanel: React.FC<{
   const { previewedPanel } = usePanelPreview();
   const [panelPrefs, setPanelPrefs] = React.useState<PanelPrefs>(() => readTaskWorkbenchPanelPrefs(accountId));
   const wasPanelOpenRef = React.useRef(panelPrefs.open);
-  const [panelWidth, setPanelWidth] = React.useState(() => readTaskWorkbenchPanelPrefs(accountId).width);
+  const [maxPanelWidth, setMaxPanelWidth] = React.useState(() => clampTaskWorkbenchPanelWidth(MAX_TASK_WORKBENCH_WIDTH));
+  const [previewWidth, setPreviewWidth] = React.useState<number | null>(null);
+  const panelWidth = Math.min(previewWidth ?? panelPrefs.width, maxPanelWidth);
   const [unplacedRatio, setUnplacedRatio] = React.useState(() => readTaskWorkbenchPanelPrefs(accountId).unplacedRatio);
-  const [isResizing, setIsResizing] = React.useState(false);
   const [isResizingLanes, setIsResizingLanes] = React.useState(false);
-  const panelWidthRef = React.useRef(panelWidth);
   const unplacedRatioRef = React.useRef(unplacedRatio);
   const resizeCleanupRef = React.useRef<(() => void) | null>(null);
   const laneResizeCleanupRef = React.useRef<(() => void) | null>(null);
@@ -832,8 +832,6 @@ const TaskWorkbenchPanel: React.FC<{
   React.useEffect(() => {
     const nextPanelPrefs = readTaskWorkbenchPanelPrefs(accountId);
     setPanelPrefs(nextPanelPrefs);
-    panelWidthRef.current = nextPanelPrefs.width;
-    setPanelWidth(nextPanelPrefs.width);
     unplacedRatioRef.current = nextPanelPrefs.unplacedRatio;
     setUnplacedRatio(nextPanelPrefs.unplacedRatio);
     setFiltersLocked(true);
@@ -863,9 +861,7 @@ const TaskWorkbenchPanel: React.FC<{
         width: hydratedWidth,
         unplacedRatio: hydratedRatio,
       };
-      panelWidthRef.current = hydratedWidth;
       unplacedRatioRef.current = hydratedRatio;
-      setPanelWidth(hydratedWidth);
       setUnplacedRatio(hydratedRatio);
       setPanelPrefs(current => ({
         ...current,
@@ -894,29 +890,19 @@ const TaskWorkbenchPanel: React.FC<{
   }, [onClosed, panelPrefs.open]);
 
   React.useEffect(() => {
-    panelWidthRef.current = panelWidth;
-  }, [panelWidth]);
-
-  React.useEffect(() => {
     unplacedRatioRef.current = unplacedRatio;
   }, [unplacedRatio]);
 
   React.useEffect(() => {
-    const handleViewportResize = () => {
-      setPanelWidth(previousWidth => {
-        const nextWidth = clampTaskWorkbenchPanelWidth(previousWidth);
-        panelWidthRef.current = nextWidth;
-        persistTaskWorkbenchWidth(nextWidth, accountId);
-        return nextWidth;
-      });
-    };
-
+    // Rotation changes the available space, not the user's saved width.
+    const handleViewportResize = () => setMaxPanelWidth(clampTaskWorkbenchPanelWidth(MAX_TASK_WORKBENCH_WIDTH));
     window.addEventListener('resize', handleViewportResize);
     return () => window.removeEventListener('resize', handleViewportResize);
-  }, [accountId]);
+  }, []);
+
+  React.useEffect(() => () => resizeCleanupRef.current?.(), [accountId, panelPrefs.open]);
 
   React.useEffect(() => () => {
-    resizeCleanupRef.current?.();
     laneResizeCleanupRef.current?.();
   }, []);
 
@@ -1298,53 +1284,62 @@ const TaskWorkbenchPanel: React.FC<{
   const isExpanded = panelPrefs.open;
   const panelWidthStyle = getSharedInlinePanelWidthStyle(panelWidth);
 
-  const applyPanelWidth = (nextWidth: number, persist = false) => {
-    const clampedWidth = clampTaskWorkbenchPanelWidth(nextWidth);
-    panelWidthRef.current = clampedWidth;
-    setPanelWidth(clampedWidth);
-    if (persist) persistTaskWorkbenchWidth(clampedWidth, accountId);
+  const commitPanelWidth = (value: number) => {
+    const width = clampTaskWorkbenchPanelWidth(value);
+    if (width === panelWidth) return;
+    setPanelPrefs(current => ({ ...current, width }));
+    persistTaskWorkbenchWidth(width, accountId);
   };
 
-  const handleResizeStart = (event: React.PointerEvent<HTMLDivElement>) => {
+  const handleResizeStart = (event: React.PointerEvent<HTMLElement>) => {
     if (!isPrimaryPointerActivation(event)) return;
+    if (resizeCleanupRef.current) return;
     event.preventDefault();
     event.stopPropagation();
-    resizeCleanupRef.current?.();
 
-    const startX = event.clientX;
-    const startWidth = panelWidthRef.current;
-    const previousCursor = document.body.style.cursor;
-    const previousUserSelect = document.body.style.userSelect;
-
-    setIsResizing(true);
-    document.body.style.cursor = 'col-resize';
-    document.body.style.userSelect = 'none';
-
-    const handlePointerMove = (moveEvent: PointerEvent) => {
-      applyPanelWidth(startWidth + moveEvent.clientX - startX);
+    const { currentTarget, pointerId, pointerType, clientX, clientY } = event;
+    currentTarget.setPointerCapture(pointerId);
+    let dragging = false;
+    let width = panelWidth;
+    const handlePointerMove = (move: PointerEvent) => {
+      if (move.pointerId !== pointerId) return;
+      const dx = move.clientX - clientX;
+      if (!dragging && pointerType === 'touch') {
+        if (Math.abs(dx) < 5 || Math.abs(dx) < Math.abs(move.clientY - clientY)) return;
+      }
+      dragging = true;
+      width = clampTaskWorkbenchPanelWidth(panelWidth + dx);
+      setPreviewWidth(width);
     };
 
     const cleanup = () => {
-      setIsResizing(false);
-      persistTaskWorkbenchWidth(panelWidthRef.current, accountId);
-      document.body.style.cursor = previousCursor;
-      document.body.style.userSelect = previousUserSelect;
       window.removeEventListener('pointermove', handlePointerMove);
-      window.removeEventListener('pointerup', cleanup);
-      window.removeEventListener('pointercancel', cleanup);
+      window.removeEventListener('pointerup', finish);
+      window.removeEventListener('pointercancel', finish);
+      currentTarget.removeEventListener('lostpointercapture', finish);
+      window.removeEventListener('blur', cleanup);
+      if (currentTarget.hasPointerCapture(pointerId)) currentTarget.releasePointerCapture(pointerId);
       resizeCleanupRef.current = null;
+      setPreviewWidth(null);
+    };
+    const finish = (end: PointerEvent) => {
+      if (end.pointerId !== pointerId) return;
+      cleanup();
+      if (end.type === 'pointerup' && dragging) commitPanelWidth(width);
     };
 
     resizeCleanupRef.current = cleanup;
     window.addEventListener('pointermove', handlePointerMove);
-    window.addEventListener('pointerup', cleanup);
-    window.addEventListener('pointercancel', cleanup);
+    window.addEventListener('pointerup', finish);
+    window.addEventListener('pointercancel', finish);
+    currentTarget.addEventListener('lostpointercapture', finish);
+    window.addEventListener('blur', cleanup);
   };
 
   const handleResizeKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     event.preventDefault();
-    applyPanelWidth(panelWidth + (event.key === 'ArrowRight' ? 24 : -24), true);
+    commitPanelWidth(panelWidth + (event.key === 'ArrowRight' ? 24 : -24));
   };
 
   const applyUnplacedRatio = (nextRatio: number, persist = false) => {
@@ -1432,7 +1427,7 @@ const TaskWorkbenchPanel: React.FC<{
           previewedPanel === 'task-workbench'
             ? 'border-primary-500 ring-2 ring-primary-400/95 shadow-[0_0_0_4px_rgba(99,102,241,0.22)]'
             : 'border-slate-300'
-        } ${isResizing ? 'transition-none' : ''}`}
+        } ${previewWidth !== null ? 'transition-none select-none' : ''}`}
        style={{ width: panelWidthStyle }}
         data-task-workbench-panel="true"
         data-layout-region="task-command-center"
@@ -1440,19 +1435,26 @@ const TaskWorkbenchPanel: React.FC<{
        data-ui-container="task-workbench"
        data-panel-previewed={previewedPanel === 'task-workbench' ? 'task-workbench' : undefined}
        aria-label="所有任務"
+       onPointerDown={event => {
+         // On touch screens the lane itself receives edge gestures so native vertical scrolling still works.
+         if (event.pointerType !== 'touch' && !window.matchMedia('(pointer: coarse)').matches) return;
+         if (event.currentTarget.getBoundingClientRect().right - event.clientX > 13) return;
+         if ((event.target as Element).closest('button, [role="separator"], [data-task-workbench-filter-popover]')) return;
+         handleResizeStart(event);
+       }}
      >
         <div
           role="separator"
           aria-label="調整所有任務寬度"
           aria-orientation="vertical"
           aria-valuemin={MIN_TASK_WORKBENCH_WIDTH}
-          aria-valuemax={MAX_TASK_WORKBENCH_WIDTH}
+          aria-valuemax={maxPanelWidth}
           aria-valuenow={panelWidth}
           tabIndex={0}
           onPointerDown={handleResizeStart}
           onKeyDown={handleResizeKeyDown}
           title="拖拉調整所有任務寬度；方向鍵也可微調"
-          className="task-workbench-resize-handle absolute right-0 top-0 z-30 h-full w-3 cursor-col-resize focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+          className="task-workbench-resize-handle pointer-coarse:pointer-events-none touch-pan-y select-none absolute right-0 top-0 z-30 h-full w-3 cursor-col-resize focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
           data-task-workbench-resize-handle="true"
         />
         <div
@@ -1464,7 +1466,13 @@ const TaskWorkbenchPanel: React.FC<{
             data-task-workbench-filter-control-area="true"
             data-panel-preview-source={previewedPanel === 'task-workbench' ? 'task-workbench' : undefined}
           >
-          <div className="flex items-center gap-2">
+          <div
+            className="flex h-full touch-pan-y select-none items-center gap-2"
+            onPointerDown={event => {
+              if (event.pointerType !== 'touch' || (event.target as Element).closest('button')) return;
+              handleResizeStart(event);
+            }}
+          >
             <div className="min-w-0 shrink-0 px-1 py-1" data-task-command-center-title="true">
               <div className="whitespace-nowrap text-sm font-black text-slate-700">
                 所有任務
@@ -1596,7 +1604,7 @@ const TaskWorkbenchPanel: React.FC<{
 
           <div
             ref={setPlacedBoardLaneRef}
-            className={`min-h-0 flex-1 overflow-y-auto overscroll-contain bg-slate-100 px-3 pb-3 transition-colors ${isPlacedBoardLaneOver ? 'bg-primary/10 ring-2 ring-inset ring-primary/30' : ''}`}
+            className={`min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y touch-pinch-zoom bg-slate-100 px-3 pb-3 transition-colors ${isPlacedBoardLaneOver ? 'bg-primary/10 ring-2 ring-inset ring-primary/30' : ''}`}
             data-task-workbench-placed-board-lane="true"
             data-task-workbench-lane-drop-target="placed-board"
             data-task-workbench-reference-drop-target="true"

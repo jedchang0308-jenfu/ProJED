@@ -176,9 +176,35 @@ async function scenario(browser, width, viewer = false, empty = false, startView
       const panel = el('[data-task-workbench-panel]');
       const toggle = '[data-mobile-task-workbench-nav-entry]';
       await restored.waitFor({ timeout: 30000 });
+      let expectedWidth;
       if (quick) {
         await panel.waitFor();
-        await tap(toggle);
+        const panelWidth = async () => Math.round((await panel.boundingBox()).width);
+        const initial = await panelWidth();
+        expectedWidth = initial - 32;
+        const header = await el('[data-task-workbench-filter-control-area]').boundingBox();
+        const y = header.y + header.height / 2;
+        const x = header.x + header.width - 80;
+        await gesture([[x, y]], [[x - 96, y + 4]]);
+        assert.equal(await panelWidth(), initial - 96, 'header follows touch past the filter button');
+        await shot('workbench-resized');
+        const edge = await el('[data-task-workbench-resize-handle]').boundingBox();
+        const right = edge.x + edge.width / 2;
+        await gesture([[right, 190]], [[right + 64, 190]], true);
+        assert.equal(await panelWidth(), initial - 96, 'cancel discards the preview');
+        await gesture([[right, 190]], [[right + 64, 190]]);
+        assert.equal(await panelWidth(), initial - 32, 'edge follows the complete swipe');
+        const lane = el('[data-task-workbench-placed-board-lane]');
+        const laneBox = await lane.boundingBox();
+        const laneX = laneBox.x + laneBox.width - 6;
+        const laneY = laneBox.y + laneBox.height - 30;
+        await gesture([[laneX, laneY]], [[laneX, laneY - 120]]);
+        assert.ok((await offsets(lane))[1] > 0, 'vertical edge swipe scrolls tasks');
+        assert.equal(await panelWidth(), expectedWidth, 'vertical scroll keeps panel width');
+        await tap('[data-task-workbench-filter-toggle]');
+        await el('[data-task-workbench-filter-popover]').waitFor();
+        await tap('[data-task-workbench-filter-toggle]');
+        await tap('[data-task-workbench-collapse-toggle]');
       }
       await panel.waitFor({ state: 'hidden' });
       const available = (await offsets(restored))[2];
@@ -186,6 +212,9 @@ async function scenario(browser, width, viewer = false, empty = false, startView
       await shot('restore');
       await tap(toggle);
       await panel.waitFor();
+      if (quick) {
+        assert.equal((await panel.boundingBox()).width, expectedWidth, 'reopening restores the chosen width');
+      }
       await tap(toggle);
       await panel.waitFor({ state: 'hidden' });
       assert.equal((await offsets(restored))[2], available);
