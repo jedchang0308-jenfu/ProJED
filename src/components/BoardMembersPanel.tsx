@@ -46,7 +46,7 @@ type BoardShareDialogProps = {
   onOpenChange: (open: boolean) => void;
 };
 
-export const ROLE_LABELS: Record<CollaborationRole, string> = {
+const ROLE_LABELS: Record<CollaborationRole, string> = {
   owner: '擁有者',
   admin: '系統管理員',
   project_manager: '專案負責人',

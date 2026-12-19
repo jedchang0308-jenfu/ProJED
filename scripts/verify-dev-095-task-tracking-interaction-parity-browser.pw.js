@@ -11,6 +11,16 @@ async (page) => {
   });
   page.on('pageerror', error => diagnostics.push(`pageerror:${error.message}`));
 
+  // Isolated weekday calendar for Gantt interactions. Never depend on live CDN data.
+  await page.route(/^https:\/\/cdn\.jsdelivr\.net\/gh\/ruyut\/TaiwanCalendar\/data\/\d{4}\.json$/, route => {
+    const year = Number(route.request().url().slice(-9, -5));
+    const json = [];
+    for (let date = new Date(Date.UTC(year, 0, 1)); date.getUTCFullYear() === year; date.setUTCDate(date.getUTCDate() + 1)) {
+      json.push({ date: date.toISOString().slice(0, 10).replaceAll('-', ''), isHoliday: [0, 6].includes(date.getUTCDay()) });
+    }
+    return route.fulfill({ json, headers: { 'Access-Control-Allow-Origin': '*' } });
+  });
+
   const workspaceId = 'dev095-parity-workspace';
   const boardA = 'dev095-parity-board-a';
   const boardB = 'dev095-parity-board-b';
@@ -472,10 +482,11 @@ async (page) => {
 
   await runCase('B18D-global-menu-order-transaction', 'global context menu inserts a persisted sibling before opening naming', async () => {
     await seed({ references: [] });
-    await switchMode('list');
-    await rowIn('wbs-list-row', 'p-task-b').click({ button: 'right' });
+    await switchMode('goal');
+    await rowIn('goal-row', 'p-task-b').locator('th').click({ button: 'right' });
     const menu = page.locator('[data-global-context-menu="true"]');
-    await menu.locator('[data-task-action-id="task.create-sibling"]').click();
+    await menu.locator('[data-task-action-id="task.create-sibling"]').hover();
+    await page.locator('[data-task-action-submenu="create"] [data-task-action-id="task.create-sibling"]').click();
     await details().waitFor({ state: 'visible' });
     const id = await details().getAttribute('data-task-id');
     const saved = await readNodes();
@@ -485,11 +496,11 @@ async (page) => {
     return { savedBeforeNaming: true, order: saved[id].order };
   });
 
-  await runCase('B18E-wbs-order-transaction', 'WBS list swaps canonical siblings and retains their stored order after reload', async () => {
+  await runCase('B18E-wbs-order-transaction', 'Goal list swaps canonical siblings and retains their stored order after reload', async () => {
     await seed({ references: [] });
-    await switchMode('list');
-    const first = rowIn('wbs-list-row', 'p-task-b');
-    const second = rowIn('wbs-list-row', 'p-task-d');
+    await switchMode('goal');
+    const first = rowIn('goal-row', 'p-task-b').locator('th');
+    const second = rowIn('goal-row', 'p-task-d').locator('th');
     await first.waitFor({ state: 'visible' });
     await drag(first, second);
     await page.waitForFunction(() => {
@@ -499,7 +510,7 @@ async (page) => {
     await page.reload({ waitUntil: 'domcontentloaded' });
     await first.waitFor({ state: 'visible' });
     const boxes = await Promise.all([first.boundingBox(), second.boundingBox()]);
-    if (!boxes[0] || !boxes[1] || boxes[1].y >= boxes[0].y) throw new Error('WBS ordering did not survive reload');
+    if (!boxes[0] || !boxes[1] || boxes[1].y >= boxes[0].y) throw new Error('Goal ordering did not survive reload');
     return { swapPersistedAndReloaded: true };
   });
 
@@ -710,13 +721,24 @@ async (page) => {
     const goalPrimary = page.locator('[data-goal-task-row][data-task-placement-id="primary:p-task-a"]');
     const goalReference = page.locator('[data-goal-task-row][data-task-placement-id="p-ref-a"]');
     await goalReference.waitFor({ state: 'visible', timeout: 10000 });
+    const titleStyle = row => row.locator('[data-task-title-slot="true"]').evaluate(element => {
+      const value = getComputedStyle(element);
+      return { display: value.display, padding: value.padding, fontSize: value.fontSize, lineHeight: value.lineHeight, borderRadius: value.borderRadius };
+    });
     const goalEvidence = {
+      primaryStyle: await titleStyle(goalPrimary),
+      referenceStyle: await titleStyle(goalReference),
+      primaryKind: await goalPrimary.getAttribute('data-task-placement-kind'),
+      primaryIndicators: await goalPrimary.locator('[aria-label="追蹤副本"]').count(),
+      visibleTrackingCopy: /追蹤副本|同步自主要任務/.test(await goalReference.innerText()),
       primaryTitle: await goalPrimary.locator('[data-task-title-slot="true"]').innerText(),
       referenceTitle: await goalReference.locator('[data-task-title-slot="true"]').innerText(),
       referenceKind: await goalReference.getAttribute('data-task-placement-kind'),
       referenceIndicator: await goalReference.locator('[aria-label="追蹤副本"]').isVisible(),
     };
-    if (goalEvidence.primaryTitle !== goalEvidence.referenceTitle || goalEvidence.referenceKind !== 'tracking-reference' || !goalEvidence.referenceIndicator) throw new Error(`OKR shared surface mismatch: ${JSON.stringify(goalEvidence)}`);
+    if (!goalEvidence.primaryTitle || goalEvidence.primaryKind !== 'primary' || goalEvidence.primaryIndicators !== 0 || goalEvidence.visibleTrackingCopy
+      || JSON.stringify(goalEvidence.primaryStyle) !== JSON.stringify(goalEvidence.referenceStyle)
+      || goalEvidence.primaryTitle !== goalEvidence.referenceTitle || goalEvidence.referenceKind !== 'tracking-reference' || !goalEvidence.referenceIndicator) throw new Error(`OKR shared surface mismatch: ${JSON.stringify(goalEvidence)}`);
 
     const viewports = [];
     for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }, { width: 320, height: 844 }]) {
@@ -739,7 +761,7 @@ async (page) => {
     const kinds = await Promise.all([root, child, grandchild].map(target => target.getAttribute('data-task-surface-frame-kind')));
     if (JSON.stringify(kinds) !== JSON.stringify(['kanban-card', 'checklist-row', 'checklist-row'])) throw new Error(`nested shared surface kinds mismatch: ${JSON.stringify(kinds)}`);
     if (await root.locator('[data-task-placement-id="primary:p-task-e"]').count()) throw new Error('creating a parent reference auto-materialized a canonical descendant');
-    const toggle = root.locator('[data-kanban-checklist-toggle="true"]').first();
+    const toggle = root.locator('[data-kanban-branch-toggle="true"]').first();
     await toggle.click();
     await child.waitFor({ state: 'detached', timeout: 5000 });
     await toggle.click();
@@ -805,6 +827,7 @@ async (page) => {
     const updatedTitle = '由追蹤位置更新的唯一真相 A';
     await titleInput.fill(updatedTitle);
     await titleInput.blur();
+    await details().locator('[data-task-details-save="true"]').click();
     await page.waitForFunction(title => JSON.parse(localStorage.getItem('projed-local-test.nodes') || '{}')['p-task-a']?.title === title, updatedTitle, { timeout: 10000 });
     await closeDetails();
     await page.waitForFunction(title => document.querySelector('[data-task-placement-id="p-ref-derived"]')?.textContent?.includes(title), updatedTitle, { timeout: 10000 });
@@ -863,7 +886,7 @@ async (page) => {
   });
 
   const executed = cases.filter(item => item.status !== 'NOT_RUN');
-  const runPassed = executed.length > 0 && executed.every(item => item.status === 'PASS');
+  const runPassed = diagnostics.length === 0 && executed.length > 0 && executed.every(item => item.status === 'PASS');
   const passed = runPassed && !archiveOnly;
   const result = {
     dev: 'DEV-095',
@@ -876,7 +899,7 @@ async (page) => {
     passed,
     summary: { PASS: cases.filter(item => item.status === 'PASS').length, FAIL: cases.filter(item => item.status === 'FAIL').length, NOT_RUN: cases.filter(item => item.status === 'NOT_RUN').length, BLOCKED: 0 },
     evidence: ['normal board/list UI entry', 'desktop pointer', 'KeyboardSensor', 'real TouchEvent long-press', 'same Task Details component', 'capability-aware action catalog', 'recursive TaskPlacementTree', '1440x900 screenshot', '390x844 screenshot', '320x844 screenshot', 'localStorage canonical/reference readback', 'provider failure recovery'],
-    diagnostics: diagnostics.slice(-80),
+    diagnostics,
   };
   await page.evaluate(value => {
     window.__DEV095_INTERACTION_PARITY_ARTIFACT = value;

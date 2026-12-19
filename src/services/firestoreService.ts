@@ -2,8 +2,8 @@ import { requireFirebaseDb } from './firebase';
 import {
   collection, doc, setDoc, updateDoc, deleteDoc, writeBatch, deleteField, getDoc, getDocs, runTransaction
 } from 'firebase/firestore';
-import type { Workspace, Board, BoardMember, Dependency, EditableKnowledgeRecord, KnowledgeRecord, KnowledgeRecordInput, MeetingDraftCheckpointInput, MeetingDraftCheckpointResult, TaskNode, TaskNoteCompareAndSetResult, TaskNotePersistenceSnapshot, TaskTag, WorkspaceMember } from '../types';
-import { MeetingDraftCheckpointError } from './meetingDraftRecoveryService';
+import type { Workspace, Board, BoardMember, Dependency, EditableKnowledgeRecord, KnowledgeRecord, KnowledgeRecordInput, TaskNode, TaskNoteCompareAndSetResult, TaskNotePersistenceSnapshot, TaskTag, WorkspaceMember } from '../types';
+import { rejectDisabledCheckpoint } from './meetingDraftRecoveryService';
 import { projectBoardTaskOrder, type BoardTaskOrderCommand } from '../features/taskCreation/boardTaskOrder';
 import { areTaskNoteSnapshotsEqual, taskNoteSnapshotFromNode } from '../utils/taskNotePersistence';
 
@@ -48,7 +48,8 @@ export const workspaceService = {
     // Cannot update lists/boards arrays directly if they are not in the document,
     // but Workspace type includes boards: Board[]. Wait, if we use flatten subcollections,
     // we should strip boards before saving.
-    const { boards, ...docData } = updates as any;
+    const docData = { ...updates };
+    Reflect.deleteProperty(docData, 'boards');
     if (Object.keys(docData).length > 0) {
       await updateDoc(doc(db, 'workspaces', wsId), sanitizeUpdates(docData));
     }
@@ -115,18 +116,21 @@ export const boardService = {
       createdAt: Date.now()
     };
     // Strip nested arrays before saving
-    const { dependencies, ...docData } = board as any;
+    const docData = { ...board };
+    Reflect.deleteProperty(docData, 'dependencies');
     await setDoc(boardRef, docData);
     return board;
   },
   restore: async (wsId: string, board: Board) => {
     const db = requireFirebaseDb();
-    const { dependencies, ...docData } = board as any;
+    const docData = { ...board };
+    Reflect.deleteProperty(docData, 'dependencies');
     await setDoc(doc(db, 'workspaces', wsId, 'boards', board.id), docData);
   },
   update: async (wsId: string, bId: string, updates: Partial<Board>) => {
     const db = requireFirebaseDb();
-    const { dependencies, ...docData } = updates as any;
+    const docData = { ...updates };
+    Reflect.deleteProperty(docData, 'dependencies');
     if (Object.keys(docData).length > 0) {
       await updateDoc(doc(db, 'workspaces', wsId, 'boards', bId), sanitizeUpdates(docData));
     }
@@ -373,9 +377,7 @@ export const recordService = {
     return record;
   },
 
-  checkpointDraft: async (_wsId: string, _bId: string, _input: MeetingDraftCheckpointInput): Promise<MeetingDraftCheckpointResult> => {
-    throw new MeetingDraftCheckpointError('transient', '會議雲端 checkpoint 已停用；請使用本機 recovery。');
-  },
+  checkpointDraft: rejectDisabledCheckpoint,
 
   delete: async (wsId: string, bId: string, recordId: string): Promise<void> => {
     const db = requireFirebaseDb();

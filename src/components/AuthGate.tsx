@@ -68,11 +68,12 @@ export default function AuthGate({ children }: AuthGateProps) {
     }
   }, [user])
   const [rememberDevice, setRememberDevice] = useState(true);
-  const [lastAccount, setLastAccount] = useState(() => {
+  const userId = user?.uid ?? null;
+  const lastAccount = React.useMemo(() => {
+    if (userId || !isHttpBackend) return '';
     try { return localStorage.getItem('projed.remembered-account') || ''; }
     catch { return ''; }
-  });
-  const userId = user?.uid ?? null;
+  }, [userId]);
   const userContext = user && 'authContextId' in user ? user.authContextId : null;
   const rememberedDevice = Boolean(user && 'rememberedDevice' in user && user.rememberedDevice === true);
   useEffect(() => {
@@ -80,10 +81,8 @@ export default function AuthGate({ children }: AuthGateProps) {
     try {
       if (rememberedDevice && user.email) {
         localStorage.setItem('projed.remembered-account', user.email);
-        setLastAccount(user.email);
       } else {
         localStorage.removeItem('projed.remembered-account');
-        setLastAccount('');
       }
     } catch { /* Storage may be unavailable. */ }
   }, [user, rememberedDevice]);
@@ -106,7 +105,7 @@ export default function AuthGate({ children }: AuthGateProps) {
     const timer = window.setTimeout(() => setAuthWaitExpired(true), 15000);
     return () => { window.clearTimeout(reset); window.clearTimeout(timer); };
   }, [loading]);
-  const [isInApp, setIsInApp] = useState(false);
+  const [isInApp] = useState(detectInAppBrowser);
   const [copiedLoginUrl, setCopiedLoginUrl] = useState(false);
   const isLocalTestMode = isLocalTestAuth();
   const isLocalSupabasePasswordMode = isSupabaseLocalPasswordAuth();
@@ -114,8 +113,10 @@ export default function AuthGate({ children }: AuthGateProps) {
     isLocalSupabasePasswordMode && import.meta.env.VITE_SUPABASE_AUTO_TEST_LOGIN === 'true';
   const isInviteLinkFlow = new URLSearchParams(window.location.search).has(BOARD_INVITE_TOKEN_PARAM);
   const autoTestLoginStartedRef = useRef(false);
-  // 遷移狀態：'idle' | 'migrating' | 'done'
-  const [migrationState, setMigrationState] = useState<'idle' | 'migrating' | 'done'>('idle');
+  const [migratedUser, setMigratedUser] = useState<string | null>(null);
+  if (migratedUser && migratedUser !== userId) setMigratedUser(null);
+  const needsMigration = !isLocalTestBackend && !isSupabaseBackend && !isHttpBackend;
+  const migrationState = !userId ? 'idle' : needsMigration && migratedUser !== userId ? 'migrating' : 'done';
   const initialLocalTestAccount =
     LOCAL_TEST_ACCOUNTS.find(account => account.id === localStorage.getItem(LOCAL_TEST_SELECTED_ACCOUNT_KEY)) ??
     LOCAL_TEST_ACCOUNTS[0];
@@ -171,10 +172,6 @@ export default function AuthGate({ children }: AuthGateProps) {
   };
 
   useEffect(() => {
-    setIsInApp(detectInAppBrowser());
-  }, []);
-
-  useEffect(() => {
     if (!shouldAutoTestLogin || user || loading || autoTestLoginStartedRef.current) return;
 
     autoTestLoginStartedRef.current = true;
@@ -184,29 +181,23 @@ export default function AuthGate({ children }: AuthGateProps) {
     });
   }, [loading, shouldAutoTestLogin, signInWithGoogle, user]);
 
-  // 登入後自動觸發遷移（只有 user 從 null 變成非 null 時執行一次）
+  // A late migration result must not unlock another account.
+  const migration = useRef<{ uid: string; pending: ReturnType<typeof runAutoMigration> } | null>(null);
   useEffect(() => {
-    if (!user) {
-      // 登出時重置，確保下次登入可以重新檢查
-      setMigrationState('idle');
+    if (!userId) {
+      migration.current = null;
       return;
     }
-
     if (isLocalTestBackend) {
       seedLocalTestEnvironment();
-      setMigrationState('done');
       return;
     }
-
-    if (migrationState !== 'idle') return;
-
-    if (isSupabaseBackend || isHttpBackend) {
-      setMigrationState('done');
-      return;
+    if (!needsMigration) return;
+    if (migration.current?.uid !== userId) {
+      migration.current = { uid: userId, pending: runAutoMigration(userId) };
     }
-
-    setMigrationState('migrating');
-    runAutoMigration(user.uid)
+    let current = true;
+    migration.current.pending
       .then((result) => {
         if (result === 'migrated') {
           console.log('[AuthGate] 資料遷移完成！');
@@ -217,18 +208,21 @@ export default function AuthGate({ children }: AuthGateProps) {
         }
       })
       .catch(e => console.error('[AuthGate] 遷移例外:', e))
-      .finally(() => setMigrationState('done'));
-  }, [user?.uid]);
+      .finally(() => {
+        if (current) setMigratedUser(userId);
+      });
+    return () => { current = false; };
+  }, [userId, needsMigration]);
 
   useEffect(() => {
-    const ready = !loading && !signingIn && (!user || migrationState === 'done');
-    const epoch = `${user?.uid ?? 'anonymous'}:${migrationState}`;
+    const ready = !loading && !signingIn && (!userId || migrationState === 'done');
+    const epoch = `${userId ?? 'anonymous'}:${migrationState}`;
     setPwaReloadReadiness('auth-shell', epoch, ready);
     return () => setPwaReloadReadiness('auth-shell', epoch, false);
-  }, [loading, signingIn, migrationState, user?.uid]);
+  }, [loading, signingIn, migrationState, userId]);
 
   useEffect(() => {
-    if (loading || signingIn || user) return;
+    if (loading || signingIn || userId) return;
 
     // 未登入時 AuthGate 就是目前的完整可見畫面；AppContent 尚未掛載，
     // 因此必須由登入 shell 接手 active-view readiness，避免等待中的新版
@@ -237,7 +231,7 @@ export default function AuthGate({ children }: AuthGateProps) {
     setPwaReloadReadiness('active-view', epoch, true);
     refreshPwaReloadSafety(null);
     return () => setPwaReloadReadiness('active-view', epoch, false);
-  }, [loading, signingIn, migrationState, user?.uid]);
+  }, [loading, signingIn, migrationState, userId]);
 
   // 載入中：顯示 spinner
   if (loading || sessionCheckUnavailable) {
@@ -477,4 +471,3 @@ export default function AuthGate({ children }: AuthGateProps) {
   // 已登入且遷移完成（或跳過）：渲染主應用程式
   return <React.Fragment key={user.uid}>{children}</React.Fragment>;
 }
-

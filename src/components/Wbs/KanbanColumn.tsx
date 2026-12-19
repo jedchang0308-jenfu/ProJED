@@ -5,7 +5,7 @@ import { Link } from 'lucide-react';
 import dayjs from 'dayjs';
 import { useWbsStore } from '../../store/useWbsStore';
 import useBoardStore from '../../store/useBoardStore';
-import { KanbanDependencyContext } from '../BoardView';
+import { KanbanDependencyContext } from './dependencyContexts';
 import { KanbanCard } from './KanbanCard';
 import type { TaskNode } from '../../types';
 import type { TaskFilterResultProjection } from '../../features/taskFilters';
@@ -15,12 +15,15 @@ import { TaskPlacementPendingIndicator } from './taskDrag/TaskPlacementPendingIn
 import { primaryPlacementId } from '../../features/taskTracking/model';
 import type { TaskTrackingReference } from '../../features/taskTracking/types';
 import { TaskSurfaceFrame } from './TaskSurfaceFrame';
-import { buildTaskPlacementTreeRows, TaskPlacementTree } from './TaskPlacementTree';
+import { buildTaskPlacementTreeRows } from './taskPlacementRows';
+import { TaskPlacementTree } from './TaskPlacementTree';
 import { useTaskPlacementController } from './useTaskPlacementController';
-import { KANBAN_COLUMN_FRAME_CLASS, KanbanColumnPresentation } from './KanbanColumnPresentation';
+import { KanbanColumnPresentation } from './KanbanColumnPresentation';
 import useRecordStore from '../../store/useRecordStore';
 import { getMeetingTaskReservationValue } from '../../utils/meetingTaskReservation';
 import { TaskDescriptionIndicator } from '../TaskDescriptionIndicator';
+
+const KANBAN_COLUMN_FRAME_CLASS = 'relative flex max-h-full w-[270px] flex-shrink-0 flex-col overflow-hidden rounded-lg border border-border-strong bg-surface-panel shadow-[0_4px_12px_rgba(15,23,42,0.05)] transition-all';
 
 interface KanbanColumnProps {
   nodeId: string;

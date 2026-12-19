@@ -58,7 +58,7 @@ export function useCalendarSync(options: { autoInit?: boolean } = {}) {
   }, [setIsSyncing, setLastSyncAt, setError, setIsConnected]);
 
   const initialize = useCallback(() => {
-    googleCalendarService.init((token: string) => {
+    googleCalendarService.init(() => {
       setIsConnected(true);
       setError(null);
       

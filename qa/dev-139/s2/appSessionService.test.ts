@@ -123,7 +123,9 @@ class FakeAppSessionStore implements AppSessionStore {
     return { ...claimed };
   }
 
-  async cancel(tokenHash: string, publicOrigin: string, _nowMs: number): Promise<StoredLoginIntent | null> {
+  async cancel(tokenHash: string, publicOrigin: string, nowMs: number): Promise<StoredLoginIntent | null> {
+    // Cancellation removes the intent even when it has already expired.
+    void nowMs;
     this.calls.push('cancel');
     const intent = this.intents.get(tokenHash);
     if (!intent || intent.publicOrigin !== publicOrigin) return null;

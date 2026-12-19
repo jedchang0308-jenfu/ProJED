@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { Plus } from 'lucide-react';
-import type { Workspace } from '../types';
 import useBoardStore from '../store/useBoardStore';
 import useAuthStore from '../store/useAuthStore';
 import { useMemberStore } from '../store/useMemberStore';
@@ -9,20 +8,6 @@ import { isHttpBackend } from '../services/dataBackend';
 import useDialogStore from '../store/useDialogStore';
 import { useRecordDraftGuard } from '../hooks/useRecordDraftGuard';
 import { afterTaskDetailsSave } from './taskDetailsNavigation';
-
-export function boardChoices(workspaces: Workspace[]) {
-  const entries = workspaces.flatMap(ws => ws.boards.map(board => ({ ws, board })));
-  const seen = new Set<string>();
-  const duplicate = new Set<string>();
-  for (const { board } of entries) {
-    const key = board.title.trim().toLowerCase();
-    if (seen.has(key)) duplicate.add(key);
-    seen.add(key);
-  }
-  return entries.map(entry => ({
-    ...entry, ambiguous: duplicate.has(entry.board.title.trim().toLowerCase()),
-  }));
-}
 
 export function AddBoardButton() {
   const workspaces = useBoardStore(s => s.workspaces);

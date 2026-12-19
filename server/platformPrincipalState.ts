@@ -108,6 +108,7 @@ function hasExactKeys(value: unknown, expected: readonly string[]): value is Rec
 
 function boundedText(value: unknown, maximum = MAX_TEXT_LENGTH): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= maximum
+    // eslint-disable-next-line no-control-regex -- Intentionally reject control characters in untrusted input.
     && value.trim() === value && !/[\u0000-\u001f\u007f]/u.test(value);
 }
 

@@ -6,7 +6,7 @@
 import React from 'react';
 import useRecordStore from '../../store/useRecordStore';
 import useBoardStore from '../../store/useBoardStore';
-import { KanbanDependencyContext } from '../BoardView';
+import { KanbanDependencyContext } from './dependencyContexts';
 import type { TaskNode } from '../../types';
 import type { TaskTrackingReference } from '../../features/taskTracking/types';
 import type { TaskFilterResultProjection } from '../../features/taskFilters';
@@ -57,7 +57,7 @@ export const KanbanChecklist: React.FC<KanbanChecklistProps> = (props) => {
     showTags,
     selectedTaskId,
     meetingReservationValues,
-  }), [dependencyContext, dependencySelection, insertRecordTaskMention, isMeetingMode, isRecordCaptureMode, meetingReservationValues, recordDraft, selectedTaskId, showTags]);
+  }), [dependencyContext, dependencySelection, insertRecordTaskMention, isRecordCaptureMode, meetingReservationValues, recordDraft, selectedTaskId, showTags]);
 
   return <TaskChecklistTree {...props} filterProjection={props.filterProjection} hostAdapter={hostAdapter} />;
 };

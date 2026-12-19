@@ -223,10 +223,12 @@ export const signOutQuickSession = async () => {
   const { error } = await supabase.auth.signOut({ scope: 'local' });
   if (error) throw new Error('LOGOUT_SDK_FAILED');
 };
-export const startQuickGoogleSignIn = async (redirectTo: string, rememberDevice = false, _accountSelection = false) => {
+export const startQuickGoogleSignIn = async (redirectTo: string, rememberDevice = false, accountSelection = false) => {
   // Legacy Supabase login has no ProJet device Session; retain the common
   // adapter signature without silently changing its provider lifetime.
   void rememberDevice;
+  // This provider always prompts for account selection.
+  void accountSelection;
   let prior = 'unknown';
   try {
     const { data, error } = await withDeadline(supabase.auth.getSession(), Date.now() + 15_000);

@@ -1,5 +1,5 @@
 // @ts-nocheck
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import useDialogStore from '../store/useDialogStore';
 import { X } from 'lucide-react';
 
@@ -10,16 +10,10 @@ const GlobalDialog = () => {
     const decisionButtonRefs = useRef<any[]>([]);
     const inputValueRef = useRef(inputValue);
     const actionsRef = useRef(actions);
-    const [focusedDecisionIndex, setFocusedDecisionIndex] = useState(-1);
+    const focusedDecisionIndex = useRef(-1);
 
     const decisionButtonCount = type === 'action' ? actions.length : 2;
     const defaultDecisionIndex = type === 'action' ? 0 : 1;
-
-    const getDialogResult = (index: number) => {
-        if (type === 'prompt') return inputValueRef.current;
-        if (type === 'action') return actionsRef.current[index]?.id ?? null;
-        return index === 1;
-    };
 
     // Keep mutable keyboard-result snapshots outside render so the global listener
     // always reads the latest prompt text/action list without triggering ref lint errors.
@@ -36,7 +30,7 @@ const GlobalDialog = () => {
         if (!isOpen) return undefined;
 
         const initialIndex = type === 'prompt' ? -1 : defaultDecisionIndex;
-        setFocusedDecisionIndex(initialIndex);
+        focusedDecisionIndex.current = initialIndex;
         const focusTimer = window.setTimeout(() => {
             if (type === 'prompt') {
                 inputRef.current?.focus();
@@ -52,6 +46,12 @@ const GlobalDialog = () => {
     // Shared dialog keyboard contract: ArrowLeft/ArrowRight selects a decision button; Enter executes it.
     useEffect(() => {
         if (!isOpen) return;
+
+        const getDialogResult = (index: number) => {
+            if (type === 'prompt') return inputValueRef.current;
+            if (type === 'action') return actionsRef.current[index]?.id ?? null;
+            return index === 1;
+        };
 
         const handleKeyDown = (e) => {
             if (e.isComposing) return;
@@ -94,11 +94,11 @@ const GlobalDialog = () => {
             if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && decisionButtonCount > 0 && !isCloseButton) {
                 const currentIndex = activeDecisionIndex >= 0
                     ? activeDecisionIndex
-                    : focusedDecisionIndex >= 0 ? focusedDecisionIndex : defaultDecisionIndex;
+                    : focusedDecisionIndex.current >= 0 ? focusedDecisionIndex.current : defaultDecisionIndex;
                 const direction = e.key === 'ArrowLeft' ? -1 : 1;
                 const nextIndex = (currentIndex + direction + decisionButtonCount) % decisionButtonCount;
                 stopDialogKey();
-                setFocusedDecisionIndex(nextIndex);
+                focusedDecisionIndex.current = nextIndex;
                 decisionButtonRefs.current[nextIndex]?.focus();
                 return;
             }
@@ -106,7 +106,7 @@ const GlobalDialog = () => {
             if (e.key === 'Enter' && !isCloseButton) {
                 const currentIndex = activeDecisionIndex >= 0
                     ? activeDecisionIndex
-                    : focusedDecisionIndex >= 0 ? focusedDecisionIndex : defaultDecisionIndex;
+                    : focusedDecisionIndex.current >= 0 ? focusedDecisionIndex.current : defaultDecisionIndex;
                 stopDialogKey();
                 closeDialog(getDialogResult(currentIndex));
             }
@@ -114,7 +114,7 @@ const GlobalDialog = () => {
 
         window.addEventListener('keydown', handleKeyDown, { capture: true });
         return () => window.removeEventListener('keydown', handleKeyDown, { capture: true });
-    }, [closeDialog, decisionButtonCount, defaultDecisionIndex, focusedDecisionIndex, isOpen, type]);
+    }, [closeDialog, decisionButtonCount, defaultDecisionIndex, isOpen, type]);
 
     if (!isOpen) return null;
 
@@ -165,7 +165,7 @@ const GlobalDialog = () => {
                                     key={action.id}
                                     onClick={() => closeDialog(action.id)}
                                     ref={(element) => { decisionButtonRefs.current[index] = element; }}
-                                    onFocus={() => setFocusedDecisionIndex(index)}
+                                    onFocus={() => { focusedDecisionIndex.current = index; }}
                                     data-global-dialog-decision="true"
                                     data-global-dialog-decision-index={index}
                                     className={`rounded-lg border px-4 py-2.5 text-left text-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${
@@ -190,7 +190,7 @@ const GlobalDialog = () => {
                     <div className="flex justify-end gap-2 mt-2">
                         <button
                             ref={(element) => { decisionButtonRefs.current[0] = element; }}
-                            onFocus={() => setFocusedDecisionIndex(0)}
+                            onFocus={() => { focusedDecisionIndex.current = 0; }}
                             onClick={() => closeDialog(type === 'prompt' ? null : false)}
                             className="px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 rounded-lg transition-colors border border-transparent hover:border-slate-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
                             data-global-dialog-decision="true"
@@ -200,7 +200,7 @@ const GlobalDialog = () => {
                         </button>
                         <button
                             ref={(element) => { decisionButtonRefs.current[1] = element; }}
-                            onFocus={() => setFocusedDecisionIndex(1)}
+                            onFocus={() => { focusedDecisionIndex.current = 1; }}
                             onClick={() => closeDialog(type === 'prompt' ? inputValue : true)}
                             className="px-4 py-2 text-sm font-bold text-white bg-primary hover:bg-primary-dark rounded-lg shadow-md hover:shadow-primary/30 transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
                             data-global-dialog-decision="true"

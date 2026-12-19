@@ -65,6 +65,23 @@ const makeOutboxScope = (scope: MeetingRecordingScope, captureId: string, source
   return { accountId: scope.accountId, tenantId: scope.tenantId, projectId: scope.projectId, recordId: scope.recordId, captureId, sourceVersion };
 };
 
+const stopRecorderSafely = (run: CaptureRun) => {
+  // A late onstop may still seal bytes into the original owner's outbox.
+  // Observe rejection now; finalizeCurrentRecorder retains the original promise.
+  void run.recorder?.stop().catch(() => undefined);
+};
+const releaseDevices = (run: CaptureRun) => {
+  run.recording = false;
+  run.pausedAt ??= performance.now();
+  if (run.timer != null) window.clearTimeout(run.timer);
+  run.timer = null;
+  run.pointer?.dispose();
+  run.pointer = null;
+  stopRecorderSafely(run);
+  run.stream?.getTracks().forEach(track => track.stop());
+  run.stream = null;
+};
+
 const MeetingRecordingControls: React.FC<Props> = ({ tenantId, projectId, scope, readCurrentScope, initialCaptureId = null, onEnsureSaved, onCaptureStarted }) => {
   const [isRecording, setIsRecording] = React.useState(false);
   const [isPaused, setIsPaused] = React.useState(false);
@@ -78,31 +95,19 @@ const MeetingRecordingControls: React.FC<Props> = ({ tenantId, projectId, scope,
   const runRef = React.useRef<CaptureRun | null>(null);
   const readScopeRef = React.useRef(readCurrentScope);
   readScopeRef.current = readCurrentScope;
-  const scopeKey = meetingRecordingScopeKey(scope);
+  const { accountId, authContextId, recordId, captureId, tenantId: scopeTenant, projectId: scopeProject } = scope;
+  const recordingScope = React.useMemo(() => ({
+    accountId, authContextId, recordId, captureId, tenantId: scopeTenant, projectId: scopeProject,
+  }), [accountId, authContextId, recordId, captureId, scopeTenant, scopeProject]);
+  const scopeKey = meetingRecordingScopeKey(recordingScope);
   const active = (operation: Operation) => mountedRef.current && operationRef.current === operation && operation.fence.isCurrent();
-  const makeOperation = (): Operation => {
+  const makeOperation = React.useCallback((): Operation => {
     operationRef.current?.fence.invalidate();
-    const fence = new MeetingRecordingScopeFence({ ...scope }, () => readScopeRef.current());
+    const fence = new MeetingRecordingScopeFence({ ...recordingScope }, () => readScopeRef.current());
     const operation: Operation = { fence, service: createScopedMeetingRecordingService(() => active(operation), fence.signal) };
     operationRef.current = operation;
     return operation;
-  };
-  const stopRecorderSafely = (run: CaptureRun) => {
-    // A late onstop may still seal bytes into the original owner's outbox.
-    // Observe rejection now; finalizeCurrentRecorder retains the original promise.
-    void run.recorder?.stop().catch(() => undefined);
-  };
-  const releaseDevices = (run: CaptureRun) => {
-    run.recording = false;
-    run.pausedAt ??= performance.now();
-    if (run.timer != null) window.clearTimeout(run.timer);
-    run.timer = null;
-    run.pointer?.dispose();
-    run.pointer = null;
-    stopRecorderSafely(run);
-    run.stream?.getTracks().forEach(track => track.stop());
-    run.stream = null;
-  };
+  }, [recordingScope]);
   React.useLayoutEffect(() => {
     const operation = operationRef.current;
     if (operation && !active(operation)) {
@@ -165,7 +170,7 @@ const MeetingRecordingControls: React.FC<Props> = ({ tenantId, projectId, scope,
       try {
         const status = await operation.service.status(initialCaptureId);
         operation.fence.assertCurrent();
-        const outbox = makeOutboxScope(scope, initialCaptureId, status.sourceVersion);
+        const outbox = makeOutboxScope(recordingScope, initialCaptureId, status.sourceVersion);
         const pending = await listMeetingAudioSegments(outbox);
         if (!active(operation)) return;
         setRecovery(pending.length || ['recording', 'paused', 'stopped', 'uploading'].includes(status.state)
@@ -173,7 +178,7 @@ const MeetingRecordingControls: React.FC<Props> = ({ tenantId, projectId, scope,
       } catch { if (active(operation)) setRecovery(null); }
     })();
     return () => operation.fence.invalidate();
-  }, [initialCaptureId, scopeKey, isPaused, isRecording, isWorking, recoveryBusy]);
+  }, [initialCaptureId, makeOperation, recordingScope, isPaused, isRecording, isWorking, recoveryBusy]);
 
   React.useEffect(() => {
     if (!isRecording) return undefined;

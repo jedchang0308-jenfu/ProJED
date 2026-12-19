@@ -53,9 +53,14 @@ check('Gantt move and both resize handles use the shared guard', () => {
   assert.ok(rightGuard >= 0 && rightGuard < rightStop, 'right resize guard must precede stopPropagation');
 });
 
+check('workspace picker closes only on primary backdrop activation', () => {
+  assert.doesNotMatch(sidebar, /data-sidebar-resize-handle/);
+  assert.match(sidebar, /data-sidebar-backdrop="true"/);
+  assert.match(sidebar, /if \(event\.target === event\.currentTarget && isPrimaryPointerActivation\(event\)\) \{\s*setSidebarOpen\(false\)/);
+});
+
 check('all panel resizers guard before pointer side effects', () => {
   for (const [label, source, selector] of [
-    ['workspace sidebar', sidebar, 'data-sidebar-resize-handle="true"'],
     ['task workbench', workbench, 'data-task-workbench-resize-handle="true"'],
     ['record sidebar', recordSidebar, 'data-record-sidebar-resize-handle="true"'],
   ] as const) {

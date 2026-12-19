@@ -9,14 +9,7 @@ import {
 } from './kanbanViewSize';
 import type { KanbanViewportAdapter } from './kanbanViewSizeAnchor';
 
-interface KanbanViewSizeContextValue {
-  viewSize: KanbanViewSize;
-  requestViewSize: (next: KanbanViewSize, origin: KanbanViewSizeChangeOrigin) => boolean;
-  registerViewportAdapter: (adapter: KanbanViewportAdapter | null) => void;
-}
-
-const KanbanViewSizeContext = React.createContext<KanbanViewSizeContextValue | null>(null);
-
+import { KanbanViewSizeContext, type KanbanViewSizeContextValue } from './kanbanViewSizeContext';
 interface KanbanViewSizeProviderProps {
   accountId: string | null | undefined;
   children: React.ReactNode;
@@ -79,10 +72,4 @@ export const KanbanViewSizeProvider: React.FC<KanbanViewSizeProviderProps> = ({ 
   }), [registerViewportAdapter, requestViewSize, viewSize]);
 
   return <KanbanViewSizeContext.Provider value={value}>{children}</KanbanViewSizeContext.Provider>;
-};
-
-export const useKanbanViewSize = (): KanbanViewSizeContextValue => {
-  const value = React.useContext(KanbanViewSizeContext);
-  if (!value) throw new Error('useKanbanViewSize must be used within KanbanViewSizeProvider');
-  return value;
 };

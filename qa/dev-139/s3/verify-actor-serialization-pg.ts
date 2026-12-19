@@ -205,13 +205,14 @@ export async function verifyActorSerializationPostgres(
     }, { readOnly: true })
   ));
   for (const read of reads) void read.catch(() => undefined);
+  let outcomes: PromiseSettledResult<void>[];
   try {
     await waitBounded(allEntered.promise, 'FOUR_READS_ENTER_WITHOUT_SERIALIZATION', 750);
   } finally {
     release.resolve();
-    const outcomes = await Promise.allSettled(reads);
-    for (const outcome of outcomes) if (outcome.status === 'rejected') throw outcome.reason;
+    outcomes = await Promise.allSettled(reads);
   }
+  for (const outcome of outcomes) if (outcome.status === 'rejected') throw outcome.reason;
 
   for (const sql of [
     'UPDATE projed_core.profiles SET display_name = display_name WHERE id = projed_core.current_actor_user_id_v1()',

@@ -218,4 +218,14 @@ try {
  results.push('original global epoch CAS still rejects old identity/handoff; exact new global epoch login works through Platform caller grant');
  writeFileSync('output/local-host/principal-fence.json',JSON.stringify({status:'PASS',scope:'SYNTHETIC_OWNER_REAL_POSTGRES_AND_NATIVE_HTTP',wire:'unchanged jenfu.local-host-handoff.v1 authorization:null',ownerAdmissionFunctionSha256,producerContractProvenance:provenance,results,principal,exchanges,otherApplicationRuntime:'NOT_TESTED_HERE; central integration owns actual other-App Session evidence'},null,2));
  console.log(JSON.stringify({status:'PASS',results}));
-}finally{writeFileSync('output/local-host/principal-fence-runtime.log',log);if(child.exitCode===null){child.stdin.write('stop\n');await Promise.race([new Promise(done=>child.once('exit',done)),wait(10000)]);}await new Promise(done=>broker.close(done));writeFileSync('output/local-host/principal-fence-runtime.log',log);await admin.end();if(child.exitCode===null)throw Error('Task runtime did not close normally');}
+} finally {
+ writeFileSync('output/local-host/principal-fence-runtime.log',log);
+ if(child.exitCode===null){
+  child.stdin.write('stop\n');
+  await Promise.race([new Promise(done=>child.once('exit',done)),wait(10000)]);
+ }
+ await new Promise(done=>broker.close(done));
+ writeFileSync('output/local-host/principal-fence-runtime.log',log);
+ await admin.end();
+}
+if(child.exitCode===null)throw Error('Task runtime did not close normally');

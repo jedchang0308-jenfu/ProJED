@@ -176,9 +176,35 @@ async function scenario(browser, width, viewer = false, empty = false, startView
       const panel = el('[data-task-workbench-panel]');
       const toggle = '[data-mobile-task-workbench-nav-entry]';
       await restored.waitFor({ timeout: 30000 });
+      let expectedWidth;
       if (quick) {
         await panel.waitFor();
-        await tap(toggle);
+        const panelWidth = async () => Math.round((await panel.boundingBox()).width);
+        const initial = await panelWidth();
+        expectedWidth = initial - 32;
+        const header = await el('[data-task-workbench-filter-control-area]').boundingBox();
+        const y = header.y + header.height / 2;
+        const x = header.x + header.width - 80;
+        await gesture([[x, y]], [[x - 96, y + 4]]);
+        assert.equal(await panelWidth(), initial - 96, 'header follows touch past the filter button');
+        await shot('workbench-resized');
+        const edge = await el('[data-task-workbench-resize-handle]').boundingBox();
+        const right = edge.x + edge.width / 2;
+        await gesture([[right, 190]], [[right + 64, 190]], true);
+        assert.equal(await panelWidth(), initial - 96, 'cancel discards the preview');
+        await gesture([[right, 190]], [[right + 64, 190]]);
+        assert.equal(await panelWidth(), initial - 32, 'edge follows the complete swipe');
+        const lane = el('[data-task-workbench-placed-board-lane]');
+        const laneBox = await lane.boundingBox();
+        const laneX = laneBox.x + laneBox.width - 6;
+        const laneY = laneBox.y + laneBox.height - 30;
+        await gesture([[laneX, laneY]], [[laneX, laneY - 120]]);
+        assert.ok((await offsets(lane))[1] > 0, 'vertical edge swipe scrolls tasks');
+        assert.equal(await panelWidth(), expectedWidth, 'vertical scroll keeps panel width');
+        await tap('[data-task-workbench-filter-toggle]');
+        await el('[data-task-workbench-filter-popover]').waitFor();
+        await tap('[data-task-workbench-filter-toggle]');
+        await tap('[data-task-workbench-collapse-toggle]');
       }
       await panel.waitFor({ state: 'hidden' });
       const available = (await offsets(restored))[2];
@@ -186,6 +212,9 @@ async function scenario(browser, width, viewer = false, empty = false, startView
       await shot('restore');
       await tap(toggle);
       await panel.waitFor();
+      if (quick) {
+        assert.equal((await panel.boundingBox()).width, expectedWidth, 'reopening restores the chosen width');
+      }
       await tap(toggle);
       await panel.waitFor({ state: 'hidden' });
       assert.equal((await offsets(restored))[2], available);
@@ -224,6 +253,13 @@ async function scenario(browser, width, viewer = false, empty = false, startView
       await el('[data-goal-task-table]').getAttribute('data-goal-description-column-state'),
       'expanded',
     );
+    if (!mobile) {
+      assert.ok(Math.abs((await el('#goal-column-task').boundingBox()).width - 252) < 1, 'default task width');
+      for (const column of ['owner', 'status', 'start-date', 'end-date', 'duration']) {
+        const label = el('[data-goal-column-label="' + column + '"]');
+        assert.ok(await label.evaluate(node => node.clientWidth > 1 && node.scrollWidth <= node.clientWidth && node.scrollHeight <= node.clientHeight), column + ' label fits');
+      }
+    }
     const firstX = async () => (await el(first + ' th').boundingBox()).x;
     const checkGuides = async () => {
       const gaps = await page.locator('[data-goal-task-cell]').evaluateAll(cells => cells.map(cell => {
@@ -258,10 +294,12 @@ async function scenario(browser, width, viewer = false, empty = false, startView
     if (!empty) {
       assert.equal(await el(purpose).getAttribute('rowspan'), '2');
       assert.match(await el('[data-goal-owner="A2"]').innerText(), /延長續航/);
-      assert.equal(
-        await page.locator('[data-goal-task-row-id="B"] [data-goal-description-owner]').count(),
-        0,
-      );
+      const blank = page.locator('[data-goal-task-row-id="B"] [data-goal-column="description"]');
+      assert.equal(await blank.count(), 1);
+      assert.equal((await blank.innerText()).trim(), '');
+      assert.equal(await blank.evaluate(cell => cell.rowSpan), 1);
+      assert.equal(await blank.getAttribute('data-goal-description-owner'), viewer ? null : 'true');
+      assert.equal(await blank.getAttribute('data-goal-owner'), viewer ? null : 'B');
     }
     if (width === 360) {
       const head = el('thead [data-goal-column-toggle="description"]');

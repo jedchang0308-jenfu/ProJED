@@ -9,7 +9,7 @@ export const useTableDependencySelection = (boardId: string, canCreateDependency
   const showMarkers = useBoardStore(state => state.showDependencies);
   const dependencies = useWbsStore(state => state.dependencies);
   const markers = React.useMemo(
-    () => useWbsStore.getState().getDependencyMarkers(),
+    () => useWbsStore.getState().getDependencyMarkers(dependencies),
     // Markers are derived from the current dependency set.
     [dependencies],
   );

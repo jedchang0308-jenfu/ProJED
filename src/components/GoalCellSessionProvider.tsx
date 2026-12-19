@@ -1,3 +1,4 @@
+import { GoalCellSessionContext, useGoalCellSession, type GoalCellSessionContextValue } from './goalCellSession';
 import React from 'react';
 import { useMemberStore } from '../store/useMemberStore';
 import useBoardStore from '../store/useBoardStore';
@@ -27,19 +28,6 @@ export type GoalCellSession = Readonly<{
   attemptId?: string;
 }>;
 
-type GoalCellSessionContextValue = Readonly<{
-  session: GoalCellSession;
-  beginEditing: (node: TaskNode) => void;
-  updateDraft: (updates: Pick<TaskDetailNote, 'content' | 'richContent'>) => void;
-  commit: (intent: 'enter' | 'blur' | 'save') => void;
-  cancel: () => void;
-  retry: () => void;
-  discard: () => void;
-  setSourceVisible: (taskId: string, visible: boolean) => void;
-  isCellActive: (taskId: string, column: 'description' | 'meeting') => boolean;
-  getDescriptionAnchor: (taskId: string, fallback: string | null | undefined) => string | null | undefined;
-}>;
-
 const IDLE_SESSION: GoalCellSession = { status: 'idle', sourceVisible: false };
 const SESSION_TIMEOUT_MS = 10_000;
 
@@ -62,14 +50,6 @@ const canEditCanonicalTask = (node: TaskNode): boolean => {
 const formatSaveError = (error: unknown) => (
   error instanceof Error && error.message ? error.message : '任務目的儲存失敗。'
 );
-
-export const GoalCellSessionContext = React.createContext<GoalCellSessionContextValue | null>(null);
-
-export const useGoalCellSession = (): GoalCellSessionContextValue => {
-  const context = React.useContext(GoalCellSessionContext);
-  if (!context) throw new Error('useGoalCellSession must be used inside GoalCellSessionProvider');
-  return context;
-};
 
 export const GoalCellSessionProvider: React.FC<React.PropsWithChildren<{ accountId: string | null }>> = ({ accountId, children }) => {
   const [session, setSession] = React.useState<GoalCellSession>(IDLE_SESSION);

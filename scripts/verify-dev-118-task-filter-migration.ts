@@ -533,7 +533,7 @@ await check('account and board scope isolation prevents cross-scope restore', as
 await check('store consumer binds every async preference operation to auth, scope and captured generation', () => {
   const source = readFileSync(resolve('src/store/useTaskFilterStore.ts'), 'utf8');
   const boardSource = readFileSync(resolve('src/components/BoardView.tsx'), 'utf8');
-  const resultStateSource = readFileSync(resolve('src/components/ui/TaskFilterResultState.tsx'), 'utf8');
+  const resultStateSource = readFileSync(resolve('src/components/ui/taskFilterResult.ts'), 'utf8');
   assert.match(source, /const canSendScoped = \(scope: AccountBoardTaskFilterScope, generation: number\)/);
   assert.match(source, /isAccountSessionCurrent\(scope\) && sameScope\(current, scope\) && current\.generation === generation/);
   assert.match(source, /taskFilterPreferenceRepository\.hydrate\([\s\S]*?canSendScoped\(scope, generation\)/);
@@ -544,7 +544,10 @@ await check('store consumer binds every async preference operation to auth, scop
   assert.match(source, /generation: state\.generation \+ 1/);
   assert.match(source, /const settleMutation = async[\s\S]*?\.\.\.\(result\.controlsLocked \? \{ controlsLocked: true \} : \{\}\)/);
   assert.match(source, /retrySync: async[\s\S]*?retryPending\([\s\S]*?\.\.\.\(result\.controlsLocked \? \{ controlsLocked: true \} : \{\}\)/);
-  assert.match(boardSource, /taskFiltersLocked \? taskFilterWarning \|\| '篩選偏好無法載入' : null/);
+  assert.match(source, /selectTaskFilterResultError[\s\S]*?if \(!state\.controlsLocked \|\| state\.hydrationStatus === 'hydrating' \|\| state\.warning === SYNC_FALLBACK_WARNING\) return null;/);
+  assert.match(source, /return state\.warning \|\| '篩選偏好無法載入'/);
+  assert.match(boardSource, /const taskFilterResultError = useTaskFilterStore\(selectTaskFilterResultError\)/);
+  assert.match(boardSource, /const taskResultError = taskLoadError \|\| taskFilterResultError/);
   assert.match(boardSource, /<TaskFilterResultState[\s\S]*?error=\{taskResultError\}/);
   assert.ok(resultStateSource.indexOf("if (error) return 'error'") < resultStateSource.indexOf("if (matchedTaskCount === 0) return 'filtered-zero'"));
 });
@@ -579,8 +582,10 @@ await check('people and tag all-to-selected actions stay disabled until selected
   assert.match(board, /membersLoadedWorkspaceId !== activeWorkspaceId \|\| membersLoadedBoardId !== activeBoardId/);
   assert.match(board, /tagsLoadedWorkspaceId !== activeWorkspaceId/);
   assert.match(workbench, /selectedWorkspaceId: selectedBoardOption\?\.workspaceId \?\? null/);
-  assert.match(workbench, /optionSourceWorkspaceId: filterOptionSource\.workspaceId/);
-  assert.match(workbench, /optionSourceBoardId: filterOptionSource\.boardId/);
+  assert.match(workbench, /const scopedFilterOptions = filterOptionSource\.identity === filterIdentity\s*&& filterOptionSource\.workspaceId === selectedBoardOption\?\.workspaceId\s*&& filterOptionSource\.boardId === selectedBoardId\s*\? filterOptionSource : \{ status: 'loading'/);
+  assert.match(workbench, /optionSourceStatus: scopedFilterOptions\.status/);
+  assert.match(workbench, /optionSourceWorkspaceId: scopedFilterOptions\.workspaceId/);
+  assert.match(workbench, /optionSourceBoardId: scopedFilterOptions\.boardId/);
   assert.match(workbench, /peopleOptionsStatus=\{selectedOptionStatus\}/);
   assert.match(workbench, /tagOptionsStatus=\{selectedOptionStatus\}/);
 });

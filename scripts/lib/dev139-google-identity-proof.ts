@@ -19,6 +19,7 @@ export interface GoogleIdentityProofRow extends Record<string, unknown> {
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+// eslint-disable-next-line no-control-regex -- Intentionally reject control characters in untrusted input.
 const CONTROL_RE = /[\u0000-\u001f\u007f-\u009f]/u;
 const REQUIRED_COLUMNS = new Map([
   ['provider', 'text'],

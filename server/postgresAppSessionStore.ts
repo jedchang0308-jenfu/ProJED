@@ -180,7 +180,9 @@ export class PostgresAppSessionStore implements AppSessionStore {
     });
   }
 
-  async cancel(tokenHash: string,publicOrigin: string,_nowMs: number): Promise<StoredLoginIntent | null> {
+  async cancel(tokenHash: string,publicOrigin: string,nowMs: number): Promise<StoredLoginIntent | null> {
+    // Cancellation removes the intent even when it has already expired.
+    void nowMs;
     return this.#transaction(tokenHash,null,false,async client => {
       const current = await client.query(`SELECT ${LOGIN_COLUMNS} FROM projed_core.app_login_intents WHERE token_hash=$1 FOR UPDATE`,[tokenHash]);
       if (!current.rows[0]) return null;

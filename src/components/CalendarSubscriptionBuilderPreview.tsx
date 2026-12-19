@@ -333,9 +333,11 @@ const CalendarSubscriptionBuilderPreview: React.FC<Props> = ({
     || boardAliases(selectedBoard).some(id => manageableBoardIds.includes(id))
     || workspaceAliases(selectedBoard).some(id => manageableWorkspaceSet.has(id));
   const selectedTagWorkspaceId = selectedBoard?.workspaceId ?? null;
+  if (tagSource.workspaceId !== selectedTagWorkspaceId || tagSource.currentUserId !== currentUserId) {
+    setTagSource({ workspaceId: selectedTagWorkspaceId, currentUserId, status: 'loading', tags: [] });
+  }
   useEffect(() => {
     let cancelled = false;
-    setTagSource({ workspaceId: selectedTagWorkspaceId, currentUserId, status: 'loading', tags: [] });
     if (selectedTagWorkspaceId) void tagService.listByWorkspace(selectedTagWorkspaceId).then(tags => {
       if (!cancelled) setTagSource({ workspaceId: selectedTagWorkspaceId, currentUserId, status: 'ready', tags });
     }).catch(() => {

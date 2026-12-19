@@ -813,7 +813,7 @@ test('recovery with a different source version retains the row without upload or
   const browser = installBrowserStubs();
   try {
     const scope = makeScope('a', 'capture-a');
-    let currentScope = scope;
+    const currentScope = scope;
     fixture.service.status = async () => ({ state: 'stopped', sourceVersion: 2, pointerLoss: false });
     const rowScope = { ...scope, sourceVersion: 1 };
     const row = { scope: rowScope, manifest: { segmentId: 'segment-a', segmentIndex: 0, sourceVersion: 1, epoch: 0,

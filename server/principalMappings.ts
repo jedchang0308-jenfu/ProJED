@@ -14,6 +14,7 @@ export async function resolveGoogleMappingInTransaction(
 ): Promise<PrincipalMappingResult> {
   if (typeof identity.googleSubject !== 'string' || identity.googleSubject.trim() !== identity.googleSubject
       || identity.googleSubject.length < 1 || identity.googleSubject.length > 255
+      // eslint-disable-next-line no-control-regex -- Intentionally reject control characters in untrusted input.
       || /[\u0000-\u001f\u007f]/u.test(identity.googleSubject)) {
     throw new KernelError('IDENTITY_INVALID', 'Verified Google identity is invalid', 401);
   }

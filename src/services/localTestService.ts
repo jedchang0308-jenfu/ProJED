@@ -12,8 +12,6 @@ import {
   type KnowledgeRecord,
   type EditableKnowledgeRecord,
   type KnowledgeRecordInput,
-  type MeetingDraftCheckpointInput,
-  type MeetingDraftCheckpointResult,
   type TaskNode,
   type TaskNoteCompareAndSetResult,
   type TaskNotePersistenceSnapshot,
@@ -23,7 +21,7 @@ import {
 } from '../types';
 import { hashBoardInviteToken } from '../utils/boardInviteToken';
 import { getLocalTestProfileOverride } from './localTestProfileService';
-import { MeetingDraftCheckpointError } from './meetingDraftRecoveryService';
+import { rejectDisabledCheckpoint } from './meetingDraftRecoveryService';
 import { projectBoardTaskOrder, type BoardTaskOrderCommand } from '../features/taskCreation/boardTaskOrder';
 import { areTaskNoteSnapshotsEqual, taskNoteSnapshotFromNode } from '../utils/taskNotePersistence';
 import { parseScheduleCommand, sameScheduleSnapshot, scheduleSnapshot, type ScheduleCommand } from '../../shared/dependencySchedule';
@@ -1098,9 +1096,7 @@ export const localTestRecordService = {
     return record;
   },
 
-  checkpointDraft: async (_workspaceId: string, _boardId: string, _input: MeetingDraftCheckpointInput): Promise<MeetingDraftCheckpointResult> => {
-    throw new MeetingDraftCheckpointError('transient', '會議雲端 checkpoint 已停用；請使用本機 recovery。');
-  },
+  checkpointDraft: rejectDisabledCheckpoint,
 
   delete: async (workspaceId: string, boardId: string, recordId: string): Promise<void> => {
     const now = Date.now();

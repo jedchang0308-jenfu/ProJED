@@ -4,8 +4,6 @@ import { taskStatusTitleClass } from '../ui/taskStatusStyles';
 import { TaskDateBadge } from './TaskDateBadge';
 import { MeetingTaskReservationMark } from './MeetingTaskReservationMark';
 
-export const KANBAN_CARD_FRAME_CLASS = 'kanban-task-card relative mb-[2px] rounded-lg border border-slate-300 bg-surface-task shadow-[0_2px_7px_rgba(15,23,42,0.14)] transition-shadow';
-
 export type KanbanCardPresentationModel = {
   title: string;
   status: TaskStatus | null;

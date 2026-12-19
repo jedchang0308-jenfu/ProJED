@@ -381,7 +381,8 @@ export async function verifyAppSessionsPostgres(database: RuntimeDatabase, confi
     assert.equal(await store.readSession(deniedInput.sessionTokenHash),null);
   }
   const missingEmail=await prepare(newIdentity('personal',`no-email-${randomUUID()}`));
-  const {verifiedEmail: _email,...withoutEmail}=missingEmail.identity;
+  const withoutEmail = { ...missingEmail.identity };
+  Reflect.deleteProperty(withoutEmail, 'verifiedEmail');
   await assert.rejects(store.complete({...missingEmail,identity:withoutEmail}),error=>error instanceof KernelError);
   assert.deepEqual(await resolver.resolve(missingEmail.identity),{status:'missing'});
   const oneProofLease=await database.checkout();
