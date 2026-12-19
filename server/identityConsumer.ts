@@ -91,6 +91,7 @@ const MAX_BIGINT = 9_223_372_036_854_775_807n;
 
 function text(value: unknown, maximum = 255): value is string {
   return typeof value === 'string' && value.length >= 1 && value.length <= maximum && value.trim() === value
+    // eslint-disable-next-line no-control-regex -- Intentionally reject control characters in untrusted input.
     && !/[\u0000-\u001f\u007f]/u.test(value);
 }
 

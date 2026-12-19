@@ -100,6 +100,7 @@ export function parseLocalGoogleProof(value: unknown, binding: CentralBinding): 
     || !exact(value.identity,['identityIssuer','identitySubject','principalId','employeeId'])
     || typeof value.identity.identityIssuer!=='string' || !value.identity.identityIssuer || value.identity.identityIssuer.length>2048
     || value.authorization!==null || typeof value.googleSubject!=='string' || !value.googleSubject
+    // eslint-disable-next-line no-control-regex -- Intentionally reject control characters in untrusted input.
     || value.googleSubject.length>255 || value.googleSubject.trim()!==value.googleSubject || /[\u0000-\u001f\u007f]/.test(value.googleSubject)
     || (value.principalKind!=='employee'&&value.principalKind!=='personal')
     || (value.principalKind==='employee'?!(typeof value.identity.employeeId==='string'&&value.identity.employeeId.length>0):value.identity.employeeId!==null)
@@ -116,6 +117,7 @@ export function parseLocalGoogleProof(value: unknown, binding: CentralBinding): 
     || value.sessionPolicy.persistence!=='local-unbounded'
     || !exact(value.googleProof,['email','emailVerified','signInProvider','secondFactor'])
     || typeof value.googleProof.email!=='string' || value.googleProof.email.trim()!==value.googleProof.email
+    // eslint-disable-next-line no-control-regex -- Intentionally reject control characters in untrusted input.
     || !value.googleProof.email || value.googleProof.email.length>320 || /[\u0000-\u001f\u007f]/.test(value.googleProof.email)
     || value.googleProof.emailVerified!==true || value.googleProof.signInProvider!=='google.com'
     || !(value.googleProof.secondFactor===null || value.googleProof.secondFactor==='totp')) {

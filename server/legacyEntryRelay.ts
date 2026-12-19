@@ -56,6 +56,7 @@ function publicOrigin(request: IncomingMessage): string {
 
 function allowedPath(raw: string): { path: string; privateResponse: boolean } {
   if (raw.length > 8192 || !raw.startsWith('/') || raw.startsWith('//') || raw.includes('\\')
+      // eslint-disable-next-line no-control-regex -- Intentionally reject control characters in untrusted input.
       || /[\u0000-\u0020\u007f#]/u.test(raw)) throw new Error('RELAY_PATH_DENIED');
   const url = new URL(raw, 'https://projed.invalid');
   const rawPath = raw.split('?', 1)[0]!;

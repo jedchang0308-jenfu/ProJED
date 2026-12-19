@@ -54,9 +54,23 @@ export default defineConfig([
     },
   },
   {
-    files: ['scripts/**/*.mjs','vendor/ai-app-v1/**/*.mjs'],
+    files: ['scripts/**/*.mjs', 'vendor/ai-app-v1/**/*.mjs', 'qa/**/*.test.mjs', 'qa/dev-148/drafts.browser.js'],
     languageOptions: {
       globals: globals.node,
     },
+  },
+  {
+    files: ['scripts/**/*.cjs'],
+    languageOptions: { sourceType: 'commonjs', globals: globals.node },
+    // CommonJS verification scripts load Playwright from the CLI installation.
+    rules: { '@typescript-eslint/no-require-imports': 'off' },
+  },
+  {
+    files: ['scripts/lib/verify-safe-auto-update.mjs', 'scripts/verify-dev-146-mobile-list-mindmap.cjs'],
+    languageOptions: { globals: { window: 'readonly', document: 'readonly', localStorage: 'readonly' } },
+  },
+  {
+    files: ['supabase/functions/_shared/sourceWritePause.mjs'],
+    languageOptions: { globals: { Deno: 'readonly', Response: 'readonly' } },
   },
 ])

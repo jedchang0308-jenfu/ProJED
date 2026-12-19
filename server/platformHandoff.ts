@@ -97,6 +97,7 @@ function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boo
 
 function boundedText(value: unknown, maximum: number): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= maximum
+    // eslint-disable-next-line no-control-regex -- Intentionally reject control characters in untrusted input.
     && value.trim() === value && !/[\u0000-\u001f\u007f]/u.test(value);
 }
 
@@ -420,6 +421,7 @@ export function createPlatformHandoffClient(config: PlatformHandoffClientConfig)
           failUnavailable();
         }
         if (typeof token !== 'string' || token.length < 1 || token.length > MAX_SERVICE_TOKEN_LENGTH
+            // eslint-disable-next-line no-control-regex -- Intentionally reject control characters in untrusted input.
             || /[\s\u0000-\u001f\u007f]/u.test(token)) failUnavailable();
 
         const body = new URLSearchParams([

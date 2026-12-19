@@ -226,8 +226,10 @@ assert(
     source.taskWorkbench.includes('boardOptions: BoardOption[]') &&
     source.taskWorkbench.includes('boardOptions={boardOptions}') &&
     source.taskWorkbench.includes('selectedBoardId={selectedBoardId}') &&
-    source.taskWorkbench.includes('readTaskWorkbenchFilterPrefs') &&
-    source.taskWorkbench.includes('writeTaskWorkbenchFilterPrefs') &&
+    source.taskWorkbench.includes('await initializeWorkbenchFilters(accountId)') &&
+    source.taskWorkbench.includes('readWorkbenchFilters(accountId)') &&
+    source.taskWorkbench.includes('saveWorkbenchSelection(accountId, boardId)') &&
+    source.taskWorkbench.includes('saveWorkbenchBoardFilters(accountId, boardId, snapshot)') &&
     source.taskWorkbench.includes('readTaskWorkbenchPanelPrefs') &&
     source.taskWorkbench.includes('onSelectedBoardChange={handleSelectedBoardChange}'),
 );
@@ -281,7 +283,8 @@ assert(
     !source.taskWorkbench.includes('TaskWorkbenchFilterProfile') &&
     !source.taskWorkbench.includes('設定檔') &&
     !source.taskWorkbench.includes('複製') &&
-    !source.taskWorkbench.includes('儲存') &&
+    // Failed autosave has a warning and retry action, not a manual save control.
+    !source.taskWorkbench.replaceAll("'此變更尚未儲存'", '').includes('儲存') &&
     !source.taskWorkbench.includes('另存') &&
     !source.taskWorkbench.includes('看板專屬') &&
     !source.taskWorkbench.replace(/全域任務平台/g, '').includes('全域'),

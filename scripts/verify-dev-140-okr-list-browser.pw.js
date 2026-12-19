@@ -1,3 +1,4 @@
+// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- Playwright run-code evaluates this function expression.
 async (page) => {
   page.setDefaultTimeout(12000);
   const origin = new URL(page.url()).origin;

@@ -78,9 +78,11 @@ const checks = [
   },
   {
     name: 'date boundary guards reject invalid parent/child ranges',
-    ok: includes('src/components/GoalView.tsx', 'validateDateBoundary') &&
-      includes('src/components/GoalView.tsx', '結束日期不得早於開始日期') &&
-      includes('src/components/GoalView.tsx', '下層任務的日期不得超出上層任務的範圍'),
+    ok: matches('src/components/GoalView.tsx', /const issue = dateIssue\(dates, patch, useWbsStore\.getState\(\), lockStatus\);\s*if \(issue\) \{ alert\(issue\); return; \}[\s\S]*?updateNode\(node\.id, patch\)/) &&
+      includes('src/utils/taskDateEdit.ts', 'startDate > endDate') &&
+      includes('src/utils/taskDateEdit.ts', 'value < parent.startDate') &&
+      includes('src/utils/taskDateEdit.ts', 'value > parent.endDate') &&
+      includes('src/utils/taskDateEdit.ts', 'start ? value > bound : value < bound'),
   },
   {
     name: 'shared task sidebar guards node level and consumes the shared hierarchy token',
