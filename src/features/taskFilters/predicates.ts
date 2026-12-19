@@ -22,8 +22,12 @@ const isValidDateOnly = (value: string) => {
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 };
 
+const taipeiDateFormatter = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit',
+});
+
 const formatTaipeiDate = (date: Date): string => {
-  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date);
+  const parts = taipeiDateFormatter.formatToParts(date);
   const get = (type: Intl.DateTimeFormatPartTypes, fallback: string) => parts.find(part => part.type === type)?.value ?? fallback;
   return `${get('year', '1970')}-${get('month', '01')}-${get('day', '01')}`;
 };
@@ -153,11 +157,11 @@ export const compileTaskFilter = (filters: AnyTaskFilterQuery, today = getTaipei
       if (!node) return false;
       const status = normalizeManualTaskStatus(statusOverride ?? node.status);
       const statusMatch = query.statuses.mode === 'all' || (query.statuses.mode === 'selected' && statusSet.has(status));
-      const assignmentIds = getTaskAssignmentIds(node);
+      const assignmentIds = query.people.mode === 'selected' ? getTaskAssignmentIds(node) : [];
       const peopleMatch = query.people.mode === 'all' || (query.people.mode === 'selected' && ((query.people.includeUnassigned && assignmentIds.length === 0) || intersects(assignmentIds, peopleSet)));
       const tagIds = node.tagIds ?? [];
       const tagMatch = query.tags.mode === 'all' || (query.tags.mode === 'selected' && ((query.tags.includeUntagged && tagIds.length === 0) || intersects(tagIds, tagSet)));
-      const dateMatch = matchesDueDateFilter({ ...node, status }, query.due, today);
+      const dateMatch = matchesDueDateFilter({ endDate: node.endDate, isArchived: node.isArchived, status }, query.due, today);
       const keywordMatch = normalizedKeyword === '' || normalizeKeyword(node.title ?? '').includes(normalizedKeyword);
       return statusMatch && dateMatch && peopleMatch && tagMatch && keywordMatch;
     },

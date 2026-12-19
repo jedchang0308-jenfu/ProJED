@@ -89,6 +89,28 @@ check('S04 ordered identity snapshots are stable across object insertion order',
   );
 });
 
+check('S04 deep paths are traversed linearly and rechecked after an archive', () => {
+  let reads = 0;
+  const tasks = Array.from({ length: 500 }, (_, i) => ({
+    ...node('n' + i, null, i),
+    get parentId() { reads++; return i ? 'n' + (i - 1) : null; },
+  }));
+  const chain = Object.fromEntries(tasks.slice().reverse().map(task => [task.id, task]));
+  const project = () => projectTaskFilterResults(chain, createDefaultTaskFilters(), { boardId: 'board-1' });
+  const result = project();
+  assert.equal(result.matchedTasks.length, tasks.length);
+  assert.equal(result.visibleContainerIds.size, tasks.length - 1);
+  assert.ok(reads <= 5 * tasks.length, String(reads));
+  tasks[0].isArchived = true;
+  assert.equal(project().totalTaskCount, 0);
+});
+
+check('S04 a real root row in a cycle retains context for each match', () => {
+  const rows = { a: node('a', 'root', 0), root: node('root', 'a', 1) };
+  const result = projectTaskFilterResults(rows, createDefaultTaskFilters());
+  assert.deepEqual([...result.visibleContainerIds], ['root', 'a']);
+});
+
 check('S05 observable result state has one strict priority order', () => {
   assert.equal(resolveTaskFilterResultState({ loading: true, error: 'x', totalTaskCount: 0, matchedTaskCount: 0 }), 'loading');
   assert.equal(resolveTaskFilterResultState({ loading: false, error: 'x', totalTaskCount: 0, matchedTaskCount: 0 }), 'error');

@@ -30,32 +30,48 @@ type EffectiveVisibilityNode = Pick<TaskNode, 'boardId' | 'id' | 'isArchived' | 
 const isStructuralRootParent = (parentId: string | null | undefined, boardId?: string | null) =>
   !parentId || parentId === 'root' || Boolean(boardId && parentId === boardId);
 
+// A parent chain is valid only for this projection's node snapshot and board.
+const createVisibilityCheck = () => {
+  const known = new Map<EffectiveVisibilityNode, boolean>();
+  return <T extends EffectiveVisibilityNode>(
+    node: T | null | undefined,
+    nodesById: Record<string, T | null | undefined>,
+    options: ProjectTaskFilterResultsOptions,
+  ): node is T => {
+    if (!node || node.isArchived || !isSameBoard(node, options.boardId)) return false;
+    const boardId = options.boardId ?? node.boardId;
+    const previous = known.get(node);
+    if (previous !== undefined) return previous;
+    if (isStructuralRootParent(node.parentId, boardId)) return true;
+    const path: T[] = [];
+    const visit = () => {
+      let current = node;
+      while (true) {
+        const cached = known.get(current);
+        if (cached !== undefined) return cached;
+        // Re-entering an unfinished path means a cycle.
+        known.set(current, false);
+        path.push(current);
+        const currentParentId = current.parentId;
+        if (!currentParentId || isStructuralRootParent(currentParentId, boardId)) return true;
+        const parent = nodesById[currentParentId];
+        if (!parent) return false;
+        if (parent.isArchived) return false;
+        if (!isSameBoard(parent, boardId)) return false;
+        current = parent;
+      }
+    };
+    if (!visit()) return false;
+    for (const item of path) known.set(item, true);
+    return true;
+  };
+};
+
 export const isTaskEffectivelyVisible = <T extends EffectiveVisibilityNode>(
   node: T | null | undefined,
   nodesById: Record<string, T | null | undefined>,
   options: ProjectTaskFilterResultsOptions = {},
-): node is T => {
-  if (!node || node.isArchived || !isSameBoard(node, options.boardId)) return false;
-
-  const visited = new Set<string>([node.id]);
-  let currentParentId = node.parentId || null;
-  const boardId = options.boardId ?? node.boardId;
-
-  while (currentParentId) {
-    if (isStructuralRootParent(currentParentId, boardId)) return true;
-    if (visited.has(currentParentId)) return false;
-    visited.add(currentParentId);
-
-    const parent = nodesById[currentParentId];
-    if (!parent) return false;
-    if (parent.isArchived) return false;
-    if (!isSameBoard(parent, boardId)) return false;
-
-    currentParentId = parent.parentId || null;
-  }
-
-  return true;
-};
+): node is T => createVisibilityCheck()(node, nodesById, options);
 
 export const projectTaskFilterResults = <T extends TaskFilterProjectionNode>(
   nodesById: Record<string, T | null | undefined>,
@@ -72,6 +88,7 @@ export const projectTaskFilterResults = <T extends TaskFilterProjectionNode>(
   const { boardId = null } = options;
   const compiled = compileTaskFilter(filters, options.today);
 
+  const isTaskEffectivelyVisible = createVisibilityCheck();
   Object.values(nodesById).forEach(node => {
     if (!isTaskEffectivelyVisible(node, nodesById, { boardId })) return;
     const canonicalTaskId = node.canonicalTaskId || node.id;
@@ -84,23 +101,25 @@ export const projectTaskFilterResults = <T extends TaskFilterProjectionNode>(
     }
   });
 
+  // A structural root can also exist as a row. Never reuse a path cut short by a cycle.
+  const expanded = new Set<string>();
   matchedProjectionNodes.forEach(matchedNode => {
     visibleTaskIds.add(matchedNode.id);
+    if (!matchedNode.parentId || expanded.has(matchedNode.id)) return;
 
-    let currentParentId = matchedNode.parentId || null;
     const visited = new Set<string>([matchedNode.id]);
-
+    let currentParentId: string | null = matchedNode.parentId;
     while (currentParentId) {
-      if (visited.has(currentParentId)) break;
-      visited.add(currentParentId);
-
-      const parent = nodesById[currentParentId];
+      if (visited.has(currentParentId)) return;
+      const parent: T | null | undefined = nodesById[currentParentId];
       if (!parent || parent.isArchived || !isSameBoard(parent, boardId)) break;
-
       visibleContainerIds.add(parent.id);
       visibleTaskIds.add(parent.id);
+      if (expanded.has(parent.id)) break;
+      visited.add(currentParentId);
       currentParentId = parent.parentId || null;
     }
+    for (const id of visited) expanded.add(id);
   });
 
   const contextOnlyContainerIds = new Set<string>(
