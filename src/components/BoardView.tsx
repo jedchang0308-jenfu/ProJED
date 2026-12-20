@@ -2188,10 +2188,6 @@ const BoardView = () => {
             <DragOverlay dropAnimation={null}>{null}</DragOverlay>
             <TaskDragPresenter
                 state={taskDragSession.state}
-                canEditTask={taskDragSession.state?.source.canEditCanonicalTask ?? canEditTask}
-                canCreateTask={taskDragSession.state?.source.canCreateCanonicalTask ?? canCreateTask}
-                canDeleteTask={taskDragSession.state?.source.canDeleteCanonicalTask ?? canDeleteTask}
-                onAction={taskDragSession.activateAction}
             />
             <div
                 className="sr-only"

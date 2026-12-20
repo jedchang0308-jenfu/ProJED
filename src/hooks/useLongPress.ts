@@ -3,7 +3,7 @@
  *
  * 設計意圖：
  *   手機端 task surface 採 pan-first: quick tap 開詳情、short pan 捲動、
- *   long press 進入 compact action rail / drag-action mode。
+ *   long press 進入 完整選單與拖曳模式。
  *
  *   此 Hook 透過「獨立計時器」識別長按行為：
  *   - touchstart：啟動長按計時器（預設 delay: 500ms）
@@ -11,7 +11,7 @@
  *   - touchend：在計時器觸發前放開手指，視為一般點擊，取消計時器
  *
  *   手機 task drag 由 dedicated long-press session 管理；使用者靜止長按 500ms，
- *   才會觸發 onLongPress 回調（compact action rail / drag-action mode）。
+ *   才會觸發 onLongPress 回調（完整選單與拖曳模式）。
  */
 
 import { useRef, useCallback, useEffect } from 'react';
@@ -43,6 +43,7 @@ export function useLongPress(
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suppressClickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const startPositionRef = useRef<{ x: number; y: number } | null>(null);
+  const cleanupRef = useRef<(() => void) | null>(null);
   const triggeredRef = useRef(false);
   const suppressNextClickRef = useRef(false);
 
@@ -52,10 +53,13 @@ export function useLongPress(
       timerRef.current = null;
     }
     startPositionRef.current = null;
+    cleanupRef.current?.();
+    cleanupRef.current = null;
   }, []);
 
   useEffect(() => {
     return () => {
+      cleanupRef.current?.();
       if (timerRef.current) {
         clearTimeout(timerRef.current);
       }
@@ -67,13 +71,20 @@ export function useLongPress(
 
   const onTouchStart = useCallback(
     (e: React.TouchEvent) => {
+      cancel();
       triggeredRef.current = false;
+      suppressNextClickRef.current = false;
       if (e.touches.length !== 1 || document.body.hasAttribute('data-kanban-pinch-active')) {
         cancel();
         return;
       }
       const touch = e.touches[0];
       startPositionRef.current = { x: touch.clientX, y: touch.clientY };
+      const abortOnSecondFinger = (event: TouchEvent) => {
+        if (event.touches.length > 1) cancel();
+      };
+      window.addEventListener('touchstart', abortOnSecondFinger, true);
+      cleanupRef.current = () => window.removeEventListener('touchstart', abortOnSecondFinger, true);
 
       timerRef.current = setTimeout(() => {
         if (document.body.hasAttribute('data-kanban-pinch-active')) {
@@ -89,6 +100,8 @@ export function useLongPress(
           suppressNextClickRef.current = false;
           suppressClickTimerRef.current = null;
         }, 700);
+        cleanupRef.current?.();
+        cleanupRef.current = null;
         onLongPress(e);
       }, delay);
     },
@@ -145,7 +158,7 @@ export function useLongPress(
 
   const onPointerUp = useCallback(
     (e: React.PointerEvent) => {
-      if (e.pointerType === 'touch') cancel();
+      if (e.pointerType === 'touch' && (e.type === 'pointercancel' || !triggeredRef.current)) cancel();
     },
     [cancel]
   );

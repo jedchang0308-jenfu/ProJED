@@ -9,7 +9,6 @@ export type TaskDragSourceKind =
   | 'wbs-list-row'
   | 'workbench-unplaced-row';
 
-export type MobileTaskAction = 'toggle-complete' | 'add-sibling' | 'add-child' | 'archive';
 export type MobileTaskDropPosition = 'before' | 'after';
 export type TaskDragIndicatorAxis = 'horizontal' | 'vertical';
 export type TaskDragTargetKind =
@@ -17,10 +16,9 @@ export type TaskDragTargetKind =
   | 'board-root'
   | 'workbench-unplaced-lane'
   | 'workbench-placed-lane'
-  | 'mobile-action'
   | 'none';
 export type TaskDragTerminalState = 'committed' | 'cancelled' | 'no-op' | 'failed';
-export type TaskDragPhase = 'dragging' | 'armed';
+export type TaskDragPhase = 'dragging';
 export type TaskChildIntentPhase = 'none' | 'candidate' | 'armed';
 export type TaskDropSurfaceKind =
   | 'column-header'
@@ -87,7 +85,6 @@ export interface TaskDragObservation {
   targetBoardId: string | null;
   targetWorkspaceId: string | null;
   targetSurfaceKind: TaskDropSurfaceKind | null;
-  action: MobileTaskAction | null;
   dropPosition: MobileTaskDropPosition | null;
   indicatorRect: TaskDragIndicatorRect | null;
   indicatorAxis: TaskDragIndicatorAxis | null;
@@ -120,7 +117,6 @@ export interface TaskDragSessionState {
   originX: number;
   originY: number;
   hasMoved: boolean;
-  hoverAction: MobileTaskAction | null;
   hoverTargetId: string | null;
   hoverTargetPlacementId: string | null;
   targetBoardId: string | null;

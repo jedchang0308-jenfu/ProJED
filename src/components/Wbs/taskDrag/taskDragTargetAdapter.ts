@@ -26,7 +26,6 @@ import {
   resolveTaskTitleChildDropZone,
 } from './taskChildDropTarget';
 import type {
-  MobileTaskAction,
   MobileTaskDropPosition,
   TaskDragObservation,
   TaskDragIndicatorAxis,
@@ -47,7 +46,6 @@ export const EDGE_SCROLL_THRESHOLD_PX = 56;
 export const EDGE_SCROLL_MAX_STEP_PX = 3;
 
 export const TASK_DRAG_TARGET_PRIORITY = [
-  'mobile-action',
   'task-position',
   'board-root',
   'workbench-unplaced-lane',
@@ -112,7 +110,6 @@ const emptyObservation = (
   targetBoardId: null,
   targetWorkspaceId: null,
   targetSurfaceKind: null,
-  action: null,
   dropPosition: null,
   indicatorRect: null,
   indicatorAxis: null,
@@ -605,17 +602,6 @@ export const resolveTaskDragObservation = ({
     : canMoveTask;
   const rawElement = document.elementFromPoint(point.x, point.y);
   if (scopeElement && (!rawElement || !scopeElement.contains(rawElement))) return observation;
-  const actionElement = rawElement instanceof Element
-    ? rawElement.closest('[data-mobile-task-action]')
-    : null;
-  if (actionElement) {
-    return {
-      ...observation,
-      targetKind: 'mobile-action',
-      action: actionElement.getAttribute('data-mobile-task-action') as MobileTaskAction | null,
-    };
-  }
-
   if (rawElement instanceof Element && rawElement.closest('[data-kanban-add-task-button="true"]')) {
     return observation;
   }
@@ -788,7 +774,6 @@ export const observationToSessionState = (
   sequence: observation.sequence,
   pointerX: observation.pointer?.x ?? state.pointerX,
   pointerY: observation.pointer?.y ?? state.pointerY,
-  hoverAction: observation.action,
   hoverTargetId: observation.targetNodeId,
   hoverTargetPlacementId: observation.targetPlacementId,
   targetBoardId: observation.targetBoardId,
@@ -862,10 +847,6 @@ export const autoScrollTaskDragSurfaces = ({
   if (scopeElement && (!element || !scopeElement.contains(element))) {
     return { didScroll: false, boardScrollLeft: boardSurface?.scrollLeft ?? null, columnScrollTop: null };
   }
-  if (element instanceof Element && element.closest('[data-mobile-task-action-rail="true"]')) {
-    return { didScroll: false, boardScrollLeft: boardSurface?.scrollLeft ?? null, columnScrollTop: null };
-  }
-
   let didScroll = false;
   if (boardSurface) {
     const rect = boardSurface.getBoundingClientRect();

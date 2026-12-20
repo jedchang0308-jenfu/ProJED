@@ -148,6 +148,7 @@ export const GlobalContextMenu: React.FC = () => {
     ? resolveTaskMenu(
       taskMenuInteractionContext,
       [
+        { menu: { include: ['task.toggle-complete'] } },
         ...(canEditMeetingReservation ? [MEETING_TASK_MENU_PROFILE] : []),
       ],
     ).filter(actionId =>
@@ -400,11 +401,15 @@ export const GlobalContextMenu: React.FC = () => {
       if (event.key === 'Escape') close();
     };
 
-    window.addEventListener('scroll', close, true);
+    const handleScroll = (event: Event) => {
+      if (event.target instanceof Node && menuRef.current?.contains(event.target)) return;
+      close();
+    };
+    window.addEventListener('scroll', handleScroll, true);
     window.addEventListener('keydown', handleKey);
 
     return () => {
-      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('scroll', handleScroll, true);
       window.removeEventListener('keydown', handleKey);
     };
   }, [contextMenuState, detailsNodeId, closeContextMenu]);
@@ -707,14 +712,15 @@ export const GlobalContextMenu: React.FC = () => {
     }
   };
 
-  const handleArchive = () => {
-    if (!canDeleteTask) return;
-    if (!contextMenuState) return;
-
-    if (guardTaskAction('task.archive', { canDeleteTask }).allowed) {
-      archiveNode(contextMenuState.nodeId);
-    }
+  const handleArchive = async () => {
+    if (!currentNode || !guardTaskAction('task.archive', { canDeleteTask }).allowed) return;
+    const nodeId = currentNode.id;
     closeContextMenu();
+    const confirmed = await useDialogStore.getState().showConfirm(
+      `確定要封存任務「${currentNode.title || '未命名任務'}」嗎？`,
+    );
+    const latestNode = useWbsStore.getState().nodes[nodeId];
+    if (confirmed && latestNode && !latestNode.isArchived) archiveNode(nodeId);
   };
 
   const handleCreateTrackingReference = async () => {
@@ -745,6 +751,15 @@ export const GlobalContextMenu: React.FC = () => {
 
   const handleTaskAction = (actionId) => {
     switch (actionId) {
+      case 'task.toggle-complete': {
+        if (!canEditTask || !currentNode) return;
+        updateNode(currentNode.id, {
+          status: currentNode.status === 'completed' ? 'todo' : 'completed',
+          updatedAt: Date.now(),
+        });
+        useWbsStore.getState().recalculateAncestorStatus(currentNode.id);
+        return closeContextMenu({ preserveTaskSelection: true });
+      }
       case 'task.open-details':
         if (contextMenuState?.kind !== 'task') return;
         if (detailsNodeId && contextMenuState.surfaceId === 'task-details.subtask-row') {
@@ -882,7 +897,7 @@ export const GlobalContextMenu: React.FC = () => {
       {contextMenuState?.isOpen && (
         <>
           <div
-            className="fixed inset-0 z-[10028]"
+            className="context-menu-backdrop fixed inset-0 z-[10028]"
             onPointerDown={closeFromOutsideEvent}
             onContextMenu={closeFromOutsideEvent}
           />
@@ -894,6 +909,11 @@ export const GlobalContextMenu: React.FC = () => {
             className="fixed z-[10029] flex w-[220px] flex-col overflow-y-auto overscroll-contain rounded-lg border border-gray-200 bg-white py-1 text-sm shadow-xl dark:border-gray-700 dark:bg-gray-800"
             style={{ top: menuPosition.top, left: menuPosition.left, maxHeight: menuPosition.maxHeight }}
           >
+            {menuKind === 'task' && (
+              <div className="touch-menu-title truncate border-b border-slate-100 px-3 pb-3 font-semibold text-slate-800">
+                {contextMenuState.title}
+              </div>
+            )}
             {menuKind !== 'task' ? (
               <div className="mb-1 border-b border-gray-100 px-3 py-2 dark:border-gray-700/50">
                 <p
@@ -998,6 +1018,7 @@ export const GlobalContextMenu: React.FC = () => {
             ) : (
               <TaskActionMenu
                 actionIds={resolvedTaskMenuActionIds}
+                actionLabelOverrides={{ 'task.toggle-complete': currentNode?.status === 'completed' ? '取消完成' : '標示完成' }}
                 enabled={taskActionEnabled}
                 onAction={handleTaskAction}
                 combineCreateActions

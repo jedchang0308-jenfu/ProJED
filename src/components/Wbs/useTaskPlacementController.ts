@@ -72,12 +72,9 @@ export const useTaskPlacementController = ({
       canDeleteCanonicalTask: permissions.canDeleteTask,
     },
     sourceKind,
-    disabled: interactionDisabled || !permissions.canDragPlacement,
-    onNonMobileLongPress: event => {
-      event.preventDefault();
-      const touch = event.touches[0];
-      if (touch) void interactionBinding.openMenu({ x: touch.clientX, y: touch.clientY });
-    },
+    disabled: interactionDisabled,
+    mobileActionEnabled: permissions.canDragPlacement,
+    onOpenMenu: point => { void interactionBinding.openMenu(point); },
   });
   const sortable = useSortable({
     id: placementId,

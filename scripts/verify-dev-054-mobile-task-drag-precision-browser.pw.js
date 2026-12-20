@@ -227,38 +227,21 @@ async (page) => {
     return { menuOpened: true, workbenchOpened: true, screenshotPath };
   });
 
-  await runCase('QA-054-R02', 'long press release arms the action rail and native touch commits exactly once', async () => {
+  await runCase('QA-054-R02', 'holding opens the full menu and tapping completion toggles status', async () => {
     await openApp();
     const card = page.locator('.kanban-task-card[data-task-id]').first();
     const nodeId = await card.getAttribute('data-task-id');
     const before = await readNode(nodeId);
     const held = await startHeldTouch(card.locator(':scope > [data-task-surface-source="true"]'));
-    const rail = page.locator('[data-mobile-task-action-rail="true"]').first();
-    await rail.waitFor({ state: 'visible', timeout: 5000 });
-    const actionLabels = await page.locator('[data-mobile-task-action]').evaluateAll((items) => (
-      Object.fromEntries(items.map((item) => [
-        item.getAttribute('data-mobile-task-action'),
-        item.getAttribute('data-mobile-task-action-label'),
-      ]))
-    ));
-    assert(actionLabels['add-sibling'] === '新增並列任務'
-      && actionLabels['add-child'] === '新增子任務',
-    'mobile action rail create labels must match the desktop task menu', actionLabels);
+    const menu = page.locator('[data-global-context-menu-kind="task"]');
+    await menu.waitFor({ state: 'visible' });
+    assert(await page.locator('[data-mobile-task-action-rail]').count() === 0, 'shortcut rail removed');
     await held.end();
-    await page.waitForFunction(() => document.querySelector('[data-mobile-task-action-rail="true"]')?.getAttribute('data-mobile-task-action-rail-mode') === 'armed');
-    assert(await page.locator('[data-mobile-drag-preview="true"]').count() === 0, 'armed rail must not leave a finger-following preview');
-
-    const action = page.locator('[data-mobile-task-action="toggle-complete"]').first();
-    await nativeTouch(action);
-    await rail.waitFor({ state: 'detached', timeout: 5000 });
+    await nativeTouch(menu.getByText(before.status === 'completed' ? '取消完成' : '標示完成', { exact: true }));
+    await menu.waitFor({ state: 'hidden' });
     const after = await readNode(nodeId);
-    const debug = await page.evaluate(() => window.__projedMobileTaskActionDebug || []);
-    const completions = debug.filter((entry) => entry.type === 'terminal:complete' && entry.nodeId === nodeId);
-    assert(before && after && before.status !== after.status, 'native touch action must toggle task completion', { nodeId, before, after });
-    assert(completions.length === 1, 'action rail click must terminate the session exactly once', { nodeId, completions });
-    const screenshotPath = `${screenshotBase}-B02-armed-action-touch.png`;
-    await page.screenshot({ path: screenshotPath, fullPage: false });
-    return { nodeId, beforeStatus: before.status, afterStatus: after.status, completions: completions.length, actionLabels, screenshotPath };
+    assert(before && after && before.status !== after.status, 'menu must toggle completion');
+    return { nodeId, beforeStatus: before.status, afterStatus: after.status };
   });
 
   await runCase('QA-054-R03', 'non-center raw finger point selects the explicit same-parent boundary before the target with phase-aware preview clearance', async () => {
@@ -561,22 +544,23 @@ async (page) => {
     return { zeroWrite: true, transient };
   });
 
-  await runCase('QA-054-R08', '320/390/430 action rail and preview stay inside the viewport', async () => {
+  await runCase('QA-054-R08', '320/390/430 full menu and preview stay inside the viewport', async () => {
     const sweeps = [];
     for (const viewport of [{ width: 320, height: 844 }, { width: 390, height: 844 }, { width: 430, height: 932 }]) {
       await openApp(viewport);
       const card = page.locator('.kanban-task-card[data-task-id]').first();
       const held = await startHeldTouch(card.locator(':scope > [data-task-surface-source="true"]'));
-      const rail = page.locator('[data-mobile-task-action-rail="true"]').first();
+      const rail = page.locator('[data-global-context-menu-kind="task"]').first();
       const preview = page.locator('[data-mobile-drag-preview="true"]').first();
       await rail.waitFor({ state: 'visible', timeout: 5000 });
+      const bounds = await rail.boundingBox();
+      await held.moveTo({ x: held.origin.x + 12, y: held.origin.y });
       await preview.waitFor({ state: 'visible', timeout: 5000 });
-      const geometry = await page.evaluate(() => {
-        const rail = document.querySelector('[data-mobile-task-action-rail="true"]').getBoundingClientRect();
+      const geometry = await page.evaluate(rail => {
         const preview = document.querySelector('[data-mobile-drag-preview="true"]').getBoundingClientRect();
         const originField = document.querySelector('[data-mobile-origin-field="true"]')?.getBoundingClientRect();
         return {
-          rail: { left: rail.left, right: rail.right, top: rail.top, bottom: rail.bottom },
+          rail: { left: rail.x, right: rail.x + rail.width, top: rail.y, bottom: rail.y + rail.height },
           preview: { left: preview.left, right: preview.right, top: preview.top, bottom: preview.bottom, width: preview.width, height: preview.height },
           previewScale: Number(document.querySelector('[data-mobile-drag-preview="true"]')?.getAttribute('data-mobile-preview-scale') || 1),
           originField: originField
@@ -584,8 +568,8 @@ async (page) => {
             : null,
           overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
         };
-      });
-      assert(geometry.rail.left >= -1 && geometry.rail.right <= viewport.width + 1, 'action rail must fit the viewport', { viewport, geometry });
+      }, bounds);
+      assert(geometry.rail.left >= -1 && geometry.rail.right <= viewport.width + 1, 'full menu must fit the viewport', { viewport, geometry });
       assert(geometry.preview.left >= -1 && geometry.preview.right <= viewport.width + 1, 'preview must fit the viewport', { viewport, geometry });
       assert(geometry.previewScale === 0.5
         && Math.abs(geometry.preview.width - 120) <= 1
@@ -735,18 +719,8 @@ async (page) => {
       && !cardOrigin.overflow,
     'card origin must show the shared blue title field without changing finger coupling', cardOrigin);
 
-    const railAction = page.locator('[data-mobile-task-action="toggle-complete"]').first();
-    const railActionPoint = await visiblePointFor(railAction, 0.5, 0.5);
-    await heldCard.moveTo({ x: railActionPoint.x, y: railActionPoint.y });
-    const actionPriority = await page.evaluate(() => ({
-      originCount: document.querySelectorAll('[data-mobile-drop-origin="true"]').length,
-      indicatorCount: document.querySelectorAll('[data-mobile-drop-indicator="true"]').length,
-      activeActionClass: document.querySelector('[data-mobile-task-action="toggle-complete"]')?.getAttribute('class') || '',
-    }));
-    assert(actionPriority.originCount === 0
-      && actionPriority.indicatorCount === 0
-      && actionPriority.activeActionClass.includes('bg-emerald-500'),
-    'mobile action rail must take priority and clear origin feedback while hovered', actionPriority);
+    const actionPriority = await page.evaluate(() => document.querySelectorAll('[data-global-context-menu],[data-mobile-task-action-rail]').length);
+    assert(actionPriority === 0, 'dragging must dismiss the full menu without showing shortcuts');
 
     await heldCard.moveTo({ x: targetCardPoint.x, y: targetCardPoint.y });
     const normalTarget = await page.evaluate(() => ({
@@ -839,14 +813,14 @@ async (page) => {
         && before.webkitUserSelect === 'none',
       `${surface.level} must suppress native selection from touchstart`, before);
       const held = await startHeldTouch(surface.locator);
-      const rail = page.locator('[data-mobile-task-action-rail="true"]').first();
+      const rail = page.locator('[data-global-context-menu-kind="task"]').first();
       await rail.waitFor({ state: 'visible', timeout: 5000 });
       const during = await page.evaluate(() => ({
         selection: String(window.getSelection() || ''),
         contextMenuCount: document.querySelectorAll('[data-global-context-menu="true"]').length,
-        railMode: document.querySelector('[data-mobile-task-action-rail="true"]')?.getAttribute('data-mobile-task-action-rail-mode') || null,
+        railMode: document.querySelector('[data-touch-menu-held]') ? 'held' : null,
       }));
-      assert(during.selection === '' && during.contextMenuCount === 0 && during.railMode === 'dragging',
+      assert(during.selection === '' && during.contextMenuCount === 1 && during.railMode === 'held',
         `${surface.level} long press must enter task drag without selection or desktop menu`, during);
       await held.end();
       await page.keyboard.press('Escape');
@@ -882,7 +856,7 @@ async (page) => {
     await page.waitForTimeout(40);
     await held.moveExact({ x: point.x + 7, y: point.y }, 20);
     await page.waitForTimeout(500);
-    const sevenPxRail = page.locator('[data-mobile-task-action-rail="true"]').first();
+    const sevenPxRail = page.locator('[data-global-context-menu-kind="task"]').first();
     await sevenPxRail.waitFor({ state: 'visible', timeout: 3000 });
     samples.push({ sample: '7px', railCount: await sevenPxRail.count() });
     await held.end();
@@ -909,15 +883,15 @@ async (page) => {
       await openApp(viewport);
       const surface = page.locator('.kanban-task-card > [data-task-touch-gesture-surface="true"]').first();
       const held = await startHeldTouch(surface);
-      const rail = page.locator('[data-mobile-task-action-rail="true"]').first();
+      const rail = page.locator('[data-global-context-menu-kind="task"]').first();
       await rail.waitFor({ state: 'visible', timeout: 5000 });
       const state = await page.evaluate(() => ({
         width: window.innerWidth,
-        railMode: document.querySelector('[data-mobile-task-action-rail="true"]')?.getAttribute('data-mobile-task-action-rail-mode') || null,
+        railMode: document.querySelector('[data-touch-menu-held]') ? 'held' : null,
         selection: String(window.getSelection() || ''),
         contextMenuCount: document.querySelectorAll('[data-global-context-menu="true"]').length,
       }));
-      assert(state.width > 768 && state.railMode === 'dragging' && state.selection === '' && state.contextMenuCount === 0,
+      assert(state.width > 768 && state.railMode === 'held' && state.selection === '' && state.contextMenuCount === 1,
         'wide touch viewport must not fall back to desktop selection or context menu', { viewport, state });
       await held.end();
       await page.keyboard.press('Escape');
@@ -1002,7 +976,7 @@ async (page) => {
     assert(targetNode?.boardId && targetNode.boardId !== '__task_workbench_unplaced__', 'drop target must belong to the active board', { target, targetNode });
 
     const heldUnplaced = await startHeldTouch(unplaced);
-    const rail = page.locator('[data-mobile-task-action-rail="true"]').first();
+    const rail = page.locator('[data-global-context-menu-kind="task"]').first();
     await rail.waitFor({ state: 'visible', timeout: 5000 });
     assert(await page.evaluate(() => String(window.getSelection() || '')) === '', 'Workbench long press must not create native text selection');
     await heldUnplaced.moveTo({ x: target.x, y: target.y });
