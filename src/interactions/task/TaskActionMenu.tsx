@@ -325,7 +325,7 @@ export const TaskActionMenu = ({
           setOpenSubmenu(null);
           submenuTriggerRefs.current[kind]?.focus();
         }}
-        className={`${SUBMENU_SURFACE_CLASSNAME} ${submenuPosition !== null && submenuPosition !== undefined ? 'fixed z-[10030]' : 'relative'}`}
+        className={`${SUBMENU_SURFACE_CLASSNAME} ${submenuPosition !== null && submenuPosition !== undefined ? 'viewport-float fixed z-[10030]' : 'relative'}`}
         style={submenuPosition || undefined}
         data-task-action-submenu={kind}
       >
@@ -420,7 +420,7 @@ export const TaskActionMenu = ({
             onAssignmentOpenChange?.(false);
             assignmentTriggerRef.current?.focus();
           } : undefined}
-          className={`${SUBMENU_SURFACE_CLASSNAME} ${hasAssignmentFlyout && flyoutPosition ? 'fixed z-[10030]' : 'relative my-1 w-full'} [&_[data-task-assignment-picker-panel]]:min-w-0`}
+          className={`${SUBMENU_SURFACE_CLASSNAME} ${hasAssignmentFlyout && flyoutPosition ? 'viewport-float fixed z-[10030]' : 'relative my-1 w-full'} [&_[data-task-assignment-picker-panel]]:min-w-0`}
           style={hasAssignmentFlyout && flyoutPosition ? flyoutPosition : undefined}
           data-task-assignment-flyout={hasAssignmentFlyout && flyoutPosition ? 'true' : undefined}
         >

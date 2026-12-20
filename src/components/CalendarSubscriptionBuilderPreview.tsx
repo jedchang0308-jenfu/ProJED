@@ -490,7 +490,7 @@ const CalendarSubscriptionBuilderPreview: React.FC<Props> = ({
           />
           <div
             ref={filterPanelRef}
-            className="fixed inset-x-2 bottom-2 top-12 z-50 overflow-y-auto rounded-lg border border-slate-200 bg-white p-3 shadow-2xl sm:absolute sm:inset-x-0 sm:bottom-auto sm:top-12 sm:max-h-[min(620px,calc(100vh-160px))]"
+            className="viewport-builder fixed inset-x-2 bottom-2 top-12 z-50 overflow-y-auto rounded-lg border border-slate-200 bg-white p-3 shadow-2xl sm:absolute sm:inset-x-0 sm:bottom-auto sm:top-12 sm:max-h-[min(620px,max(96px,calc(var(--usable-height)-160px)))]"
             data-calendar-subscription-filter-panel="true"
           >
             <div className="mb-3 flex items-center justify-between gap-2">

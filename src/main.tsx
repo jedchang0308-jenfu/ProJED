@@ -3,6 +3,7 @@ import React, { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import './wait.css'
+import './viewport'
 import App from './App.js' // 配合 Vite/TS 配置，通常是匯入 .tsx (原本可能寫 .jsx) 但 Vite 容許
 import GlobalErrorBoundary from './components/GlobalErrorBoundary'
 import { installSupabaseBrowserDiagnostics } from './services/supabase/browserDiagnostics'

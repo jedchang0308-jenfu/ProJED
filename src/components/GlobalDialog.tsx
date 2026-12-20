@@ -119,7 +119,7 @@ const GlobalDialog = () => {
     if (!isOpen) return null;
 
     return (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40 backdrop-blur-sm animate-in fade-in duration-200" data-global-dialog="true" role="dialog" aria-modal="true">
+        <div className="viewport-layer fixed inset-0 z-[9999] flex items-center justify-center bg-black/40 backdrop-blur-sm animate-in fade-in duration-200" data-global-dialog="true" role="dialog" aria-modal="true">
             <div className="global-dialog-content bg-white rounded-xl shadow-2xl p-6 w-full max-w-md transform scale-100 animate-in zoom-in-95 duration-200" onClick={(e) => e.stopPropagation()}>
                 <div className="flex items-start justify-between mb-4">
                     <h3 className="text-lg font-bold text-slate-800 break-words leading-snug pr-4">

@@ -157,7 +157,7 @@ export const KanbanTagSticker: React.FC<KanbanTagStickerProps> = ({ tags, compac
           role="dialog"
           aria-label="此任務的標籤"
           data-kanban-tag-popover="true"
-          className="fixed z-[10000] max-h-[196px] overflow-hidden rounded-lg border border-slate-200 bg-white shadow-xl animate-in fade-in zoom-in-95 duration-100"
+          className="viewport-float fixed z-[10000] max-h-[196px] overflow-hidden rounded-lg border border-slate-200 bg-white shadow-xl animate-in fade-in zoom-in-95 duration-100"
           style={{
             left: panelPosition.left,
             top: panelPosition.top,

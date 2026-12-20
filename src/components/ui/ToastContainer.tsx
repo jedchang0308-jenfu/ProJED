@@ -9,7 +9,7 @@ export const ToastContainer: React.FC = () => {
 
   return (
     <div
-      className="pointer-events-none fixed inset-x-4 top-4 z-[10001] flex flex-col items-stretch gap-2 sm:left-auto sm:right-4 sm:items-end"
+      className="pointer-events-none viewport-toast fixed inset-x-4 top-4 z-[10001] flex flex-col items-stretch gap-2 sm:left-auto sm:right-4 sm:items-end"
       role="status"
       aria-live="polite"
       aria-atomic="true"

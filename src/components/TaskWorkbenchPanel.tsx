@@ -1510,7 +1510,7 @@ const TaskWorkbenchPanel: React.FC<{
             <div
               ref={filterPopoverRef}
               className="absolute left-3 right-3 top-full z-40 mt-2 overflow-y-auto"
-              style={{ maxHeight: 'min(520px, calc(100vh - 220px))' }}
+              style={{ maxHeight: 'min(520px, max(96px, calc(var(--usable-height) - 220px)))' }}
               data-task-workbench-filter-popover="true"
             >
               <WorkbenchFilterControls

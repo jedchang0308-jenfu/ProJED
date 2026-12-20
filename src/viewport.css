@@ -1,0 +1,146 @@
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --view-height: 100vh;
+  --view-top: 0px;
+  --view-bottom: 0px;
+  --usable-height: calc(var(--view-height) - var(--safe-top) - var(--safe-bottom));
+  --usable-width: calc(100vw - var(--safe-left) - var(--safe-right));
+  --upper: calc(var(--view-top) + var(--safe-top));
+  --lower: calc(var(--view-bottom) + var(--safe-bottom));
+}
+@supports (height: 100dvh) {
+  :root { --view-height: 100dvh; }
+}
+
+.viewport-layer, .viewport-page, .viewport-screen[data-mobile-density] {
+  position: fixed;
+  inset: var(--view-top) 0 auto;
+  height: var(--view-height);
+  box-sizing: border-box;
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+}
+.viewport-page {
+  overflow: auto;
+  align-items: safe center;
+  justify-content: safe center;
+}
+.viewport-page > * { flex-shrink: 0; }
+.viewport-layer {
+  --gap: 16px;
+  padding: max(var(--gap), var(--safe-top)) max(var(--gap), var(--safe-right))
+    max(var(--gap), var(--safe-bottom)) max(var(--gap), var(--safe-left));
+}
+@media (max-width: 768px), (max-height: 500px) {
+  .viewport-layer { --gap: 8px; }
+}
+.viewport-layer > :first-child {
+  min-width: 0;
+  min-height: 0;
+  max-height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.viewport-layer > [data-task-details-dialog] {
+  min-height: 0 !important;
+  max-height: 100% !important;
+}
+[data-board-transfer-dialog], [data-workspace-create-dialog] { container-type: size; }
+@container (max-height: 17rem) {
+  [data-workspace-create-dialog] > form { padding-block: 8px; }
+  [data-workspace-create-dialog] > form > :first-child { margin-bottom: 6px; }
+  [data-workspace-create-dialog] > form > :last-child { margin-top: 8px; }
+}
+[data-board-transfer-dialog] > div {
+  display: flex;
+  flex-direction: column;
+}
+[data-board-transfer-dialog] > div > :nth-child(2) {
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-y: auto;
+}
+[data-board-transfer-dialog] > div > :first-child,
+[data-board-transfer-dialog] > div > :last-child { flex: none; }
+[data-board-transfer-dialog] > div > :last-child { flex-wrap: wrap; }
+[data-board-transfer-dialog] button { height: auto; min-height: 2.5rem; }
+@container (max-height: 17rem) {
+  [data-board-transfer-dialog] > div { display: block; }
+  [data-board-transfer-dialog] > div > :nth-child(2) { overflow: visible; }
+}
+
+.viewport-float {
+  max-height: calc(var(--usable-height) - 12px) !important;
+  max-width: calc(var(--usable-width) - 12px) !important;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+@media (width < 640px) {
+  .viewport-builder {
+    inset: calc(var(--upper) + 48px) calc(var(--safe-right) + 8px)
+      calc(var(--lower) + 8px) calc(var(--safe-left) + 8px);
+  }
+}
+.viewport-style {
+  top: calc(var(--upper) + min(88px, var(--usable-height) / 4));
+  right: var(--safe-right);
+  bottom: var(--lower);
+  max-width: var(--usable-width);
+  overflow: auto;
+}
+.viewport-toast, .viewport-notice {
+  top: calc(var(--upper) + 16px);
+  right: calc(var(--safe-right) + 16px);
+  max-width: calc(var(--usable-width) - 32px);
+  max-height: calc(var(--usable-height) - 32px);
+  overflow-y: auto;
+}
+.viewport-toast { left: calc(var(--safe-left) + 16px); }
+.viewport-notice { top: calc(var(--upper) + 64px); max-height: calc(var(--usable-height) - 72px); }
+@media (width < 768px) {
+  .viewport-screen.fixed {
+    inset: var(--upper) var(--safe-right) auto var(--safe-left);
+    width: auto;
+    height: var(--usable-height);
+    overflow: auto;
+  }
+}
+@media (width < 640px) {
+  aside.viewport-bottom {
+    inset: auto var(--safe-right) var(--lower) var(--safe-left);
+    width: auto;
+    max-height: calc(var(--usable-height) * .48);
+    overflow: auto;
+  }
+}
+div.viewport-bottom, .quick-task-pwa-update {
+  inset: auto var(--safe-right) var(--lower) var(--safe-left);
+  max-height: var(--usable-height);
+  overflow: auto;
+  padding-bottom: 12px;
+}
+body :is(.origin-switch-offer, .origin-switch-target) {
+  bottom: calc(var(--lower) + 16px);
+  right: calc(var(--safe-right) + 16px);
+  max-height: calc(var(--usable-height) - 32px);
+  max-width: min(34rem, calc(var(--usable-width) - 32px));
+  overflow: auto;
+}
+dialog:is(.quick-task-install-dialog, .origin-switch-dialog) {
+  position: fixed;
+  inset: var(--upper) var(--safe-right) var(--lower) var(--safe-left);
+  margin: auto;
+  max-width: calc(var(--usable-width) - 24px);
+  max-height: calc(var(--usable-height) - 24px);
+  overflow: auto;
+}
+html:has(.quick-task-shell) {
+  scroll-padding-top: var(--upper);
+  scroll-padding-bottom: calc(var(--lower) + var(--update-height, 0px) + 12px);
+}
+body:has(.quick-task-shell) {
+  padding-bottom: calc(var(--view-bottom) + var(--update-height, 0px));
+}

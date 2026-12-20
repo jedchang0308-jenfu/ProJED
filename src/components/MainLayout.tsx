@@ -104,7 +104,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
     isMeetingMode && isRecordOpen
       ? isRecordPanelCollapsed
         ? 'pb-12 sm:pb-0'
-        : 'pb-[48vh] sm:pb-0'
+        : 'pb-[calc(var(--usable-height)*0.48)] sm:pb-0'
       : '';
   const lastUndoLabel = undoStack.length > 0 ? undoStack[undoStack.length - 1].label : '';
   const lastRedoLabel = redoStack.length > 0 ? redoStack[redoStack.length - 1].label : '';
@@ -324,7 +324,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
 
   return (
     <PanelPreviewProvider value={{ previewedPanel, setPreviewedPanel }}>
-      <div className="flex h-screen flex-col bg-slate-100 text-slate-800" data-mobile-density="compact">
+      <div className="viewport-screen flex flex-col bg-slate-100 text-slate-800" data-mobile-density="compact">
       <nav
         className="app-main-nav z-40 flex h-10 shrink-0 items-center justify-between gap-2 border-b border-slate-300/80 bg-white/95 px-2 shadow-[0_1px_8px_rgba(15,23,42,0.08)] backdrop-blur sm:px-3"
         data-layout-region="topbar"

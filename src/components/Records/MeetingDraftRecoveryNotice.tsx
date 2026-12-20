@@ -22,7 +22,7 @@ const MeetingDraftRecoveryNotice: React.FC = () => {
       role="status"
       aria-live="polite"
       data-meeting-draft-recovery-prompt
-      className="pointer-events-auto fixed right-4 top-16 z-[10000] flex max-w-[min(420px,calc(100vw-2rem))] items-center gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm shadow-lg"
+      className="pointer-events-auto viewport-notice fixed right-4 top-16 z-[10000] flex max-w-[min(420px,calc(100vw-2rem))] items-center gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm shadow-lg"
     >
       <RotateCcw size={16} className="shrink-0 text-amber-600" aria-hidden="true" />
       <p className="min-w-0 flex-1 text-slate-700">

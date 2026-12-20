@@ -51,7 +51,7 @@ export const SystemNoticeDetailsDialog: React.FC<SystemNoticeDetailsDialogProps>
 
   return (
     <div
-      className="fixed inset-0 z-[10050] flex items-start justify-center bg-slate-950/45 px-3 py-3 sm:items-center sm:px-4 sm:py-6"
+      className="viewport-layer fixed inset-0 z-[10050] flex items-start justify-center bg-slate-950/45 px-3 py-3 sm:items-center sm:px-4 sm:py-6"
       role="presentation"
       data-system-notice-backdrop="true"
       onClick={event => {

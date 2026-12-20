@@ -499,7 +499,7 @@ const GoalCellActionMenu: React.FC<{
       ref={menuRef}
       role="menu"
       aria-label={`${column === 'description' ? '任務目的' : '會議紀錄'}操作`}
-      className="fixed z-[60] min-w-36 border border-slate-200 bg-white py-1 text-xs shadow-lg"
+      className="viewport-float fixed z-[60] min-w-36 border border-slate-200 bg-white py-1 text-xs shadow-lg"
       style={{ left: Math.max(8, x), top: Math.max(8, y) }}
       data-goal-cell-menu="true"
       data-goal-cell-menu-task-id={taskId}

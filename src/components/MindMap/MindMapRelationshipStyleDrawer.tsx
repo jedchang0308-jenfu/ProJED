@@ -28,7 +28,7 @@ const MindMapRelationshipStyleDrawer: React.FC<MindMapRelationshipStyleDrawerPro
   onResetStyle,
 }) => (
   <aside
-    className="fixed bottom-0 right-0 top-[88px] z-[60] flex w-[320px] max-w-[calc(100vw-16px)] flex-col gap-4 overflow-y-auto border-l border-slate-200 bg-slate-50 px-6 py-5 text-xs font-semibold text-slate-600 shadow-[-12px_0_28px_rgba(15,23,42,0.10)]"
+    className="viewport-style fixed bottom-0 right-0 top-[88px] z-[60] flex w-[320px] max-w-[calc(100vw-16px)] flex-col gap-4 overflow-y-auto border-l border-slate-200 bg-slate-50 px-6 py-5 text-xs font-semibold text-slate-600 shadow-[-12px_0_28px_rgba(15,23,42,0.10)]"
     onClick={stopPanelEvent}
     onPointerDown={stopPanelEvent}
     data-mindmap-note-relationship-style-panel={path.id}

@@ -3,6 +3,7 @@ import { fromPlatformLaunch } from '../services/platformLogout'
 import { requestPlatformLogout } from '../services/platformLogout'
 import './quick-task.css';
 import '../wait.css';
+import '../viewport';
 import {
   commitQuickCapture,
   bindQuickCaptureClaim,

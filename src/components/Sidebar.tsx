@@ -326,7 +326,7 @@ const Sidebar = () => {
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/35 p-2 sm:p-4 backdrop-blur-[2px]"
+      className="viewport-layer fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/35 p-2 sm:p-4 backdrop-blur-[2px]"
       onMouseDown={(event) => {
         if (event.detail > 1) return;
         if (event.target === event.currentTarget && isPrimaryPointerActivation(event)) {
@@ -481,7 +481,7 @@ const Sidebar = () => {
 
         {isCreateWorkspaceOpen ? (
         <div
-          className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40 px-4 backdrop-blur-sm"
+          className="viewport-layer fixed inset-0 z-[9999] flex items-center justify-center bg-black/40 px-4 backdrop-blur-sm"
           data-workspace-create-dialog="true"
         >
           <form
