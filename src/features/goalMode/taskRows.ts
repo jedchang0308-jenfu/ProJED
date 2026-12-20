@@ -12,13 +12,12 @@ export type GoalTaskRow = HierarchicalTaskViewItem & {
 };
 
 export function buildGoalTaskRows({
-  nodes, parentNodesIndex, boardId, visibleTaskIds, collapsedIds, references,
+  nodes, parentNodesIndex, boardId, visibleTaskIds, references,
 }: {
   nodes: Record<string, TaskNode>;
   parentNodesIndex: Record<string, string[]>;
   boardId: string;
   visibleTaskIds: ReadonlySet<string>;
-  collapsedIds: ReadonlySet<string>;
   references: readonly TaskTrackingReference[];
 }): GoalTaskRow[] {
   const rows: GoalTaskRow[] = [];
@@ -60,7 +59,7 @@ export function buildGoalTaskRows({
       ...task, rowId, rowParentId, reference, type, row: rows.length, level,
       hasChildren: childIds.length > 0 || referencesByParent.has(placementId),
     });
-    if (!collapsedIds.has(rowId) && (childIds.length || referencesByParent.has(placementId))) {
+    if (childIds.length || referencesByParent.has(placementId)) {
       const children = childrenOf(childIds, placementId);
       for (let i = children.length - 1; i >= 0; i--) {
         pending.push({ placement: children[i], rowParentId: rowId, level: level + 1 });
@@ -68,4 +67,17 @@ export function buildGoalTaskRows({
     }
   }
   return rows;
+}
+
+// Preorder keeps every collapsed subtree contiguous, including tracking placements.
+export function visibleGoalRows(rows: GoalTaskRow[], collapsedIds: ReadonlySet<string>) {
+  if (!collapsedIds.size) return rows;
+  const visible: GoalTaskRow[] = [];
+  let hiddenBelow = Infinity;
+  for (const item of rows) {
+    if (item.level > hiddenBelow) continue;
+    visible.push(item.row === visible.length ? item : { ...item, row: visible.length });
+    hiddenBelow = collapsedIds.has(item.rowId) ? item.level : Infinity;
+  }
+  return visible;
 }

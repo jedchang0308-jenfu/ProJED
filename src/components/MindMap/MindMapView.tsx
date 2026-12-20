@@ -19,7 +19,7 @@ import MindMapDragPreviewBadge from './MindMapDragPreviewBadge';
 import MindMapDragPreviewLayer, { type MindMapDragPreviewModel } from './MindMapDragPreviewLayer';
 import { projectTaskFilterResults } from '../../features/taskFilters';
 import { TaskFilterResultState } from '../ui/TaskFilterResultState';
-import { buildExpandedProjectionTasks, buildProjectionParentIndex } from '../../features/taskTracking/model';
+import { buildExpandedProjectionTasks } from '../../features/taskTracking/model';
 import { primaryPlacementId } from '../../features/taskTracking/model';
 import MindMapNode, {
   type MindMapDirection,
@@ -159,8 +159,7 @@ import {
   type MiddleMousePanState,
 } from './mindMapPan';
 import {
-  getMindMapChildren,
-  getMindMapRootNodes,
+  buildMindMapTree,
   getMindMapRootAncestorId,
   splitRootNodes,
   type SideOverrides,
@@ -300,10 +299,6 @@ const MindMapView: React.FC = () => {
   const getCanonicalTaskId = React.useCallback((nodeId: string) => (
     projectionNodes[nodeId]?.canonicalTaskId || nodeId
   ), [projectionNodes]);
-  const projectionParentNodesIndex = React.useMemo(
-    () => buildProjectionParentIndex(projectionTasks),
-    [projectionTasks],
-  );
   const updateNode = useWbsStore(state => state.updateNode);
   const moveTrackingReference = useWbsStore(state => state.moveTrackingReference);
   const commitNodeBatch = useWbsStore(state => state.commitNodeBatch);
@@ -793,9 +788,10 @@ const MindMapView: React.FC = () => {
     [boardId, projectionNodes, taskFilters],
   );
 
-  const rootNodes = React.useMemo(() => {
-    return getMindMapRootNodes(projectionNodes, projectionParentNodesIndex, boardId, filterProjection.visibleTaskIds);
-  }, [boardId, filterProjection, projectionNodes, projectionParentNodesIndex]);
+  const { rootNodes, childrenByNodeId } = React.useMemo(
+    () => buildMindMapTree(projectionTasks, boardId, filterProjection.visibleTaskIds),
+    [projectionTasks, boardId, filterProjection.visibleTaskIds],
+  );
 
   React.useLayoutEffect(() => {
     const surface = mapSurfaceRef.current;
@@ -952,16 +948,6 @@ const MindMapView: React.FC = () => {
     });
     return () => window.cancelAnimationFrame(frame);
   }, [editingRelationshipId]);
-
-  // Reuse derived values while zoom/menu state changes, and rebuild them when
-  // the task/filter snapshot changes so moves, ordering and filters stay fresh.
-  const childrenByNodeId = React.useMemo(() => {
-    const childrenByNodeId = new Map<string, TaskNode[]>();
-    Object.keys(projectionParentNodesIndex).forEach(nodeId => {
-      childrenByNodeId.set(nodeId, getMindMapChildren(projectionNodes, projectionParentNodesIndex, boardId, filterProjection.visibleTaskIds, nodeId));
-    });
-    return childrenByNodeId;
-  }, [boardId, filterProjection.visibleTaskIds, projectionNodes, projectionParentNodesIndex]);
 
   const getChildren = React.useCallback((nodeId: string) => childrenByNodeId.get(nodeId) || [], [childrenByNodeId]);
 

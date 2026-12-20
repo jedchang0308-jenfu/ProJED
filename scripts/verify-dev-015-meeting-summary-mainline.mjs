@@ -1,39 +1,7 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import ts from 'typescript';
-
-const tempRoot = join(process.cwd(), 'node_modules', '.cache', 'verify-dev-015');
-const sources = [
-  'src/utils/recordContentMentions.ts',
-  'src/utils/meetingActivitySummary.ts',
-  'src/utils/meetingRecordSynthesis.ts',
-];
-
-rmSync(tempRoot, { recursive: true, force: true });
-
-const rewriteImports = (outputText) =>
-  outputText
-    .replaceAll("from './recordContentMentions'", "from './recordContentMentions.js'")
-    .replaceAll("from './meetingActivitySummary'", "from './meetingActivitySummary.js'");
-
-for (const sourcePath of sources) {
-  const source = readFileSync(sourcePath, 'utf8');
-  const { outputText } = ts.transpileModule(source, {
-    compilerOptions: {
-      module: ts.ModuleKind.ES2022,
-      target: ts.ScriptTarget.ES2022,
-      verbatimModuleSyntax: false,
-    },
-    fileName: sourcePath,
-  });
-  const outPath = join(tempRoot, sourcePath.replace(/^src[\\/]/, '').replace(/\.tsx?$/, '.js'));
-  mkdirSync(dirname(outPath), { recursive: true });
-  writeFileSync(outPath, rewriteImports(outputText));
-}
-
-const mentions = await import(pathToFileURL(join(tempRoot, 'utils', 'recordContentMentions.js')).href);
-const synthesis = await import(pathToFileURL(join(tempRoot, 'utils', 'meetingRecordSynthesis.js')).href);
+import { readFileSync } from 'node:fs';
+import 'tsx/esm';
+const mentions = await import('../src/utils/recordContentMentions.ts');
+const synthesis = await import('../src/utils/meetingRecordSynthesis.ts');
 
 const failures = [];
 const assert = (label, condition) => {

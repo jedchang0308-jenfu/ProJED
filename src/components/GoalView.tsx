@@ -14,7 +14,7 @@ import { useMemberStore } from '../store/useMemberStore';
 import { useNodeTags } from '../store/useTagStore';
 import useRecordStore, { createRecordScopeKey } from '../store/useRecordStore';
 import { projectTaskFilterResults } from '../features/taskFilters';
-import { buildGoalTaskRows, type GoalTaskRow } from '../features/goalMode/taskRows';
+import { buildGoalTaskRows, visibleGoalRows, type GoalTaskRow } from '../features/goalMode/taskRows';
 import { normalizeManualTaskStatus } from '../utils/taskStatus';
 import { isTaskPrimaryActionTarget, prepareNewTaskNaming } from '../utils/taskInteractions';
 import { createBlankTaskNode } from '../features/taskCreation/createBlankTaskNode';
@@ -164,7 +164,6 @@ const GOAL_PLANNING_WIDTHS = {
 } as const;
 const GOAL_STATUS_SELECT_CLASS = 'h-7 w-full appearance-none border-0 bg-transparent px-1 py-0 text-center text-[11px] font-semibold outline-none transition-colors focus-visible:rounded-sm focus-visible:outline focus-visible:outline-1 focus-visible:outline-primary/50';
 const GOAL_DATE_INPUT_CLASS = 'peer block h-7 w-full min-w-0 border border-transparent bg-transparent px-1 py-0 text-xs text-slate-600 outline-none transition-colors hover:bg-slate-100/50 focus:bg-white focus-visible:border-transparent focus-visible:outline focus-visible:outline-1 focus-visible:outline-primary/50 [&::-webkit-calendar-picker-indicator]:opacity-0 hover:[&::-webkit-calendar-picker-indicator]:opacity-100 focus:[&::-webkit-calendar-picker-indicator]:opacity-100';
-const EMPTY_COLLAPSED_IDS: ReadonlySet<string> = new Set();
 const EMPTY_GOAL_HIERARCHY_DECORATION: GoalHierarchyDecoration = Object.freeze({
   parentId: null,
   isLastVisibleSibling: true,
@@ -1091,20 +1090,12 @@ const GoalView: React.FC<GoalViewProps> = ({ boardId }) => {
       boardId,
       references,
       visibleTaskIds: filterProjection.visibleTaskIds,
-      collapsedIds: EMPTY_COLLAPSED_IDS,
     }),
     [boardId, filterProjection.visibleTaskIds, nodes, parentNodesIndex, references],
   );
   const hierarchy = React.useMemo(
-    () => collapsedIds.size === 0 ? fullyExpandedHierarchy : buildGoalTaskRows({
-      nodes,
-      parentNodesIndex,
-      boardId,
-      references,
-      visibleTaskIds: filterProjection.visibleTaskIds,
-      collapsedIds,
-    }),
-    [boardId, collapsedIds, fullyExpandedHierarchy, filterProjection.visibleTaskIds, nodes, parentNodesIndex, references],
+    () => visibleGoalRows(fullyExpandedHierarchy, collapsedIds),
+    [collapsedIds, fullyExpandedHierarchy],
   );
   const hierarchyDecorations = React.useMemo(
     () => buildGoalHierarchyDecorations({

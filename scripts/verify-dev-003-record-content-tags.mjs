@@ -1,19 +1,5 @@
-import { readFileSync } from 'node:fs';
-import ts from 'typescript';
-
-const sourcePath = 'src/utils/recordContentMentions.ts';
-const source = readFileSync(sourcePath, 'utf8');
-const { outputText } = ts.transpileModule(source, {
-  compilerOptions: {
-    module: ts.ModuleKind.ES2022,
-    target: ts.ScriptTarget.ES2022,
-    verbatimModuleSyntax: false,
-  },
-  fileName: sourcePath,
-});
-
-const moduleUrl = `data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`;
-const helpers = await import(moduleUrl);
+import 'tsx/esm';
+const helpers = await import('../src/utils/recordContentMentions.ts');
 
 const failures = [];
 

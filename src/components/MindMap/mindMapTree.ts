@@ -6,51 +6,23 @@ export type SideOverrides = Record<string, MindMapDirection>;
 
 const sortTasks = (tasks: TaskNode[]) => [...tasks].sort((a, b) => a.order - b.order);
 
-const getIndexedTasks = (
-  nodes: Record<string, TaskNode>,
-  indexedIds: string[],
-  boardId: string,
-) => {
-  const deduped = new Map<string, TaskNode>();
-  indexedIds.forEach((id) => {
-    const node = nodes[id];
-    if (node && node.boardId === boardId && !node.isArchived) deduped.set(node.id, node);
-  });
-  return Array.from(deduped.values());
-};
-
-export const getMindMapRootNodes = (
-  nodes: Record<string, TaskNode>,
-  parentNodesIndex: Record<string, string[]>,
-  boardId: string,
-  visibleTaskIds: ReadonlySet<string>,
-) => {
-  if (!boardId) return [];
-  const readRootBucket = (bucketId: string) =>
-    (parentNodesIndex[bucketId] || [])
-      .map(id => nodes[id])
-      .filter((node): node is TaskNode =>
-        Boolean(node) &&
-        node.boardId === boardId &&
-        !node.isArchived &&
-        visibleTaskIds.has(node.id),
-      );
-  const deduped = new Map<string, TaskNode>();
-  [...readRootBucket('root'), ...readRootBucket(boardId)].forEach(node => deduped.set(node.id, node));
-  return sortTasks(Array.from(deduped.values()));
-};
-
-export const getMindMapChildren = (
-  nodes: Record<string, TaskNode>,
-  parentNodesIndex: Record<string, string[]>,
-  boardId: string,
-  visibleTaskIds: ReadonlySet<string>,
-  nodeId: string,
-) =>
-  sortTasks(
-    getIndexedTasks(nodes, parentNodesIndex[nodeId] || [], boardId)
-      .filter(node => visibleTaskIds.has(node.id)),
-  );
+// Expanded placements already arrive in order. Keep distinct tracking ids and both root conventions.
+export function buildMindMapTree(placements: readonly TaskNode[], boardId: string, visible: ReadonlySet<string>) {
+  const childrenByNodeId = new Map<string, TaskNode[]>();
+  const seen = new Set<string>();
+  for (const node of placements) {
+    if (node.boardId !== boardId || node.isArchived || !visible.has(node.id) || seen.has(node.id)) continue;
+    seen.add(node.id);
+    const parent = node.parentId || 'root';
+    const siblings = childrenByNodeId.get(parent);
+    if (siblings) siblings.push(node);
+    else childrenByNodeId.set(parent, [node]);
+  }
+  const roots = childrenByNodeId.get('root') ?? [];
+  const boardRoots = boardId === 'root' ? undefined : childrenByNodeId.get(boardId);
+  const rootNodes = boardRoots ? sortTasks([...roots, ...boardRoots]) : roots;
+  return { rootNodes, childrenByNodeId };
+}
 
 export const getMindMapRootAncestorId = (
   nodes: Record<string, TaskNode>,
@@ -88,7 +60,7 @@ export const splitRootNodes = (
 ): { left: PositionedTaskNode[]; right: PositionedTaskNode[] } => {
   const left: PositionedTaskNode[] = [];
   const right: PositionedTaskNode[] = [];
-  sortTasks(nodes).forEach((node, index) => {
+  nodes.forEach((node, index) => {
     const side = sideOverrides[node.id] || (index % 2 === 0 ? 'right' : 'left');
     if (side === 'right') {
       right.push({ ...node, mindMapSide: 'right' });
