@@ -121,7 +121,7 @@ export default function TaskPurposeGuidance() {
         popover="auto"
         role="tooltip"
         data-task-purpose-guidance="true"
-        className="fixed m-0 w-[480px] max-w-[calc(100vw-16px)] overflow-visible whitespace-normal rounded-md border border-slate-200 bg-white p-3 text-left text-sm font-normal leading-5 text-slate-700 shadow-lg"
+        className="viewport-float fixed m-0 w-[480px] max-w-[calc(100vw-16px)] overflow-visible whitespace-normal rounded-md border border-slate-200 bg-white p-3 text-left text-sm font-normal leading-5 text-slate-700 shadow-lg"
         onToggle={event => {
           const opened = event.newState === 'open';
           setIsOpen(opened);

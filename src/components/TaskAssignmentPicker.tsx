@@ -203,7 +203,7 @@ export const TaskAssignmentPicker: React.FC<TaskAssignmentPickerProps> = ({
   const panel = (
     <div
       ref={panelRef}
-      className={`${inline && menuSurface ? 'w-full min-w-0 space-y-2 p-2 text-left' : `${inline ? '' : portal ? 'fixed z-[10020]' : 'absolute left-0 top-full z-[80] mt-1'} w-full min-w-[250px] space-y-2 rounded-lg border border-slate-200 bg-white p-2 text-left shadow-xl`}`}
+      className={`${inline && menuSurface ? 'w-full min-w-0 space-y-2 p-2 text-left' : `${inline ? '' : portal ? 'viewport-float fixed z-[10020]' : 'absolute left-0 top-full z-[80] mt-1'} w-full min-w-[250px] space-y-2 rounded-lg border border-slate-200 bg-white p-2 text-left shadow-xl`}`}
       style={portal ? portalStyle : undefined}
       data-task-assignment-picker-panel="true"
       onClick={event => event.stopPropagation()}

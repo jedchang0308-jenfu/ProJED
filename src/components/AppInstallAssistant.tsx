@@ -332,7 +332,7 @@ const AutoInstallPrompt = ({ context }: { context: PwaInstallContext }) => {
   if (!isVisible) return null;
 
   return (
-    <div className="fixed inset-x-0 bottom-0 z-[9998] px-3 pb-3 sm:px-5 sm:pb-5" data-pwa-install-assistant>
+    <div className="viewport-bottom fixed inset-x-0 bottom-0 z-[9998] px-3 pb-3 sm:px-5 sm:pb-5" data-pwa-install-assistant>
       <div className="mx-auto max-w-xl rounded-lg border border-slate-200 bg-white p-4 shadow-2xl shadow-slate-900/20">
         <button
           type="button"

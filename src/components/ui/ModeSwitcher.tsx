@@ -125,7 +125,7 @@ export function ModeSwitcher<T extends string>({
           role="menu"
           aria-label="切換模式"
           data-mode-switcher-menu="true"
-          className="fixed z-[10000] w-[232px] overflow-hidden rounded-lg border border-slate-200 bg-white shadow-xl animate-in fade-in duration-150"
+          className="viewport-float fixed z-[10000] w-[232px] overflow-hidden rounded-lg border border-slate-200 bg-white shadow-xl animate-in fade-in duration-150"
           style={{ left: menuPosition.left, top: menuPosition.top }}
         >
           <div className="py-1">

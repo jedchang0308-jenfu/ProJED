@@ -49,7 +49,7 @@ export const AppUpdatePrompt: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-x-0 bottom-0 z-[9999] px-3 pb-[calc(env(safe-area-inset-bottom,0px)+8px)] sm:px-5 sm:pb-4"
+      className="viewport-bottom fixed inset-x-0 bottom-0 z-[9999] px-3 pb-2 sm:px-5 sm:pb-4"
       data-pwa-update-prompt
       role="status"
       aria-live="polite"

@@ -96,7 +96,7 @@ export const MindMapContextMenu: React.FC<MindMapContextMenuProps> = ({
     <div
       ref={rootRef}
       aria-label={selectionCount > 1 ? `已選取 ${selectionCount} 個任務的操作清單` : '任務操作清單'}
-      className="fixed z-[10029] flex max-h-[calc(100vh-16px)] w-[220px] flex-col overflow-y-auto overscroll-contain rounded-lg border border-gray-200 bg-white py-1 text-sm shadow-xl dark:border-gray-700 dark:bg-gray-800"
+      className="viewport-float fixed z-[10029] flex max-h-[calc(100vh-16px)] w-[220px] flex-col overflow-y-auto overscroll-contain rounded-lg border border-gray-200 bg-white py-1 text-sm shadow-xl dark:border-gray-700 dark:bg-gray-800"
       style={{ left: position.left, top: position.top }}
       data-mindmap-context-menu="true"
       data-mindmap-context-menu-density="kanban"

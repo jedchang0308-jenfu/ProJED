@@ -1,5 +1,9 @@
 # ProJet Dev Task Control Board
 
+## DEV-150 主站與 Quick 可視範圍
+
+[開發與驗收規格](specs/SPEC-150-mobile-viewport.md) · 本機模擬通過，待截圖確認，未發布
+
 ## DEV-149 看板入口與觸控選單
 
 已完成本機開發與模擬驗證，已授權正式發布。見 [桌機與手機操作規格](specs/SPEC-149-board-touch-actions.md)。

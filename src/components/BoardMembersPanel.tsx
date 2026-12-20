@@ -326,7 +326,7 @@ const ScopedBoardShareDialog: React.FC<BoardShareDialogProps> = ({ open, onOpenC
 
   return (
     <div
-      className="fixed inset-0 z-[10040] flex items-start justify-center bg-slate-950/45 px-3 py-8 sm:items-center sm:py-4"
+      className="viewport-layer fixed inset-0 z-[10040] flex items-start justify-center bg-slate-950/45 px-3 py-8 sm:items-center sm:py-4"
       role="presentation"
       data-board-share-backdrop="true"
       onMouseDown={(event) => {

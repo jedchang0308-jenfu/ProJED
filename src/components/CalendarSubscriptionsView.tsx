@@ -275,7 +275,7 @@ const CalendarSubscriptionDeleteDialog: React.FC<CalendarSubscriptionDeleteDialo
   onConfirm,
 }) => (
   <div
-    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/30 p-4"
+    className="viewport-layer fixed inset-0 z-50 flex items-center justify-center bg-slate-950/30 p-4"
     role="presentation"
     data-calendar-subscription-delete-backdrop="true"
     onMouseDown={(event) => {

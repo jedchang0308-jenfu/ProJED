@@ -209,7 +209,7 @@ export const StatusFilterBar: React.FC<StatusFilterBarProps> = ({
           onClick={event => event.stopPropagation()}
           onMouseDown={event => event.stopPropagation()}
           onPointerDown={event => event.stopPropagation()}
-          className="fixed z-[10000] w-72 overflow-y-auto overscroll-contain rounded-xl border border-primary-200/90 bg-white shadow-[0_14px_36px_rgba(15,23,42,0.16)] animate-in fade-in duration-150"
+          className="viewport-float fixed z-[10000] w-72 overflow-y-auto overscroll-contain rounded-xl border border-primary-200/90 bg-white shadow-[0_14px_36px_rgba(15,23,42,0.16)] animate-in fade-in duration-150"
           style={{ left: panelPosition.left, top: panelPosition.top, maxHeight: panelPosition.maxHeight }}
         >
           <div className="flex items-center justify-between border-b border-primary-100 bg-primary-50/70 px-3 py-2.5">

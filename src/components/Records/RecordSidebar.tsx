@@ -1360,7 +1360,7 @@ const RecordSidebar: React.FC = () => {
 
   if (isPanelCollapsed) {
     return (
-      <aside className={`fixed inset-x-0 bottom-0 z-30 flex h-12 w-full shrink-0 flex-row items-center justify-between rounded-xl border bg-white px-3 sm:relative sm:inset-auto sm:z-auto sm:h-auto sm:w-[34px] sm:flex-col sm:justify-start sm:px-0 sm:py-3 ${isMeetingSidebar ? 'border-primary-400 shadow-[0_0_12px_4px_rgba(99,102,241,0.75),0_0_28px_10px_rgba(99,102,241,0.48)]' : 'border-slate-200 shadow-sm'}`}>
+      <aside className={`viewport-bottom fixed inset-x-0 bottom-0 z-30 flex h-12 w-full shrink-0 flex-row items-center justify-between rounded-xl border bg-white px-3 sm:relative sm:inset-auto sm:z-auto sm:h-auto sm:w-[34px] sm:flex-col sm:justify-start sm:px-0 sm:py-3 ${isMeetingSidebar ? 'border-primary-400 shadow-[0_0_12px_4px_rgba(99,102,241,0.75),0_0_28px_10px_rgba(99,102,241,0.48)]' : 'border-slate-200 shadow-sm'}`}>
         <button
           type="button"
           onClick={togglePanelCollapsed}
@@ -1401,7 +1401,7 @@ const RecordSidebar: React.FC = () => {
     <>
     <aside
       data-record-composer-shell
-      className="fixed inset-x-0 bottom-0 z-30 flex max-h-[48vh] w-full shrink-0 flex-col rounded-xl border border-slate-200 bg-white shadow-2xl sm:relative sm:inset-auto sm:z-auto sm:max-h-none sm:w-[var(--record-sidebar-width)] sm:shadow-sm"
+      className="viewport-bottom fixed inset-x-0 bottom-0 z-30 flex max-h-[48vh] w-full shrink-0 flex-col rounded-xl border border-slate-200 bg-white shadow-2xl sm:relative sm:inset-auto sm:z-auto sm:max-h-none sm:w-[var(--record-sidebar-width)] sm:shadow-sm"
       style={sidebarResizeStyle}
     >
       <div

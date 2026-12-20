@@ -20,7 +20,7 @@
   pointer-events: none;
   position: fixed;
   z-index: 2147483646;
-  top: calc(env(safe-area-inset-top, 0px) + 46px);
+  top: calc(var(--view-top) + var(--safe-top) + 46px);
   right: calc(env(safe-area-inset-right, 0px) + 8px);
   display: grid;
   place-items: center;

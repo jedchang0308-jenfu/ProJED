@@ -236,7 +236,7 @@ export default function AuthGate({ children }: AuthGateProps) {
   // 載入中：顯示 spinner
   if (loading || sessionCheckUnavailable) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-900 to-slate-800">
+      <div className="viewport-page flex items-center justify-center bg-gradient-to-br from-slate-900 to-slate-800">
         <div className="flex flex-col items-center gap-4">
           {authWaitExpired || sessionCheckUnavailable ? (
             <>
@@ -260,7 +260,7 @@ export default function AuthGate({ children }: AuthGateProps) {
   if (!user) {
     if (localPeople) return <LocalHostLogin people={localPeople} />;
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-900 to-slate-800">
+      <div className="viewport-page flex items-center justify-center bg-gradient-to-br from-slate-900 to-slate-800">
         <div className={`bg-slate-800/80 backdrop-blur-xl border border-slate-700/50 rounded-2xl p-10 w-full mx-4 shadow-2xl ${isLocalTestMode ? 'max-w-5xl grid gap-8 lg:grid-cols-[1fr_380px]' : 'max-w-md'}`}>
           <div>
           {/* Logo 與標題 */}
@@ -437,7 +437,7 @@ export default function AuthGate({ children }: AuthGateProps) {
   // 遷移中：顯示升級畫面（防止使用者在遷移期間誤操作）
   if (migrationState === 'migrating') {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-900 to-slate-800">
+      <div className="viewport-page flex items-center justify-center bg-gradient-to-br from-slate-900 to-slate-800">
         <div className="flex flex-col items-center gap-6 text-center px-8">
           {/* 動畫圖示 */}
           <div className="relative">

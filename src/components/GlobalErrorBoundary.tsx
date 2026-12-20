@@ -44,7 +44,7 @@ export default class GlobalErrorBoundary extends Component<Props, State> {
   public render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-slate-900 flex flex-col items-center justify-center p-6 text-slate-200">
+        <div className="viewport-page bg-slate-900 flex flex-col items-center justify-center p-6 text-slate-200">
           <div className="max-w-md w-full bg-slate-800 rounded-2xl shadow-2xl p-8 border border-red-500/30">
             <div className="flex justify-center mb-6">
               <div className="p-4 bg-red-500/20 rounded-full">

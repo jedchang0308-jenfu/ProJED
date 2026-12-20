@@ -1,8 +1,8 @@
 :root { color: #0f172a; background: #f8fafc; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
 * { box-sizing: border-box; }
-body { margin: 0; min-width: 320px; min-height: 100vh; background: radial-gradient(circle at 20% 0%, #ccfbf1 0, #f8fafc 42%); }
+body { margin: 0; min-height: var(--view-height); background: radial-gradient(circle at 20% 0%, #ccfbf1 0, #f8fafc 42%); }
 button, input { font: inherit; }
-.quick-task-shell { width: min(100%, 540px); margin: 0 auto; padding: max(24px, env(safe-area-inset-top)) 20px max(28px, env(safe-area-inset-bottom)); }
+.quick-task-shell { width: min(100%, 540px); margin: 0 auto; padding: max(24px, var(--safe-top)) max(20px, var(--safe-right)) max(28px, var(--safe-bottom)) max(20px, var(--safe-left)); }
 .quick-task-header { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; grid-template-areas: "mark title actions"; align-items: center; gap: 12px; padding: 18px 0 14px; }
 .quick-task-header-actions { grid-area: actions; display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .quick-task-header-actions #quick-task-install { flex: none; }
@@ -31,7 +31,7 @@ button, input { font: inherit; }
 .quick-task-install-menu > summary::-webkit-details-marker { display: none; }
 .quick-task-install-menu > summary:hover { border-color: rgb(15 118 110 / 30%); background: rgb(240 253 250 / 88%); }
 .quick-task-install-menu > summary:focus-visible { outline: 3px solid rgb(20 184 166 / 35%); outline-offset: 2px; }
-.quick-task-install-menu-panel { position: absolute; z-index: 30; top: calc(100% + 8px); right: 0; display: grid; width: min(248px, calc(100vw - 32px)); max-height: min(70vh, calc(100vh - 96px)); max-height: min(70dvh, calc(100dvh - 96px)); gap: 6px; overflow-y: auto; padding: 8px; border: 1px solid #dbe5ee; border-radius: 12px; background: white; box-shadow: 0 10px 26px rgb(15 23 42 / 12%); }
+.quick-task-install-menu-panel { position: absolute; z-index: 30; top: calc(100% + 8px); right: 0; display: grid; width: min(248px, calc(100vw - 32px)); max-height: max(72px, calc(var(--usable-height) - 108px)); max-width: calc(var(--usable-width) - 40px); gap: 6px; overflow-y: auto; padding: 8px; border: 1px solid #dbe5ee; border-radius: 12px; background: white; box-shadow: 0 10px 26px rgb(15 23 42 / 12%); }
 .quick-task-install-menu-panel .quick-task-install-menu-action { display: flex; width: 100%; min-height: 44px; align-items: center; margin: 0; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: #0f766e; font-size: 13px; font-weight: 600; text-align: left; overflow-wrap: anywhere; box-shadow: none; cursor: pointer; }
 .quick-task-install-menu-panel [data-quick-install-action]:hover, .quick-task-install-menu-action:hover:not(:disabled) { background: #f0fdfa; }
 .quick-task-update-menu-row { min-width: 0; }
@@ -119,7 +119,7 @@ button, input { font: inherit; }
 .quick-task-recovery-content strong, .quick-task-recovery-content > span { overflow-wrap: anywhere; }
 .quick-task-recovery-content > span { display: block; }
 noscript { display: block; margin-top: 18px; color: #9f1239; font-size: 13px; }
-@media (min-width: 560px) { .quick-task-shell { padding-top: 56px; } }
+@media (min-width: 560px) { .quick-task-shell { padding-top: max(56px, var(--safe-top)); } }
 @media (max-width: 500px) {
   .quick-task-header { grid-template-columns: max-content minmax(0, 1fr); grid-template-areas: "mark title" "mark actions"; column-gap: 8px; row-gap: 6px; }
   .quick-task-back { grid-area: mark; }

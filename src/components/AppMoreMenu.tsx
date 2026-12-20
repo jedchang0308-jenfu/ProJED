@@ -287,7 +287,7 @@ const AppMoreMenu: React.FC<AppMoreMenuProps> = ({
 
       {isOpen ? (
         <div
-          className="absolute right-1.5 top-full z-50 mt-0.5 max-h-[calc(100dvh-3.5rem)] w-64 max-w-[calc(100vw-16px)] overflow-y-auto rounded-md border border-slate-200 bg-white p-2 shadow-lg"
+          className="absolute right-1.5 top-full z-50 mt-0.5 max-h-[calc(var(--usable-height)-3.5rem)] w-64 max-w-[calc(100vw-16px)] overflow-y-auto rounded-md border border-slate-200 bg-white p-2 shadow-lg"
           data-app-more-menu-panel="true"
         >
           <button

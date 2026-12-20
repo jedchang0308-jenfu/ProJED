@@ -20,7 +20,7 @@ export function LocalHostLogin({ people }: { people: LocalHostPerson[] }) {
       setPending(false);
     }
   }
-  return <main className="min-h-screen bg-slate-950 text-white grid place-items-center">
+  return <main className="viewport-page bg-slate-950 text-white grid place-items-center">
     <form className="w-80 space-y-5" onSubmit={event => {event.preventDefault(); void login();}}>
       <h1 className="text-2xl font-bold">{APP_BRAND_NAME} 本機開發</h1>
       <label className="block">測試身分

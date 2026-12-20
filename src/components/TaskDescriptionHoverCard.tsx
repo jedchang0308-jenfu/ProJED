@@ -318,7 +318,7 @@ const TaskDescriptionHoverCard: React.FC = () => {
       data-task-id={card.taskId}
       onPointerEnter={clearCloseTimer}
       onPointerLeave={scheduleClose}
-      className="fixed z-[10050] overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-slate-200 bg-slate-900 px-3 py-2.5 text-sm leading-5 text-white shadow-xl"
+      className="viewport-float fixed z-[10050] overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-slate-200 bg-slate-900 px-3 py-2.5 text-sm leading-5 text-white shadow-xl"
       style={{
         left: position?.left ?? card.anchorRect.left,
         top: position?.top ?? card.anchorRect.bottom + CARD_GAP_PX,
