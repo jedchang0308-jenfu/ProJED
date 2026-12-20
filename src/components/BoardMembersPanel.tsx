@@ -366,7 +366,7 @@ const ScopedBoardShareDialog: React.FC<BoardShareDialogProps> = ({ open, onOpenC
             <label className="mb-3 flex items-center gap-2 text-sm">
               <input type="checkbox" checked={externalInvite} disabled={inviteLoading}
                 onChange={event => setExternalInvite(event.target.checked)} />
-              邀請外部協作者（需 OrgMaster 核准）
+              邀請外部協作者（需 OrgMaster 管理員核准）
             </label>
           )}
           <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_132px_auto]">

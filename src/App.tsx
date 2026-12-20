@@ -59,7 +59,7 @@ const GoalView = lazy(() => import('./components/GoalView'));
 
 const formatBoardInviteAcceptError = (inviteError: unknown): string => {
   if (inviteError instanceof HttpApiError && inviteError.code === 'EXTERNAL_APPROVAL_PENDING') {
-    return '外部協作申請待 OrgMaster 核准。核准後請重新開啟此邀請連結。';
+    return '您的外部協作申請正在等待 OrgMaster 管理員核准。核准後請重新開啟此邀請連結。';
   }
   const message = inviteError instanceof Error ? inviteError.message : '';
   if (
@@ -128,7 +128,7 @@ function AppContent() {
   const processedInviteToken = useRef<string | null>(null);
 
   // 啟動目前資料後端的同步監聽
-  useDataSync();
+  const refreshData = useDataSync();
 
   useMeetingDraftRecovery({
     userId,
@@ -376,7 +376,7 @@ function AppContent() {
     <KanbanViewSizeProvider accountId={userId}>
       <GoalCellSessionProvider accountId={userId}>
         <PwaReloadSafetyOwners currentView={currentView} userId={userId} />
-        <MainLayout>
+        <MainLayout refreshData={refreshData}>
           <GoalCellRecoveryNotice />
           <ScheduleRecoveryNotice />
           <Suspense fallback={<div className="flex h-full items-center justify-center text-sm text-slate-500">載入中...</div>}>

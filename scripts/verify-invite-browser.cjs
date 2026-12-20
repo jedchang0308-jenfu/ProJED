@@ -131,7 +131,7 @@ const ios = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/
         window.dispatchEvent(new Event('online'));
       });
       if (scenario === 'pending') {
-        await wait('待 OrgMaster 核准');
+        await wait('等待 OrgMaster 管理員核准');
         const card = await page.locator('main section').boundingBox();
         assert.ok(card && card.x >= 16 && card.x + card.width <= page.viewportSize().width - 16);
         await reconnect();

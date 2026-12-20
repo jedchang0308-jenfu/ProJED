@@ -17,7 +17,7 @@ function failure(error: unknown): Notice {
   const code = error instanceof HttpApiError ? error.code : '';
   switch (code) {
     case 'EXTERNAL_APPROVAL_PENDING':
-      return { message: '外部協作申請待 OrgMaster 核准。確認核准後，請按下方按鈕加入看板。', action: 'approved' };
+      return { message: '您的外部協作申請正在等待 OrgMaster 管理員核准。核准後，請點選下方按鈕加入看板。', action: 'approved' };
     case 'RESOURCE_NOT_FOUND':
       return { message: '目前帳號找不到這份邀請。請確認登入信箱與邀請連結是否正確。', action: 'switch' };
     case 'ACCESS_DENIED':

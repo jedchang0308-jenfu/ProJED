@@ -96,7 +96,7 @@ async (page) => {
   const dialog = page.locator('[data-board-share-dialog]');
   stage = 'create-external-invitation';
   await openShare();
-  await dialog.getByRole('checkbox', { name: '邀請外部協作者（需 OrgMaster 核准）' }).check();
+  await dialog.getByRole('checkbox', { name: '邀請外部協作者（需 OrgMaster 管理員核准）' }).check();
   await dialog.getByRole('textbox', { name: '電子郵件地址或名稱' }).fill('recipient-a@example.invalid');
   await dialog.getByRole('combobox', { name: '邀請角色' }).selectOption('viewer');
   await dialog.locator('[data-board-share-submit]').click();
@@ -128,7 +128,7 @@ async (page) => {
   await page.waitForFunction(() => !document.querySelector('[data-board-share-invite-email]')?.disabled);
   record('new-board-never-shows-old-invitation', await dialog.getByText('recipient-a@example.invalid', { exact: true }).count() === 0);
   record('new-board-cannot-copy-old-link', await dialog.getByRole('button', { name: '複製連結', exact: true }).isDisabled());
-  await dialog.getByRole('checkbox', { name: '邀請外部協作者（需 OrgMaster 核准）' }).check();
+  await dialog.getByRole('checkbox', { name: '邀請外部協作者（需 OrgMaster 管理員核准）' }).check();
   await dialog.getByRole('textbox', { name: '電子郵件地址或名稱' }).fill('recipient-b@example.invalid');
   await dialog.locator('[data-board-share-submit]').click();
   await dialog.getByText('recipient-b@example.invalid', { exact: true }).waitFor();
