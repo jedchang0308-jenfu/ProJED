@@ -59,7 +59,7 @@ const ios = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/
       console.log(name, 'PASS');
       await page.close();
     }
-    for (const scenario of ['expired', 'revoked', 'wrong', 'pending', 'unknown', 'accepted', 'fresh', 'denied', 'timeout', 'offline']) {
+    for (const scenario of ['expired', 'revoked', 'wrong', 'pending', 'unknown', 'accepted', 'fresh', 'denied', 'timeout', 'offline', 'reconnect', 'uncertain', 'sessionExpired']) {
       const page = await browser.newPage({ viewport: { width: 360, height: 698 }, serviceWorkers: 'block' });
       page.setDefaultTimeout(5000);
       const logins = [];
@@ -85,19 +85,21 @@ const ios = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/
           case '/api/v1/session': return send(profile);
           case '/api/v1/invites:status':
             checks++;
+            if (scenario === 'sessionExpired') return fail(401, 'SESSION_EXPIRED');
+            if (scenario === 'reconnect' || (scenario === 'uncertain' && checks > 1)) return send({ ...target, status: 'accepted' });
             if (scenario === 'wrong') return fail(404, 'RESOURCE_NOT_FOUND');
             return send({ ...target, status: scenario === 'offline' ? 'accepted' : ['expired', 'revoked', 'accepted'].includes(scenario) ? scenario : 'pending' });
           case '/api/v1/invites:accept':
             writes++;
             if (scenario === 'pending') return fail(403, 'EXTERNAL_APPROVAL_PENDING');
-            if (scenario === 'unknown') return fail(503, 'DB_COMMIT_UNKNOWN');
+            if (scenario === 'unknown' || scenario === 'uncertain') return fail(503, 'DB_COMMIT_UNKNOWN');
             return send({ ...target, id: 'invite', status: 'accepted', defaultRole: 'member',
               email: profile.email, expiresAt: 3, createdAt: 1, updatedAt: 2 });
           case '/api/v1/session/login':
             logins.push(request.postDataJSON());
             return fail(409, 'DB_BUSY');
           case '/api/v1/workspaces':
-            if (scenario === 'offline' && ++reads === 1) return fail(503, 'DEPENDENCY_UNAVAILABLE');
+            if (['offline', 'reconnect'].includes(scenario) && ++reads === 1) return fail(503, 'DEPENDENCY_UNAVAILABLE');
             return send(scenario === 'denied' ? [] : [{ id: 'space1', title: '測試', boards: [
               { id: 'board1', title: '邀請測試', dependencies: [] },
             ] }]);
@@ -124,7 +126,31 @@ const ios = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/
         assert.equal(logins[0].accountSelection, true);
         assert.equal(logins[0].returnPath, invite);
       }
-      if (scenario === 'pending') await wait('待 OrgMaster 核准');
+      const reconnect = () => page.evaluate(() => {
+        window.dispatchEvent(new Event('online'));
+        window.dispatchEvent(new Event('online'));
+      });
+      if (scenario === 'pending') {
+        await wait('待 OrgMaster 核准');
+        const card = await page.locator('main section').boundingBox();
+        assert.ok(card && card.x >= 16 && card.x + card.width <= page.viewportSize().width - 16);
+        await reconnect();
+        await page.getByRole('button', { name: '核准後重試加入' }).waitFor();
+        assert.equal(checks, 1);
+      }
+      if (scenario === 'sessionExpired') {
+        await page.getByRole('button', { name: '重新登入' }).click();
+        await wait('未完成登入');
+        assert.equal(logins[0].returnPath, invite);
+        assert.equal(checks, 1);
+      }
+      if (scenario === 'reconnect' || scenario === 'uncertain') {
+        await wait(scenario === 'reconnect' ? '暫時無法讀取看板' : '無法確認邀請結果');
+        await reconnect();
+        await page.waitForURL(origin + '/');
+        assert.equal(checks, scenario === 'reconnect' ? 1 : 2);
+        assert.equal(logins.length, 0);
+      }
       if (scenario === 'unknown') {
         await page.getByRole('button', { name: '重新查詢狀態' }).click();
         await wait('邀請尚未接受');
@@ -141,12 +167,12 @@ const ios = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/
         assert.equal(logins.length, 0);
       }
       if (scenario === 'offline') {
-        await page.getByRole('button', { name: '重新查詢狀態' }).click();
+        await page.getByRole('button', { name: '重試開啟看板' }).click();
         await page.waitForURL(origin + '/');
         assert.equal(checks, 1);
         assert.equal(logins.length, 0);
       }
-      if (['fresh', 'accepted', 'offline'].includes(scenario)) {
+      if (['fresh', 'accepted', 'offline', 'reconnect', 'uncertain'].includes(scenario)) {
         await page.waitForURL(origin + '/');
         await page.waitForLoadState('load');
         console.log(scenario, { documents, sessions });
@@ -154,7 +180,7 @@ const ios = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/
         await page.locator('nav').waitFor();
         assert.equal(await page.evaluate(() => localStorage.getItem('projet-last-board')), 'board1');
       }
-      assert.equal(writes, ['pending', 'unknown', 'fresh'].includes(scenario) ? 1 : 0);
+      assert.equal(writes, ['pending', 'unknown', 'fresh', 'uncertain'].includes(scenario) ? 1 : 0);
       await page.screenshot({ path: dir + '/' + scenario + '.png' });
       console.log(scenario, 'PASS');
       await page.close();
