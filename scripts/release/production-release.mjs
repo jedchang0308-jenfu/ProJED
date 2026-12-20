@@ -632,14 +632,20 @@ const prepare = async args => {
   return { ok: true, phase: 'prepare', releaseId: artifact.releaseId, manifestPath: artifact.manifestPath, evidencePath };
 };
 
+// Mutable provider state must be fresh at both boundaries. Never cache across activation.
+const checkDeploymentTarget = async () => {
+  const serverReadiness = await runServerReadinessGate();
+  const productionBoundReadiness = await runProductionBoundReadiness();
+  const credentialRotation = await runCredentialRotationGate();
+  return { serverReadiness, productionBoundReadiness, credentialRotation };
+};
+
 const candidate = async args => {
   const manifestPath = readManifestPath(args.manifest);
   const verified = verifyManifest(manifestPath, { root });
   if (!verified.ok) throw new Error(`DEV-083 P1 candidate artifact verification failed: ${verified.errors.join('; ')}`);
   assertLevel3(args, verified.manifest.source.commit);
-  const serverReadiness = await runServerReadinessGate();
-  const productionBoundReadiness = await runProductionBoundReadiness();
-  const credentialRotation = await runCredentialRotationGate();
+  const { serverReadiness, productionBoundReadiness, credentialRotation } = await checkDeploymentTarget();
   const liveBefore = await readLiveReleaseSnapshot();
   const deployment = await deployExactArtifact({ manifest: verified.manifest, phase: 'candidate' });
   const provenance = await verifyRemoteArtifact({ manifest: verified.manifest, baseUrl: deployment.previewUrl });
@@ -662,9 +668,7 @@ const activate = async args => {
   if (args.approve_release !== verified.manifest.releaseId) throw new Error('DEV-083 P1 approval release id does not match the verified immutable manifest.');
   const evidencePath = path.join(verified.manifest.artifact.releaseDir, 'candidate-evidence.json');
   const candidateEvidence = assertCandidateEvidence(verified.manifest, evidencePath);
-  const serverReadiness = await runServerReadinessGate();
-  const productionBoundReadiness = await runProductionBoundReadiness();
-  const credentialRotation = await runCredentialRotationGate();
+  const { serverReadiness, productionBoundReadiness, credentialRotation } = await checkDeploymentTarget();
   const liveBefore = await readLiveReleaseSnapshot();
   const evidencePathOut = path.join(verified.manifest.artifact.releaseDir, 'activation-evidence.json');
   try {
