@@ -196,6 +196,9 @@ const evaluateLocalSafety = (view: PwaReloadSurface | null) => {
     : { ok: true as const, code: null, localState: 'safe' as const };
 };
 
+// A data read must not prepare drafts or change a pending app update.
+export const canRefreshAppData = () => currentState !== 'preparing' && evaluateLocalSafety(currentView).ok;
+
 const asGateResult = (result: ReturnType<typeof evaluateLocalSafety>): PwaReloadGateResult => result;
 
 export const getPwaReloadSafetySnapshot = () => cloneSnapshot();

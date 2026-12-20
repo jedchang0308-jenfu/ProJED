@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef } from 'react';
+import { canRefreshAppData } from '../services/pwaReloadSafety';
+import { useCallback, useLayoutEffect, useRef } from 'react';
 
 import { httpCollaborationService, httpDomainReadService } from '../services/httpApi/backend';
 import { installActiveRevisionSync } from '../services/httpApi/activeRevisionSync';
@@ -72,7 +73,7 @@ async function refreshWorkspaceIndex(isCurrent: () => boolean, snapshots: BoardS
   try {
     workspaces = initial ?? await httpDomainReadService.listWorkspaces();
   } catch (error) {
-    if (isCurrent()) useBoardStore.setState({ workspaceLoadStatus: 'error' });
+    if (isCurrent() && useBoardStore.getState().workspaceLoadStatus !== 'ready') useBoardStore.setState({ workspaceLoadStatus: 'error' });
     throw error;
   }
   if (!isCurrent()) return;
@@ -95,7 +96,7 @@ async function refreshWorkspaceIndex(isCurrent: () => boolean, snapshots: BoardS
     workspaceLoadAccountId: useAuthStore.getState().user?.uid ?? null, workspaceLoadStatus: 'ready' });
 }
 
-async function refreshActiveScope(isCurrent: () => boolean, snapshots: BoardSnapshots, selectingBoard = false) {
+async function refreshActiveScope(isCurrent: () => boolean, snapshots: BoardSnapshots, selectingBoard = false, manual = false) {
   if (!isCurrent()) return false;
   const { activeWorkspaceId, activeBoardId, workspaces } = useBoardStore.getState();
   if (!activeWorkspaceId) {
@@ -136,11 +137,16 @@ async function refreshActiveScope(isCurrent: () => boolean, snapshots: BoardSnap
   ]) : null;
   // These stores own their loading/error states. A missed auxiliary read must
   // not prevent an authorized task snapshot from rendering.
-  void Promise.all([
+  const supporting = Promise.all([
     useMemberStore.getState().loadMembers(activeWorkspaceId, boardId, { background: Boolean(snapshot) }),
     useTagStore.getState().loadTags(activeWorkspaceId),
     boardExists ? useRecordStore.getState().loadRecords(activeWorkspaceId, boardId, { background: Boolean(snapshot) }) : Promise.resolve(),
-  ]).catch(error => console.error('[useHttpSync] Failed to refresh supporting data:', error));
+  ]).then(() => !useMemberStore.getState().error && !useTagStore.getState().error
+    && (!boardExists || useRecordStore.getState().recordListLoad.status === 'ready'))
+    .catch(error => {
+      console.error('[useHttpSync] Failed to refresh supporting data:', error);
+      return false;
+    });
   if (!boardId || !tasksAndDependencies) {
     if (!boardId) {
       snapshots.clear();
@@ -148,15 +154,15 @@ async function refreshActiveScope(isCurrent: () => boolean, snapshots: BoardSnap
       useWbsStore.setState({ dependencies: [], loading: false, error: null });
       useRecordStore.getState().resetRecordList();
     }
-    return true;
+    return manual ? supporting : true;
   }
   try {
     const [nodes, dependencies] = await tasksAndDependencies;
-    if (!sameScope()) return false;
+    if (!sameScope() || (manual && !canRefreshAppData())) return false;
     snapshots.set(boardId, { workspaceId: activeWorkspaceId, dependencies });
     useWbsStore.getState().setNodes(nodes, { scopeBoardIds: [boardId], preserveOutOfScope: true });
     useWbsStore.setState({ dependencies, loading: false, error: null });
-    return true;
+    return manual ? supporting : true;
   } catch (error) {
     if (!sameScope()) return false;
     handleReadError(error, snapshots, true);
@@ -167,6 +173,7 @@ async function refreshActiveScope(isCurrent: () => boolean, snapshots: BoardSnap
 export function useHttpSync(options: { enabled?: boolean } = {}) {
   const enabled = options.enabled ?? true;
   const identity = useAuthStore(state => filterReadIdentity(state.user));
+  const manualRefresh = useRef<(() => Promise<boolean>) | null>(null);
   const readEpoch = useRef(0);
   const selectionEpoch = useRef(0);
   // The WBS store keeps scoped tasks. Remember which board reads also loaded
@@ -215,7 +222,26 @@ export function useHttpSync(options: { enabled?: boolean } = {}) {
     const epoch = readEpoch.current;
     const isCurrent = () => !cancelled && epoch === readEpoch.current
       && filterReadIdentity(useAuthStore.getState().user) === identity;
+    // A manual read bypasses revision equality, but never races a poll or
+    // advances its baseline. A request during a poll runs in its trailing slot.
+    let pending: ((ok: boolean) => void) | undefined;
     const poll = createCoalescedAsyncRefresh(async () => {
+      if (pending) {
+        const finish = pending;
+        pending = undefined;
+        const selection = selectionEpoch.current;
+        const sameSelection = () => isCurrent() && selection === selectionEpoch.current;
+        const canPublish = () => sameSelection() && canRefreshAppData();
+        try {
+          if (canPublish()) await refreshWorkspaceIndex(canPublish, boardSnapshots.current);
+          const ok = canPublish() && await refreshActiveScope(sameSelection, boardSnapshots.current, false, true);
+          finish(ok && canPublish());
+        } catch (error) {
+          if (isCurrent()) handleReadError(error, boardSnapshots.current, false);
+          finish(false);
+        }
+        return;
+      }
       const initial = revisionSnapshot === null ? await httpCollaborationService.loadInitialScope() : undefined;
       const revisions = initial?.revisions ?? await httpCollaborationService.listResourceRevisions();
       if (!isCurrent()) return;
@@ -255,9 +281,21 @@ export function useHttpSync(options: { enabled?: boolean } = {}) {
       },
     });
 
+    let inFlight: Promise<boolean> | undefined;
+    manualRefresh.current = () => {
+      if (!inFlight) {
+        inFlight = new Promise<boolean>(resolve => {
+          pending = resolve;
+          poll.request({ immediate: true });
+        }).finally(() => { inFlight = undefined; });
+      }
+      return inFlight;
+    };
     const scheduler = installActiveRevisionSync(() => poll.request({ immediate: true }));
     return () => {
       cancelled = true;
+      manualRefresh.current = null;
+      pending?.(false);
       scheduler.dispose();
       poll.cancel();
     };
@@ -277,4 +315,6 @@ export function useHttpSync(options: { enabled?: boolean } = {}) {
     });
     return () => { selectionEpoch.current += 1; };
   }, [enabled, identity, activeWorkspaceId, activeBoardId]);
+
+  return useCallback(() => manualRefresh.current?.() ?? Promise.resolve(false), []);
 }

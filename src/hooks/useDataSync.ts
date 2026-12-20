@@ -1,5 +1,8 @@
 import { useEffect } from 'react';
-import { dataBackend, isLocalTestBackend } from '../services/dataBackend';
+import { localTestStorage } from '../services/localTestService';
+import { canRefreshAppData } from '../services/pwaReloadSafety';
+import useAuthStore from '../store/useAuthStore';
+import { dataBackend, isLocalTestBackend, nodeService } from '../services/dataBackend';
 import { useFirestoreSync } from './useFirestoreSync';
 import { useMemberSync } from './useMemberSync';
 import { useSupabaseSync } from './useSupabaseSync';
@@ -56,7 +59,25 @@ export function useDataSync() {
   useLocalTestNodeSync();
   useFirestoreSync({ enabled: dataBackend === 'firebase' });
   useSupabaseSync({ enabled: dataBackend === 'supabase' });
-  useHttpSync({ enabled: dataBackend === 'http' });
+  const refreshHttp = useHttpSync({ enabled: dataBackend === 'http' });
   useMemberSync();
   useTagSync();
+
+  if (dataBackend === 'http') return refreshHttp;
+  return async () => {
+    const user = useAuthStore.getState().user;
+    const { activeWorkspaceId, activeBoardId } = useBoardStore.getState();
+    if (!user) return false;
+    if (isLocalTestBackend) {
+      useBoardStore.setState({ workspaces: localTestStorage.readWorkspaces() });
+      useWbsStore.setState({ dependencies: localTestStorage.readDependencies() });
+    }
+    if (!activeWorkspaceId || !activeBoardId) return isLocalTestBackend;
+    const nodes = await nodeService.listByProject(activeWorkspaceId, activeBoardId);
+    const current = useBoardStore.getState();
+    if (useAuthStore.getState().user !== user || current.activeWorkspaceId !== activeWorkspaceId
+      || current.activeBoardId !== activeBoardId || !canRefreshAppData()) return false;
+    useWbsStore.getState().setNodes(nodes, { scopeBoardIds: [activeBoardId], preserveOutOfScope: true });
+    return true;
+  };
 }
