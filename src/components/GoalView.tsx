@@ -11,12 +11,11 @@ import useAuthStore from '../store/useAuthStore';
 import { useWbsStore } from '../store/useWbsStore';
 import { selectTaskFilterResultError, useTaskFilterStore } from '../store/useTaskFilterStore';
 import { useMemberStore } from '../store/useMemberStore';
-import { useTagStore } from '../store/useTagStore';
+import { useNodeTags } from '../store/useTagStore';
 import useRecordStore, { createRecordScopeKey } from '../store/useRecordStore';
 import { projectTaskFilterResults } from '../features/taskFilters';
 import { buildGoalTaskRows, type GoalTaskRow } from '../features/goalMode/taskRows';
 import { normalizeManualTaskStatus } from '../utils/taskStatus';
-import { getNodeTags } from '../utils/tags';
 import { isTaskPrimaryActionTarget, prepareNewTaskNaming } from '../utils/taskInteractions';
 import { createBlankTaskNode } from '../features/taskCreation/createBlankTaskNode';
 import { createOrderedBoardTask } from '../features/taskCreation/boardTaskOrderActions';
@@ -595,8 +594,7 @@ const GoalRow: React.FC<{
   const dependencies = useWbsStore(state => state.dependencies);
   const getNodeLockStatus = useWbsStore(state => state.getNodeLockStatus);
   const updateNode = useWbsStore(state => state.updateNode);
-  const tags = useTagStore(state => state.tags);
-  const nodeTags = getNodeTags(node, tags);
+  const nodeTags = useNodeTags(node?.tagIds, showTags);
   const [localStartDate, setLocalStartDate] = React.useState(node.startDate || '');
   const [localEndDate, setLocalEndDate] = React.useState(node.endDate || '');
   const placementController = useTaskPlacementController({

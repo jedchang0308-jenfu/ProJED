@@ -14,12 +14,13 @@ export const UNASSIGNED_ASSIGNEE_FILTER = '__unassigned__';
 const DAY_MS = 86400000;
 const DATE_ONLY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-const isValidDateOnly = (value: string) => {
+const calendarDay = (value: string) => {
   const match = DATE_ONLY_RE.exec(value);
-  if (!match) return false;
-  const [year, month, day] = match.slice(1).map(Number);
-  const date = new Date(Date.UTC(year, month - 1, day));
-  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+  if (!match) return NaN;
+  const year = +match[1], month = +match[2] - 1, day = +match[3];
+  const date = new Date(Date.UTC(year, month, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month && date.getUTCDate() === day
+    ? date.getTime() / DAY_MS : NaN;
 };
 
 const taipeiDateFormatter = new Intl.DateTimeFormat('en-CA', {
@@ -37,23 +38,16 @@ export const getTaipeiToday = (now: Date | number = new Date()): string => forma
 export const toTaipeiCalendarDate = (value: string | null | undefined): string | null => {
   if (!value) return null;
   const dateOnly = value.slice(0, 10);
-  if (value.length === 10 && DATE_ONLY_RE.test(dateOnly)) return isValidDateOnly(dateOnly) ? dateOnly : null;
+  if (value.length === 10 && DATE_ONLY_RE.test(dateOnly)) return Number.isFinite(calendarDay(dateOnly)) ? dateOnly : null;
   const timestamp = new Date(value).getTime();
   return Number.isFinite(timestamp) ? formatTaipeiDate(new Date(timestamp)) : null;
 };
 
 export const diffInTaipeiCalendarDays = (from: string, to: string): number | null => {
-  if (!isValidDateOnly(from) || !isValidDateOnly(to)) return null;
-  const [fromYear, fromMonth, fromDay] = from.split('-').map(Number);
-  const [toYear, toMonth, toDay] = to.split('-').map(Number);
-  return Math.round((Date.UTC(toYear, toMonth - 1, toDay) - Date.UTC(fromYear, fromMonth - 1, fromDay)) / DAY_MS);
+  const days = calendarDay(to) - calendarDay(from);
+  return Number.isFinite(days) ? days : null;
 };
 
-const isOverdueOnDate = (node: Pick<TaskFilterableNode, 'endDate' | 'isArchived' | 'status'>, today: string) => {
-  if (node.isArchived || normalizeManualTaskStatus(node.status) === 'completed') return false;
-  const dueDate = toTaipeiCalendarDate(node.endDate);
-  return Boolean(dueDate && dueDate < today);
-};
 const normalizeKeyword = (value: string) => value.trim().toLocaleLowerCase();
 const intersects = (values: readonly string[], selected: ReadonlySet<string>) => values.some(value => selected.has(value));
 const isV6 = (filters: AnyTaskFilterQuery): filters is TaskFilterQueryV6 => 'version' in filters && filters.version === 6;
@@ -69,7 +63,7 @@ export const matchesLegacyDueDateFilterV5 = (
   const dueDate = toTaipeiCalendarDate(node.endDate);
   if (!dueDate) return false;
   const days = diffInTaipeiCalendarDays(today, dueDate);
-  return (due.includeOverdue && isOverdueOnDate(node, today)) || (due.upcomingWithinDays !== null && days !== null && days >= 0 && days <= due.upcomingWithinDays);
+  return (due.includeOverdue && !node.isArchived && normalizeManualTaskStatus(node.status) !== 'completed' && dueDate < today) || (due.upcomingWithinDays !== null && days !== null && days >= 0 && days <= due.upcomingWithinDays);
 };
 
 export const matchesDueDateFilter = (
@@ -82,7 +76,8 @@ export const matchesDueDateFilter = (
   if (due.mode === 'all' || due.mode === 'none') return true;
   if (due.mode === 'legacy-v5') return matchesLegacyDueDateFilterV5(node, due, today);
   if (due.buckets.length === 0) return true;
-  const dueDate = toTaipeiCalendarDate(node.endDate);
+  const end = node.endDate;
+  const dueDate = end?.length === 10 && DATE_ONLY_RE.test(end) ? end : toTaipeiCalendarDate(end);
   const days = dueDate ? diffInTaipeiCalendarDays(today, dueDate) : null;
   const bucket = days === null ? 'unset' : days < 0 ? 'before_today' : days <= due.withinDays ? 'within_days' : 'after_days';
   return due.buckets.includes(bucket);
@@ -157,13 +152,14 @@ export const compileTaskFilter = (filters: AnyTaskFilterQuery, today = getTaipei
       if (!node) return false;
       const status = normalizeManualTaskStatus(statusOverride ?? node.status);
       const statusMatch = query.statuses.mode === 'all' || (query.statuses.mode === 'selected' && statusSet.has(status));
+      if (!statusMatch) return false;
       const assignmentIds = query.people.mode === 'selected' ? getTaskAssignmentIds(node) : [];
       const peopleMatch = query.people.mode === 'all' || (query.people.mode === 'selected' && ((query.people.includeUnassigned && assignmentIds.length === 0) || intersects(assignmentIds, peopleSet)));
       const tagIds = node.tagIds ?? [];
       const tagMatch = query.tags.mode === 'all' || (query.tags.mode === 'selected' && ((query.tags.includeUntagged && tagIds.length === 0) || intersects(tagIds, tagSet)));
-      const dateMatch = matchesDueDateFilter({ endDate: node.endDate, isArchived: node.isArchived, status }, query.due, today);
-      const keywordMatch = normalizedKeyword === '' || normalizeKeyword(node.title ?? '').includes(normalizedKeyword);
-      return statusMatch && dateMatch && peopleMatch && tagMatch && keywordMatch;
+      return peopleMatch && tagMatch
+        && (normalizedKeyword === '' || normalizeKeyword(node.title ?? '').includes(normalizedKeyword))
+        && matchesDueDateFilter({ endDate: node.endDate, isArchived: node.isArchived, status }, query.due, today);
     },
   };
 };

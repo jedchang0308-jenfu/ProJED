@@ -9,9 +9,8 @@ import { Link, Lock, Unlock } from 'lucide-react';
 import { WbsDependencyContext } from './dependencyContexts';
 import { CSS } from '@dnd-kit/utilities';
 import dayjs from 'dayjs';
-import { useTagStore } from '../../store/useTagStore';
+import { useNodeTags } from '../../store/useTagStore';
 import { useMemberStore } from '../../store/useMemberStore';
-import { getNodeTags } from '../../utils/tags';
 import { TagChip } from '../Tags/TagChip';
 import type { TaskFilterResultProjection } from '../../features/taskFilters';
 import { compactClassNames } from '../ui/compactTokens';
@@ -110,7 +109,7 @@ export const WbsNodeItem: React.FC<WbsNodeItemProps> = ({ nodeId, level = 0, anc
   const showTags = useBoardStore(s => s.showTags);
 
   const updateNode = useWbsStore(s => s.updateNode);
-  const tags = useTagStore(s => s.tags);
+  const nodeTags = useNodeTags(node?.tagIds, showTags);
   const boardMembers = useMemberStore(s => s.boardMembers);
   const membersLoading = useMemberStore(s => s.loading);
   const assigneeOptions = React.useMemo(
@@ -152,7 +151,6 @@ export const WbsNodeItem: React.FC<WbsNodeItemProps> = ({ nodeId, level = 0, anc
   }), [childParentPlacementId, children, trackingReference, visibleTrackingReferences]);
   const hasChildren = childRenderRows.length > 0;
   const progress = useWbsStore(s => s.getNodeProgress(nodeId)); // 進度是原始型別 (number)，安全且具備 Reactive
-  const nodeTags = getNodeTags(node, tags);
   const isDueToday = node?.status !== 'completed' && !!localEndDate && dayjs(localEndDate).isSame(dayjs(), 'day');
   const isStartDateReadOnly = !canEditTask || lockStatus.startLocked;
   const isEndDateReadOnly = !canEditTask || isEndDateEffectivelyLocked;

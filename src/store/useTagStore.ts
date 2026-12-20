@@ -1,7 +1,8 @@
+import { useMemo } from 'react';
 import { create } from 'zustand';
 import type { TagColor, TaskTag } from '../types';
 import { tagService } from '../services/dataBackend';
-import { createTagId, DEFAULT_TAG_COLOR, sortTags } from '../utils/tags';
+import { createTagId, DEFAULT_TAG_COLOR, getNodeTags, sortTags } from '../utils/tags';
 import useAuthStore from './useAuthStore';
 import { filterReadIdentity } from '../features/taskFilters/optionSource';
 
@@ -164,3 +165,8 @@ export const useTagStore = create<TagState & TagActions>((set, get) => ({
     }
   },
 }));
+
+export function useNodeTags(ids: string[] | undefined, visible: boolean) {
+  const tags = useTagStore(state => visible && ids?.length ? state.tags : null);
+  return useMemo(() => tags ? getNodeTags({ tagIds: ids }, tags) : [], [ids, tags]);
+}

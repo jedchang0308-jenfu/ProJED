@@ -13,8 +13,7 @@ import useBoardStore, { useTaskSelected } from '../../store/useBoardStore';
 import useRecordStore from '../../store/useRecordStore';
 import { KanbanChecklist } from './KanbanChecklist';
 import { KanbanDependencyContext } from './dependencyContexts';
-import { useTagStore } from '../../store/useTagStore';
-import { getNodeTags } from '../../utils/tags';
+import { useNodeTags } from '../../store/useTagStore';
 import { KanbanTagSticker } from '../Tags/KanbanTagSticker';
 import dayjs from 'dayjs';
 import { isTaskPrimaryActionTarget } from '../../utils/taskInteractions';
@@ -55,7 +54,7 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ nodeId, columnId, previe
   const lockStatus = getNodeLockStatus(nodeId, wbsDependencies);
   const showTags = useBoardStore(s => s.showTags);
   const isSelectedTask = useTaskSelected(nodeId);
-  const tags = useTagStore(s => s.tags);
+  const nodeTags = useNodeTags(node?.tagIds, showTags);
   const cardScopeRef = useRef<HTMLDivElement | null>(null);
 
   // 看板依賴選取 Context
@@ -164,7 +163,6 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ nodeId, columnId, previe
     : { ...attributes, ...listeners };
 
   const status = node?.status || 'todo';
-  const nodeTags = getNodeTags(node, tags);
   const showChecklistSurface = hasVisibleChildren || hasVisibleTrackingChildren;
   const [isChecklistExpanded, setIsChecklistExpanded] = useState(true);
   const [isRecentlyChildDropped, setIsRecentlyChildDropped] = useState(false);

@@ -1,23 +1,22 @@
 import type { TaskNode } from '../types/index.js';
 
-const uniqueNonEmptyIds = (ids: readonly (string | null | undefined)[]) => Array.from(
-  new Set(ids.filter((id): id is string => typeof id === 'string' && id.trim().length > 0))
-);
+const validId = (id: string | null | undefined): id is string => typeof id === 'string' && id.trim().length > 0;
+const uniqueNonEmptyIds = (ids: readonly (string | null | undefined)[]) =>
+  ids.length < 2 ? (validId(ids[0]) ? [ids[0]] : []) : [...new Set(ids.filter(validId))];
 
 export type TaskAssignmentSelection = {
   primaryIds: string[];
   collaboratorIds: string[];
 };
 
-export const getTaskAssigneeIds = (node: {assigneeId?: string; assigneeIds?: readonly string[]} | null | undefined) =>
-  uniqueNonEmptyIds(node?.assigneeIds?.length ? node.assigneeIds : node?.assigneeId ? [node.assigneeId] : []);
+type Assignments = { assigneeId?: string; assigneeIds?: readonly string[]; collaboratorIds?: readonly string[] };
+const primaryIdsOf = (node?: Assignments | null) =>
+  node?.assigneeIds?.length ? node.assigneeIds : node?.assigneeId ? [node.assigneeId] : [];
 
-export const getTaskAssignmentIds = (
-  node: Pick<TaskNode, 'assigneeId' | 'assigneeIds' | 'collaboratorIds'> | null | undefined,
-) => uniqueNonEmptyIds([
-  ...getTaskAssigneeIds(node),
-  ...(node?.collaboratorIds ?? []),
-]);
+export const getTaskAssigneeIds = (node?: Assignments | null) => uniqueNonEmptyIds(primaryIdsOf(node));
+export const getTaskAssignmentIds = (node?: Assignments | null) => uniqueNonEmptyIds(
+  node?.collaboratorIds?.length ? [...primaryIdsOf(node), ...node.collaboratorIds] : primaryIdsOf(node),
+);
 
 export const normalizeTaskAssignmentSelection = (
   primaryIds: readonly (string | null | undefined)[] = [],
@@ -35,7 +34,7 @@ export const normalizeTaskAssignmentSelection = (
 
 export const normalizeTaskAssignmentNode = <T extends TaskNode>(node: T): T => {
   const selection = normalizeTaskAssignmentSelection(
-    getTaskAssigneeIds(node),
+    primaryIdsOf(node),
     node.collaboratorIds ?? [],
   );
 
@@ -59,7 +58,7 @@ export const normalizeTaskAssignmentUpdates = (
     ? (Array.isArray(updates.assigneeIds)
       ? updates.assigneeIds
       : ('assigneeId' in updates && updates.assigneeId ? [updates.assigneeId] : []))
-    : getTaskAssigneeIds(oldNode);
+    : primaryIdsOf(oldNode);
   const nextCollaboratorIds = touchesCollaborators
     ? (updates.collaboratorIds ?? [])
     : (oldNode.collaboratorIds ?? []);

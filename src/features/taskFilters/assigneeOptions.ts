@@ -41,24 +41,15 @@ export const createBoardAssigneeFilterOptions = (
     labels.set(member.userId, getBoardMemberLabel(member, workspaceMemberLabels));
   });
 
+  const addMissing = (assignmentId: string) => {
+    if (!labels.has(assignmentId)) labels.set(assignmentId, workspaceMemberLabels.get(assignmentId) || createFallbackAssigneeLabel(assignmentId));
+  };
   Object.values(nodesById).forEach(node => {
     if (!node || node.isArchived || node.boardId !== boardId) return;
-    getTaskAssignmentIds(node).forEach(assignmentId => {
-      if (!labels.has(assignmentId)) {
-        labels.set(
-          assignmentId,
-          workspaceMemberLabels.get(assignmentId) || createFallbackAssigneeLabel(assignmentId),
-        );
-      }
-    });
+    getTaskAssignmentIds(node).forEach(assignmentId => addMissing(assignmentId));
   });
-
-  selectedIds.forEach(id => {
-    if (!labels.has(id)) labels.set(id, workspaceMemberLabels.get(id) || createFallbackAssigneeLabel(id));
-  });
-
-  return Array.from(labels.entries())
-    .map(([id, label]) => ({ id, label }))
+  selectedIds.forEach(addMissing);
+  return Array.from(labels, ([id, label]) => ({ id, label }))
     .sort((left, right) => left.label.localeCompare(right.label, 'zh-Hant'));
 };
 

@@ -94,9 +94,21 @@ export const getTagDotStyle = (color: TagColor) => {
 export const sortTags = (tags: TaskTag[]) =>
   [...tags].sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.name.localeCompare(b.name));
 
+const tagIndexes = new WeakMap<TaskTag[], Map<string, { tag: TaskTag; rank: number }[]>>();
+
 export const getNodeTags = (node: Pick<TaskNode, 'tagIds'> | null | undefined, tags: TaskTag[]) => {
-  const ids = new Set(node?.tagIds ?? []);
-  return sortTags(tags.filter(tag => ids.has(tag.id)));
+  if (!node?.tagIds?.length || !tags.length) return [];
+  let index = tagIndexes.get(tags);
+  if (!index) {
+    index = new Map();
+    for (const [rank, tag] of sortTags(tags).entries()) {
+      if (!index.has(tag.id)) index.set(tag.id, []);
+      index.get(tag.id)!.push({ tag, rank });
+    }
+    tagIndexes.set(tags, index);
+  }
+  return [...new Set(node.tagIds)].flatMap(id => index.get(id) ?? [])
+    .sort((a, b) => a.rank - b.rank).map(entry => entry.tag);
 };
 
 export const matchesTagFilters = (node: Pick<TaskNode, 'tagIds'> | null | undefined, selectedTagIds: string[]) => {

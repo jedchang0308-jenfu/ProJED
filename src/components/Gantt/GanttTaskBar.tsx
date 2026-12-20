@@ -32,7 +32,7 @@ interface TaskItem {
 interface GanttTaskBarProps {
     item: TaskItem;
     dependencyMarkers: ReturnType<WbsBoardActions['getDependencyMarkers']>;
-    incomingDependencies: Dependency[];
+    dependencies: Dependency[];
     colWidth: number;
     mode: string;
     gridStart: dayjs.Dayjs;
@@ -50,7 +50,7 @@ interface GanttTaskBarProps {
 }
 
 const GanttTaskBar: React.FC<GanttTaskBarProps> = ({
-    item, dependencyMarkers, incomingDependencies, colWidth, mode, gridStart, gridEnd, activeBoard, activeWorkspaceId,
+    item, dependencyMarkers, dependencies, colWidth, mode, gridStart, gridEnd, activeBoard, activeWorkspaceId,
     setSimulatedDates, simulatedDates, showDependencies, viewport, scrollAreaRef, taskListRef, rowHeight = BAR_HEIGHT
 }) => {
     const updateNode = useWbsStore(s => s.updateNode);
@@ -126,7 +126,7 @@ const GanttTaskBar: React.FC<GanttTaskBarProps> = ({
     // Dependencies Logic
     // D3, M2 修復：統一使用 useWbsStore 的鎖定邏輯與標籤
     const getNodeLockStatus = useWbsStore((s) => s.getNodeLockStatus);
-    const lockStatus = getNodeLockStatus(item.id, incomingDependencies);
+    const lockStatus = getNodeLockStatus(item.id, dependencies);
     const isLeftLocked = lockStatus.startLocked || item.isDurationLocked;
     const isRightLocked = lockStatus.endLocked || item.isDurationLocked;
     const isMoveLocked = lockStatus.moveLocked;

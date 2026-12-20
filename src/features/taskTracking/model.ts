@@ -191,7 +191,10 @@ function groupByBoard<T extends { boardId: string }>(rows: readonly T[]) {
   return groups;
 }
 
-function collapsedTasksForBoards(tasks: readonly TaskNode[], references: readonly TaskTrackingReference[]) {
+function collapsedTasksForBoards(
+  tasks: readonly TaskNode[], references: readonly TaskTrackingReference[],
+  compare = (a: TaskNode, b: TaskNode) => a.order - b.order || a.id.localeCompare(b.id),
+) {
   const taskById = new Map(tasks.map(task => [task.id, task]));
   const isVisible = createTaskVisibilityCheck(taskById);
   const tasksByBoard = groupByBoard(tasks);
@@ -226,7 +229,7 @@ function collapsedTasksForBoards(tasks: readonly TaskNode[], references: readonl
         trackingReferenceParentPlacementId: reference.parentPlacementId,
       });
     });
-    return [...result.values()].sort((left, right) => left.order - right.order || left.id.localeCompare(right.id));
+    return [...result.values()].sort(compare);
   };
 }
 
@@ -237,26 +240,25 @@ function collapsedTasksForBoards(tasks: readonly TaskNode[], references: readonl
  * a derived-only reader can still see the task without source-board access.
  */
 export function createWorkbenchProjectionReader(tasks: readonly TaskNode[], references: readonly TaskTrackingReference[]) {
-  const forBoard = collapsedTasksForBoards(tasks, references);
+  const compare = (a: TaskNode, b: TaskNode) => (a.order ?? 0) - (b.order ?? 0) || a.id.localeCompare(b.id);
+  const forBoard = collapsedTasksForBoards(tasks, references, compare);
   const cachedBoards = new Map<string, TaskNode[]>();
+  const read = (id: string) => {
+    if (!cachedBoards.has(id)) cachedBoards.set(id, forBoard(id));
+    return cachedBoards.get(id)!;
+  };
   return (boardIds: readonly string[]): TaskNode[] => {
+    if (boardIds.length === 1) return read(boardIds[0]).slice();
     const byTaskId = new Map<string, TaskNode>();
     boardIds.forEach(boardId => {
-      let tasksForBoard = cachedBoards.get(boardId);
-      if (!tasksForBoard) {
-        tasksForBoard = forBoard(boardId);
-        cachedBoards.set(boardId, tasksForBoard);
-      }
-      tasksForBoard.forEach(task => {
+      read(boardId).forEach(task => {
         const existing = byTaskId.get(task.id);
         if (!existing || (existing.isTrackingReference && !task.isTrackingReference)) {
           byTaskId.set(task.id, task);
         }
       });
     });
-    return [...byTaskId.values()].sort((left, right) => (
-      (left.order ?? 0) - (right.order ?? 0) || left.id.localeCompare(right.id)
-    ));
+    return [...byTaskId.values()].sort(compare);
   };
 }
 

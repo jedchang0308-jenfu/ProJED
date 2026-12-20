@@ -969,17 +969,6 @@ const MindMapView: React.FC = () => {
     return buildMindMapNavigationIndex(rootsBySide, expandedNodeIds, getChildren);
   }, [expandedNodeIds, getChildren, rootsBySide]);
 
-  const dateLockStatusByTaskId = React.useMemo(() => {
-    const statusByTaskId = new Map<string, ReturnType<typeof getNodeLockStatus>>();
-    navigationIndex.nodeIds.forEach(nodeId => {
-      const node = projectionNodes[nodeId];
-      if (!node) return;
-      const taskId = node.canonicalTaskId || node.id;
-      if (!statusByTaskId.has(taskId)) statusByTaskId.set(taskId, getNodeLockStatus(taskId, dependencies));
-    });
-    return statusByTaskId;
-  }, [dependencies, getNodeLockStatus, navigationIndex, projectionNodes]);
-
   React.useLayoutEffect(() => {
     navigationNodeIdsRef.current = navigationIndex.nodeIds;
   }, [navigationIndex]);
@@ -2671,7 +2660,7 @@ const MindMapView: React.FC = () => {
       isRelationshipModeActive={relationshipToolActive}
       isCutPending={cutTaskIds.has(node.canonicalTaskId || node.id)}
       showStartDate={showStartDate}
-      dateLockStatus={dateLockStatusByTaskId.get(node.canonicalTaskId || node.id)}
+      dateLockStatus={getNodeLockStatus(node.canonicalTaskId || node.id, dependencies)}
       canMoveTask={canMoveTask || canManageTaskReference}
       canManageTaskReference={canManageTaskReference}
       isTitleEditing={inlineTitleEdit?.nodeId === node.id}
@@ -2701,7 +2690,8 @@ const MindMapView: React.FC = () => {
     commitInlineTitleEdit,
     continueInlineTitleEdit,
     cutTaskIds,
-    dateLockStatusByTaskId,
+    dependencies,
+    getNodeLockStatus,
     dev075ProbeEnabled,
     dropTarget,
     expandedNodeIds,
