@@ -1605,6 +1605,18 @@ const startLocalRecovery = (work: () => Promise<boolean>) => {
   notifyUpdateListeners();
   return recoveryPromise;
 };
+// User-initiated F5. Do not activate a waiting worker, pin a version or clear storage.
+export const reloadCurrentApplication = async () => {
+  if (isLocalUpdateBusy() || documentSuspended) return '請稍候再試。';
+  const gate = await requestPwaReloadBoundary('user-confirmed', getCurrentViewIntent());
+  if (!gate.ok) return safetyFailureMessage(gate.code);
+  if (isLocalUpdateBusy() || documentSuspended || getPwaReloadSafetySnapshot().state !== 'safe') {
+    return '請稍候再試。';
+  }
+  window.location.reload();
+  return null;
+};
+
 export const clearPwaApplicationCacheAndReload = () => startLocalRecovery(runCacheRecovery);
 export const handleRecoverableAppLoadError = (error: unknown, source: 'error' | 'unhandledrejection' = 'error') => {
   const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '新版檔案載入失敗。';

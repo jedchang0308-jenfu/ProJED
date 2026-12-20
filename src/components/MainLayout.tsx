@@ -1,8 +1,10 @@
+import { usePullRefresh } from '../hooks/usePullRefresh';
 import { agentSettingsUrls } from '../services/platformLogout'
 import useAuthStore from '../store/useAuthStore';
 import React, { useCallback, useEffect } from 'react';
 import {
   CalendarDays,
+  RefreshCw,
   ChevronDown,
   ChevronRight,
   Columns,
@@ -53,6 +55,7 @@ import { TaskInteractionScope } from '../interactions/task/TaskInteractionScope'
 import { consumeQuickWorkbenchIntent } from '../features/taskWorkbench/entryIntent';
 
 interface MainLayoutProps {
+  refreshData: () => Promise<boolean>;
   children: React.ReactNode;
 }
 
@@ -67,7 +70,7 @@ function AgentSettings() {
   </span> : null;
 }
 
-const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
+const MainLayout: React.FC<MainLayoutProps> = ({ children, refreshData }) => {
   const {
     currentView,
     activeWorkspaceId,
@@ -121,6 +124,11 @@ const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
   const isSettingsScopeView = currentView === 'settings' || currentView === 'calendar_subscriptions';
   const isSystemPageView = isSettingsScopeView || currentView === 'records';
   const isMobileLayout = isMeetingRecordUnavailable;
+  const { mainRef, refresh, refreshing, pull } = usePullRefresh(
+    refreshData,
+    isMobileLayout && !isSelectingMode && !isRecordOpen && ['home', 'board', 'list', 'goal'].includes(currentView)
+      ? JSON.stringify([currentView, activeWorkspaceId, activeBoardId]) : null,
+  );
   const canPreviewPanels = !isMobileLayout;
   const mobileBlockedViews = React.useMemo(() => new Set<ViewMode>(['gantt', 'calendar']), []);
 
@@ -499,6 +507,8 @@ const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
 
           <AgentSettings />
           <AppMoreMenu
+            onRefresh={refresh}
+            refreshing={refreshing}
             isRecordsView={isRecordsView}
             isSettingsScopeView={isSettingsScopeView}
             showShareAction={isBoardWorkspaceView && Boolean(activeWorkspace && activeBoard)}
@@ -540,7 +550,14 @@ const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
           </TaskInteractionScope>
         ) : null}
 
-        <main className={`relative flex h-full min-w-0 flex-1 flex-col ${meetingRecordReserveClass}`} data-app-main="true">
+        <main ref={mainRef} className={`relative flex h-full min-w-0 flex-1 flex-col ${meetingRecordReserveClass}`} data-app-main="true">
+          {(pull > 0 || refreshing) && (
+            <div role="status" className="pointer-events-none absolute left-1/2 top-2 z-30 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full bg-white px-3 py-2 text-sm shadow-md">
+              <RefreshCw size={16} aria-hidden="true" className={refreshing ? 'animate-spin' : ''}
+                style={pull ? { transform: `rotate(${pull * 240}deg)` } : undefined} />
+              {refreshing ? '重新整理中…' : pull === 1 ? '放開即可重新整理' : '下拉重新整理'}
+            </div>
+          )}
           {children}
         </main>
 

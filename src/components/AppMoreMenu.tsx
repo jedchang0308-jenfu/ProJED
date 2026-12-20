@@ -1,10 +1,12 @@
 import { requestPlatformLogout } from '../services/platformLogout'
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { toast } from '../store/useToastStore';
 import { MoreVertical } from 'lucide-react';
 import useAuthStore from '../store/useAuthStore';
 import { afterTaskDetailsSave } from './taskDetailsNavigation';
 import { useRecordDraftGuard } from '../hooks/useRecordDraftGuard';
 import {
+  reloadCurrentApplication,
   applyPwaUpdate,
   checkPwaUpdate,
   dismissPwaUpdatePrompt,
@@ -26,6 +28,8 @@ const emptyOperation = (): CheckOperation => ({ pending: false, result: null });
 const CHECK_WAIT_MS = 10_000;
 
 interface AppMoreMenuProps {
+  onRefresh: () => void;
+  refreshing: boolean;
   isRecordsView: boolean;
   isSettingsScopeView: boolean;
   showShareAction: boolean;
@@ -56,6 +60,7 @@ const makeLocalCheckResult = (
 });
 
 const AppMoreMenu: React.FC<AppMoreMenuProps> = ({
+  onRefresh, refreshing,
   isRecordsView,
   isSettingsScopeView,
   showShareAction,
@@ -292,6 +297,14 @@ const AppMoreMenu: React.FC<AppMoreMenuProps> = ({
         >
           <button
             type="button"
+            className="flex min-h-11 w-full items-center rounded px-3 text-left text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+            disabled={refreshing || isLocalBusy}
+            onClick={() => { closeMenu(); onRefresh(); }}
+          >
+            {refreshing ? '重新整理中…' : '重新整理'}
+          </button>
+          <button
+            type="button"
             className={`flex min-h-11 w-full items-center rounded px-3 text-left text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 ${
               isSettingsScopeView ? 'bg-primary-50 text-primary-700' : 'text-slate-700 hover:bg-slate-50'
             }`}
@@ -392,6 +405,23 @@ const AppMoreMenu: React.FC<AppMoreMenuProps> = ({
               <span id="app-more-work-log-unavailable" className="sr-only">個人紀錄功能目前尚未開放，敬請期待。</span>
             </>
           ) : null}
+          <button
+            type="button"
+            className="flex min-h-11 w-full items-center rounded px-3 text-left text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+            disabled={refreshing || isLocalBusy || operation.pending}
+            onClick={async () => {
+              closeMenu();
+              if (!navigator.onLine) return toast.warning('目前離線，連線後再重新載入。');
+              try {
+                const message = await reloadCurrentApplication();
+                if (message) toast.warning(message);
+              } catch {
+                toast.error('無法重新載入，請稍後再試。');
+              }
+            }}
+          >
+            重新載入應用程式
+          </button>
           <button
             type="button"
             className="flex min-h-11 w-full items-center rounded px-3 text-left text-sm font-medium text-slate-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-60"

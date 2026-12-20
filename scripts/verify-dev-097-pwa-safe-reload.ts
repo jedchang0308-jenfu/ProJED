@@ -5,6 +5,7 @@ import {
   getPwaReloadSafetyOwnerManifest,
 } from '../src/services/pwaReloadOwnerManifest';
 import {
+  canRefreshAppData,
   getPwaReloadSafetySnapshot,
   registerPwaReloadSafetyOwner,
   requestPwaReloadBoundary,
@@ -87,7 +88,8 @@ assert(
 );
 assert(
   'anonymous auth shell owns active-view readiness before AppContent mounts',
-  authGate.includes('if (loading || signingIn || user) return;')
+  authGate.includes('const userId = user?.uid ?? null;')
+    && authGate.includes('if (loading || signingIn || userId) return;')
     && authGate.includes("setPwaReloadReadiness('active-view', epoch, true)")
     && authGate.includes('refreshPwaReloadSafety(null)')
     && authGate.includes("setPwaReloadReadiness('active-view', epoch, false)"),
@@ -136,11 +138,16 @@ const safeGate = await requestPwaReloadBoundary('app-open', 'home');
 assert('all readiness and registered owners produce safe app-open gate', safeGate.ok && getPwaReloadSafetySnapshot().state === 'safe', { safeGate, snapshot: getPwaReloadSafetySnapshot() });
 
 ownerStates.set('record-draft', { state: 'dirty', revision: 2 });
+assert('manual data refresh rejects an unsaved draft without preparing it',
+  !canRefreshAppData() && ownerStates.get('record-draft')?.state === 'dirty'
+    && ownerStates.get('record-draft')?.revision === 2);
 const dirtyGate = await requestPwaReloadBoundary('app-open', 'home');
 assert('dirty owner blocks automatic boundary without navigation', !dirtyGate.ok && dirtyGate.code === 'OWNER_ACTION_REQUIRED' && dirtyGate.localState === 'dirty', { dirtyGate, snapshot: getPwaReloadSafetySnapshot() });
 
 const preparedGate = await requestPwaReloadBoundary('user-confirmed', 'home');
 assert('user-confirmed boundary prepares dirty owner and rechecks it', preparedGate.ok && getPwaReloadSafetySnapshot().state === 'safe', { preparedGate, snapshot: getPwaReloadSafetySnapshot() });
+
+assert('manual data refresh resumes after successful preparation', canRefreshAppData());
 
 const revisionOwner = unregisters[0];
 revisionOwner();
