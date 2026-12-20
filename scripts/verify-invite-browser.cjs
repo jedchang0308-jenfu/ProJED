@@ -59,5 +59,87 @@ const ios = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/
       console.log(name, 'PASS');
       await page.close();
     }
+    for (const scenario of ['expired', 'revoked', 'wrong', 'pending', 'unknown', 'accepted', 'fresh', 'denied', 'timeout']) {
+      const page = await browser.newPage({ viewport: { width: 360, height: 698 }, serviceWorkers: 'block' });
+      page.setDefaultTimeout(5000);
+      const logins = [];
+      let writes = 0;
+      let checks = 0;
+      const target = { workspaceId: 'space1', boardId: 'board1' };
+      const profile = { localUserId: 'user1', displayName: '測試', email: 'test@example.invalid',
+        entry: 'main', authContextId: 'context1', createdAt: 1, expiresAt: Date.now() + 600000 };
+      await page.route('**/*', route => {
+        const request = route.request();
+        const url = new URL(request.url());
+        const send = data => route.fulfill({ json: { data } });
+        const fail = (status, code) => route.fulfill({ status, json: { error: { code, requestId: 'test' } } });
+        if (url.origin !== origin) return route.abort();
+        switch (url.pathname) {
+          case '/api/v1/session': return send(profile);
+          case '/api/v1/invites:status':
+            checks++;
+            if (scenario === 'wrong') return fail(404, 'RESOURCE_NOT_FOUND');
+            return send({ ...target, status: ['expired', 'revoked', 'accepted'].includes(scenario) ? scenario : 'pending' });
+          case '/api/v1/invites:accept':
+            writes++;
+            if (scenario === 'pending') return fail(403, 'EXTERNAL_APPROVAL_PENDING');
+            if (scenario === 'unknown') return fail(503, 'DB_COMMIT_UNKNOWN');
+            return send({ ...target, id: 'invite', status: 'accepted', defaultRole: 'member',
+              email: profile.email, expiresAt: 3, createdAt: 1, updatedAt: 2 });
+          case '/api/v1/session/login':
+            logins.push(request.postDataJSON());
+            return fail(409, 'DB_BUSY');
+          case '/api/v1/workspaces':
+            return send(scenario === 'denied' ? [] : [{ id: 'space1', title: '測試', boards: [
+              { id: 'board1', title: '邀請測試', dependencies: [] },
+            ] }]);
+        }
+        if (url.pathname.startsWith('/api/')) return fail(404, 'RESOURCE_NOT_FOUND');
+        const file = dir + '/dist' + (url.pathname === '/' ? '/index.html' : url.pathname);
+        return fs.existsSync(file) ? route.fulfill({ path: file }) : route.abort();
+      });
+      const destination = '/?invitedWorkspace=space1&invitedBoard=board1';
+      await page.goto(origin + (scenario === 'denied' ? destination : scenario === 'timeout' ? invite + '&inviteLogin=retry' : invite));
+      const wait = text => page.getByText(text, { exact: false }).first().waitFor();
+      if (scenario === 'timeout') {
+        await page.getByRole('button', { name: '重新登入' }).click();
+        await wait('未完成登入');
+        assert.equal(logins[0].returnPath, invite);
+        assert.equal(checks, 0);
+      }
+      if (scenario === 'expired') await wait('已過期');
+      if (scenario === 'revoked') await wait('已撤回');
+      if (scenario === 'wrong') {
+        await wait('找不到這份邀請');
+        await page.getByText('切換帳號').click();
+        await wait('未完成登入');
+        assert.equal(logins[0].accountSelection, true);
+        assert.equal(logins[0].returnPath, invite);
+      }
+      if (scenario === 'pending') await wait('待 OrgMaster 核准');
+      if (scenario === 'unknown') {
+        await page.getByRole('button', { name: '重新查詢狀態' }).click();
+        await wait('邀請尚未接受');
+        assert.equal(checks, 2);
+      }
+      if (scenario === 'fresh') {
+        await wait('未完成登入');
+        assert.equal(logins[0].returnPath, destination);
+        assert.equal(page.url(), origin + destination);
+        await page.reload();
+      }
+      if (scenario === 'denied') {
+        await wait('尚未取得此看板');
+        assert.equal(logins.length, 0);
+      }
+      if (['fresh', 'accepted'].includes(scenario)) {
+        await page.waitForURL(origin + '/');
+        assert.equal(await page.evaluate(() => localStorage.getItem('projet-last-board')), 'board1');
+      }
+      assert.equal(writes, ['pending', 'unknown', 'fresh'].includes(scenario) ? 1 : 0);
+      await page.screenshot({ path: dir + '/' + scenario + '.png' });
+      console.log(scenario, 'PASS');
+      await page.close();
+    }
   } finally { await browser.close(); }
 })();

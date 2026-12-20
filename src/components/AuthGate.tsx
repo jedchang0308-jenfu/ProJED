@@ -294,6 +294,14 @@ export default function AuthGate({ children }: AuthGateProps) {
             <a href={getQuickCaptureUrl(window.location.origin)} className="text-sm font-medium text-blue-300 underline underline-offset-4">先記事</a>
           </div>
 
+          {isHttpBackend && isInviteLinkFlow && (
+            <p className="mb-4 text-sm leading-6 text-teal-200">
+              {new URLSearchParams(window.location.search).get('inviteLogin') === 'retry'
+                ? '登入已取消或逾時。邀請連結已保留，請重新登入。'
+                : '請用受邀信箱登入，登入後將自動接受看板邀請。'}
+            </p>
+          )}
+
           {/* 錯誤訊息 */}
           {error && (
             <div role="alert" className="bg-red-500/10 border border-red-500/30 rounded-lg p-3 mb-6">

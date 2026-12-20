@@ -437,6 +437,19 @@ function intentFrom(f: Fixture, cookie: string): StoredLoginIntent {
   return intent;
 }
 
+test('expired invite callback returns to the trusted invite without redeeming a code', async () => {
+  const f = fixture();
+  const path = '/?boardInviteToken=' + 'a'.repeat(43);
+  const login = await start(f, 'main', undefined, path);
+  const state = authorizationFrom(login).searchParams.get('state')!;
+  const cookie = cookieValue(login);
+  f.setNow(intentFrom(f, cookie).expiresAtMs + 1);
+  const callback = await f.service.dispatchAuth(callbackRequest(f.origins.main, cookie, state), 'expired-invite');
+  assert.equal(callback.status, 303);
+  assert.equal(callback.headers?.location, f.origins.main + path + '&inviteLogin=retry');
+  assert.equal(intentFrom(f, cookie).status, 'cancelled');
+});
+
 test('Google account selection routes Main and Quick through the shared login without changing the PKCE callback', async () => {
   for (const entry of ['main', 'quick'] as const) {
     const f = fixture();

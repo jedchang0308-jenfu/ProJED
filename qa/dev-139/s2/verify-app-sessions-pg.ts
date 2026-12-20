@@ -224,9 +224,14 @@ export async function verifyAppSessionsPostgres(database: RuntimeDatabase, confi
   await assert.rejects(runActorTransaction(database,config,actor,port=>commands.acceptInvite(port,oldEmailToken,actor)),
     (error: unknown)=>error instanceof KernelError && error.code==='ACCESS_DENIED',
     'A personal account cannot use a matching contact email to accept an internal invitation');
+  const readInvite = (token: string) => runActorTransaction(database,config,refreshedActor,
+    port=>commands.inviteStatus(port,token));
+  await assert.rejects(readInvite(oldEmailToken), (error: unknown)=>error instanceof KernelError && error.code==='RESOURCE_NOT_FOUND');
+  assert.deepEqual(await readInvite(freshEmailToken), {status:'pending'});
   const acceptedFreshInvite=await runActorTransaction(database,config,refreshedActor,
     port=>commands.acceptInvite(port,freshEmailToken,refreshedActor));
   assert.equal(acceptedFreshInvite.status,'accepted');
+  assert.deepEqual(await readInvite(freshEmailToken), {status:'accepted',workspaceId:inviteWorkspace.id,boardId:inviteBoard.id});
   assert.equal(acceptedFreshInvite.email,'fresh@example.invalid');
   const invitedMembers=await runActorTransaction(database,config,employeeActor,
     port=>reads.listWorkspaceMembers(port,inviteWorkspace.id));
