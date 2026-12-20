@@ -155,6 +155,7 @@ const ScopedBoardShareDialog: React.FC<BoardShareDialogProps> = ({ open, onOpenC
   const [pendingInvitesError, setPendingInvitesError] = React.useState(false);
   const [inviteLoading, setInviteLoading] = React.useState(false);
   const [recentInviteLinks, setRecentInviteLinks] = React.useState<Record<string, string>>({});
+  const [notificationPending, setNotificationPending] = React.useState(false);
   const [latestInviteId, setLatestInviteId] = React.useState<string | null>(null);
   const inputRef = React.useRef<HTMLInputElement | null>(null);
   const scopeMounted = React.useRef(true);
@@ -205,6 +206,7 @@ const ScopedBoardShareDialog: React.FC<BoardShareDialogProps> = ({ open, onOpenC
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || inviteLoading) return;
       setInviteEmail('');
+      setExternalInvite(false);
       onOpenChange(false);
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -240,14 +242,12 @@ const ScopedBoardShareDialog: React.FC<BoardShareDialogProps> = ({ open, onOpenC
       const inviteUrl = buildBoardInviteUrl(token);
       setRecentInviteLinks(current => ({ ...current, [createdInvite.id]: inviteUrl }));
       setLatestInviteId(createdInvite.id);
+      // The create response is authoritative even if the list refresh is slow or fails.
+      setPendingInvites(rows => [createdInvite, ...rows.filter(row => row.id !== createdInvite.id)]);
       setInviteEmail('');
       setActiveTab('requests');
-      if (createdInvite.externalNotificationPending) {
-        toast.warning('邀請已建立。審核通知尚未送達，受邀者開啟連結時會再次送出。');
-      } else toast.success(isLocalBoardInviteUrl(inviteUrl)
-        ? '已建立本機測試邀請連結，請在同一個測試環境開啟。'
-        : '已建立看板邀請。');
-      await loadPendingInvites();
+      setNotificationPending(!!createdInvite.externalNotificationPending);
+      void loadPendingInvites();
     } catch (error) {
       if (!scopeMounted.current) return;
       const message = error instanceof Error ? error.message : '';
@@ -270,7 +270,7 @@ const ScopedBoardShareDialog: React.FC<BoardShareDialogProps> = ({ open, onOpenC
         ? '已複製本機測試邀請連結。'
         : '已複製邀請連結。');
     } catch {
-      toast.error('無法複製邀請連結。');
+      window.prompt('請手動複製這個連結，傳給受邀者。', link);
     }
   };
 
@@ -377,13 +377,16 @@ const ScopedBoardShareDialog: React.FC<BoardShareDialogProps> = ({ open, onOpenC
               disabled={!canManageBoardMembers || inviteLoading}
               onChange={(event) => setInviteEmail(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === 'Enter') {
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
                   event.preventDefault();
                   void handleInvite();
                 }
               }}
               className="h-11 min-w-0 rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-800 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:bg-slate-100 disabled:text-slate-400"
-              placeholder="電子郵件地址或名稱"
+              placeholder="受邀者的電子郵件地址"
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
               aria-label="電子郵件地址或名稱"
               data-board-share-invite-email="true"
             />
@@ -405,7 +408,7 @@ const ScopedBoardShareDialog: React.FC<BoardShareDialogProps> = ({ open, onOpenC
               className="inline-flex h-11 items-center justify-center rounded-md bg-blue-600 px-4 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300"
               data-board-share-submit
             >
-              分享
+              {inviteLoading ? '處理中…' : '建立邀請'}
             </button>
           </div>
 
@@ -416,37 +419,57 @@ const ScopedBoardShareDialog: React.FC<BoardShareDialogProps> = ({ open, onOpenC
           ) : null}
 
           <div className="mt-4 flex flex-col gap-3 rounded-md border border-slate-200 bg-slate-50 px-3 py-3 sm:flex-row sm:items-center">
-            <div className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-white text-slate-500">
+            <div className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-md bg-white text-slate-500 sm:inline-flex">
               <Link2 size={18} />
             </div>
             <div className="min-w-0 flex-1">
-              <div className="text-sm font-semibold text-slate-800">
+              <div role="status" className="text-sm font-semibold text-slate-800">
                 {latestInvite ? '邀請連結已建立' : '建立邀請後即可複製專屬連結'}
               </div>
               <div className="mt-0.5 text-xs leading-5 text-slate-500">
                 {latestInvite
-                  ? `${latestInvite.email} 可使用受邀信箱透過此連結加入為 ${ROLE_LABELS[latestInvite.defaultRole]}。`
-                  : '目前資料層採 email 專屬邀請；先輸入 email 並按分享，再複製連結。'}
+                  ? `請將連結傳給 ${latestInvite.email}，對方須用此信箱登入。角色為${ROLE_LABELS[latestInvite.defaultRole]}。`
+                  : '輸入受邀者的信箱並建立邀請，再將連結傳給對方。'}
               </div>
+              {latestInvite && notificationPending && (
+                <p role="alert" className="mt-1 text-xs leading-5 text-amber-800">
+                  邀請已建立。審核通知尚未送達，受邀者開啟連結時會再次送出。
+                </p>
+              )}
+              {latestInviteLink && isLocalBoardInviteUrl(latestInviteLink) && (
+                <p className="text-xs text-amber-800">本機測試連結僅限同一測試環境開啟。</p>
+              )}
             </div>
-            <div className="flex shrink-0 gap-2">
+            <div className="flex shrink-0 flex-wrap gap-2">
+              {latestInvite && latestInviteLink && canManageBoardMembers && typeof navigator.share === 'function' && (
+                <button type="button" disabled={inviteLoading}
+                  className="h-11 rounded-md bg-teal-700 px-3 text-sm font-semibold text-white"
+                  onClick={async () => {
+                    try {
+                      await navigator.share({ title: 'ProJet 看板邀請', url: latestInviteLink });
+                    } catch (error) {
+                      if (error instanceof Error && error.name === 'AbortError') return;
+                      toast.warning('無法開啟分享選單，請改用複製連結。');
+                    }
+                  }}>分享連結</button>
+              )}
               <button
                 type="button"
-                disabled={!latestInvite || !latestInviteLink || !canManageBoardMembers}
+                disabled={!latestInvite || !latestInviteLink || !canManageBoardMembers || inviteLoading}
                 onClick={() => latestInvite && handleCopyInviteLink(latestInvite)}
-                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-45"
+                className="inline-flex h-11 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <Copy size={15} />
                 複製連結
               </button>
-              <button
+              {latestInvite && pendingInvitesError && <button
                 type="button"
-                disabled={!latestInvite || !canManageBoardMembers || inviteLoading}
+                disabled={!canManageBoardMembers || inviteLoading}
                 onClick={() => latestInvite && handleRevokeInvite(latestInvite)}
-                className="inline-flex h-9 items-center rounded-md border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-600 hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-45"
+                className="inline-flex h-11 items-center rounded-md border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-600 hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-45"
               >
-                刪除連結
-              </button>
+                撤回
+              </button>}
             </div>
           </div>
 

@@ -28,21 +28,24 @@ function failure(error: unknown): Notice {
 
 export default function InviteGate({ children }: { children: ReactNode }) {
   const user = useAuthStore(s => s.user);
+  const [opened, setOpened] = useState(false);
   const params = new URLSearchParams(window.location.search);
   const token = params.get(BOARD_INVITE_TOKEN_PARAM);
   const workspaceId = params.get('invitedWorkspace');
   const boardId = params.get('invitedBoard');
-  if (!user || (!params.has(BOARD_INVITE_TOKEN_PARAM) && !(workspaceId && boardId))) return children;
-  return <Invitation key={user.uid} uid={user.uid} email={user.email} token={token}
+  if (opened || !user || (!params.has(BOARD_INVITE_TOKEN_PARAM) && !(workspaceId && boardId))) return children;
+  return <Invitation onOpen={() => setOpened(true)} key={user.uid} uid={user.uid} email={user.email} token={token}
     target={workspaceId && boardId ? { workspaceId, boardId } : null} />;
 }
 
-function Invitation({ uid, email, token, target }: {
+function Invitation({ uid, email, token, target, onOpen }: {
+  onOpen: () => void;
   uid: string; email?: string | null; token: string | null; target: Target | null;
 }) {
   const [notice, setNotice] = useState<Notice>({ message: '正在確認邀請…' });
   const [busy, setBusy] = useState(true);
   const running = useRef(false);
+  const accepted = useRef(token === null ? target : null);
   const current = () => useAuthStore.getState().user?.uid === uid;
 
   async function login(select: boolean) {
@@ -57,17 +60,26 @@ function Invitation({ uid, email, token, target }: {
 
   async function openBoard(destination: Target, fresh: boolean) {
     // Discard the bearer link before starting a new session. IDs only select an authorized board.
+    accepted.current = destination;
     const query = new URLSearchParams({ invitedWorkspace: destination.workspaceId, invitedBoard: destination.boardId });
     window.history.replaceState(null, '', '/?' + query);
     if (!fresh) {
-      const workspaces = await httpDomainReadService.listWorkspaces(AbortSignal.timeout(30000));
+      const workspaces = await httpDomainReadService.listWorkspaces(AbortSignal.timeout(30000)).catch(error => {
+        if (error instanceof HttpApiError && [401, 403].includes(error.status)) throw error;
+        return null;
+      });
+      if (!workspaces) {
+        setNotice({ message: '暫時無法讀取看板，請確認網路後重試。', action: 'check' });
+        return;
+      }
       if (!current()) return;
       if (workspaces.some(w => w.id === destination.workspaceId && w.boards.some(b => b.id === destination.boardId))) {
         const store = useBoardStore.getState();
         store.setActiveWorkspace(destination.workspaceId);
         store.setActiveBoard(destination.boardId);
         store.setView('board');
-        window.location.replace('/');
+        window.history.replaceState(null, '', '/');
+        onOpen();
         return;
       }
     }
@@ -85,7 +97,8 @@ function Invitation({ uid, email, token, target }: {
     setBusy(true);
     try {
       if (action === 'switch' || action === 'refresh') return await login(action === 'switch');
-      if (token === null && target) return await openBoard(target, false);
+      if (action === 'check') setNotice({ message: '正在重新確認…' });
+      if (accepted.current && (token === null || action === 'check')) return await openBoard(accepted.current, false);
       if (!token || token.length < 16 || token.length > 512) {
         setNotice({ message: '邀請連結不完整，請向邀請人索取完整連結。' });
         return;
@@ -143,7 +156,7 @@ function Invitation({ uid, email, token, target }: {
         {action && <button type="button" className="w-full rounded-lg bg-teal-700 p-3" onClick={() => void run(action)}>
           {{ check: '重新查詢狀態', accept: '接受邀請', refresh: '重新登入', switch: '切換帳號' }[action]}
         </button>}
-        {action !== 'switch' && <button className="w-full p-3" onClick={() => void run('switch')}>切換帳號</button>}
+        {action && action !== 'switch' && <button className="w-full p-3" onClick={() => void run('switch')}>切換帳號</button>}
         <a className="block p-3 text-center underline" href="/">回到 ProJet</a>
       </>}
     </section>

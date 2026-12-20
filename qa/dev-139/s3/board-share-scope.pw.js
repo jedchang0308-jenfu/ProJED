@@ -28,6 +28,10 @@ async (page) => {
     localStorage.setItem('projed-last-ws', 'ws');
     localStorage.setItem('projed-last-board', 'a');
     localStorage.setItem('projed-last-view', 'board');
+    Object.defineProperty(navigator, 'share', { configurable: true, value: async ({ url }) => {
+      window.__BOARD_SHARE_TARGET = url;
+      throw new DOMException('Cancelled', 'AbortError');
+    } });
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async value => { window.__BOARD_SHARE_COPIED = value; } } });
   });
   await page.route('**/*', async route => {
@@ -100,7 +104,10 @@ async (page) => {
   record('normal-owner-external-create-wire', writes[0]?.path === '/api/v1/workspaces/ws/boards/a/invites'
     && writes[0]?.input.external === true && writes[0]?.input.defaultRole === 'viewer' && /^[a-f0-9]{64}$/.test(writes[0]?.input.tokenHash));
   record('durable-create-does-not-claim-notification-delivery', await page.getByText('邀請已建立。審核通知尚未送達，受邀者開啟連結時會再次送出。', { exact: true }).isVisible());
+  await dialog.getByRole('button', { name: '分享連結', exact: true }).click();
   await dialog.getByRole('button', { name: '複製連結', exact: true }).click();
+  record('cancelled-share-keeps-original-link', writes.length === 1 && await page.evaluate(() =>
+    !!window.__BOARD_SHARE_TARGET && window.__BOARD_SHARE_TARGET === window.__BOARD_SHARE_COPIED));
   record('copied-secret-matches-submitted-hash', await page.evaluate(async hash => {
     const token = new URL(window.__BOARD_SHARE_COPIED).searchParams.get('boardInviteToken');
     const actual = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))), byte => byte.toString(16).padStart(2, '0')).join('');
@@ -168,6 +175,6 @@ async (page) => {
     const destinations = [...new Set(blocked.map(value => value.startsWith('/') ? value.split('/').slice(0, 4).join('/') : new URL(value).hostname))];
     throw new Error(`BOARD_SHARE_SCOPE_UI_FAILED ${stage} ${error?.name ?? 'Error'} checks=${failedChecks} destinations=${destinations}`);
   } finally {
-    await page.evaluate(() => { delete window.__BOARD_SHARE_COPIED; }).catch(() => undefined);
+    await page.evaluate(() => { delete window.__BOARD_SHARE_COPIED; delete window.__BOARD_SHARE_TARGET; }).catch(() => undefined);
   }
 }

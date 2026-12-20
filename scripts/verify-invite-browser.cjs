@@ -59,12 +59,19 @@ const ios = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/
       console.log(name, 'PASS');
       await page.close();
     }
-    for (const scenario of ['expired', 'revoked', 'wrong', 'pending', 'unknown', 'accepted', 'fresh', 'denied', 'timeout']) {
+    for (const scenario of ['expired', 'revoked', 'wrong', 'pending', 'unknown', 'accepted', 'fresh', 'denied', 'timeout', 'offline']) {
       const page = await browser.newPage({ viewport: { width: 360, height: 698 }, serviceWorkers: 'block' });
       page.setDefaultTimeout(5000);
       const logins = [];
+      let documents = 0;
+      let sessions = 0;
+      page.on('request', request => {
+        if (request.isNavigationRequest()) documents++;
+        if (new URL(request.url()).pathname === '/api/v1/session') sessions++;
+      });
       let writes = 0;
       let checks = 0;
+      let reads = 0;
       const target = { workspaceId: 'space1', boardId: 'board1' };
       const profile = { localUserId: 'user1', displayName: '測試', email: 'test@example.invalid',
         entry: 'main', authContextId: 'context1', createdAt: 1, expiresAt: Date.now() + 600000 };
@@ -79,7 +86,7 @@ const ios = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/
           case '/api/v1/invites:status':
             checks++;
             if (scenario === 'wrong') return fail(404, 'RESOURCE_NOT_FOUND');
-            return send({ ...target, status: ['expired', 'revoked', 'accepted'].includes(scenario) ? scenario : 'pending' });
+            return send({ ...target, status: scenario === 'offline' ? 'accepted' : ['expired', 'revoked', 'accepted'].includes(scenario) ? scenario : 'pending' });
           case '/api/v1/invites:accept':
             writes++;
             if (scenario === 'pending') return fail(403, 'EXTERNAL_APPROVAL_PENDING');
@@ -90,6 +97,7 @@ const ios = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/
             logins.push(request.postDataJSON());
             return fail(409, 'DB_BUSY');
           case '/api/v1/workspaces':
+            if (scenario === 'offline' && ++reads === 1) return fail(503, 'DEPENDENCY_UNAVAILABLE');
             return send(scenario === 'denied' ? [] : [{ id: 'space1', title: '測試', boards: [
               { id: 'board1', title: '邀請測試', dependencies: [] },
             ] }]);
@@ -132,8 +140,18 @@ const ios = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/
         await wait('尚未取得此看板');
         assert.equal(logins.length, 0);
       }
-      if (['fresh', 'accepted'].includes(scenario)) {
+      if (scenario === 'offline') {
+        await page.getByRole('button', { name: '重新查詢狀態' }).click();
         await page.waitForURL(origin + '/');
+        assert.equal(checks, 1);
+        assert.equal(logins.length, 0);
+      }
+      if (['fresh', 'accepted', 'offline'].includes(scenario)) {
+        await page.waitForURL(origin + '/');
+        await page.waitForLoadState('load');
+        console.log(scenario, { documents, sessions });
+        assert.equal(documents, scenario === 'fresh' ? 2 : 1);
+        await page.locator('nav').waitFor();
         assert.equal(await page.evaluate(() => localStorage.getItem('projet-last-board')), 'board1');
       }
       assert.equal(writes, ['pending', 'unknown', 'fresh'].includes(scenario) ? 1 : 0);
