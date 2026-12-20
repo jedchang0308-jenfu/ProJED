@@ -33,7 +33,7 @@ type Operation =
   | { kind: 'board-transfer-preview' | 'board-transfer'; workspaceRef: string; boardRef: string }
   | { kind: 'member-upsert' | 'member-delete'; workspaceRef: string; boardRef: string; itemRef: string }
   | { kind: 'invite-revoke'; workspaceRef: string; boardRef: string; itemRef: string }
-  | { kind: 'invite-accept' };
+  | { kind: 'invite-accept' | 'invite-status' };
 
 function hasControlCharacter(value: string): boolean {
   return Array.from(value).some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127);
@@ -55,6 +55,7 @@ function segment(value: string): string | null {
 function operationFor(rawUrl: string | undefined, method: string | undefined): Operation | null {
   if (!rawUrl || rawUrl.length > 8 * 1024 || rawUrl.includes('?') || rawUrl.includes('#') || rawUrl.includes('\\')) return null;
   if (rawUrl === '/api/v1/workspaces' && method === 'POST') return { kind: 'workspace-create' };
+  if (rawUrl === '/api/v1/invites:status' && method === 'POST') return { kind: 'invite-status' };
   if (rawUrl === '/api/v1/invites:accept' && method === 'POST') return { kind: 'invite-accept' };
   const parts = rawUrl.split('/');
   if (parts[0] !== '' || parts[1] !== 'api' || parts[2] !== 'v1' || parts[3] !== 'workspaces') return null;
@@ -99,7 +100,7 @@ function operationFor(rawUrl: string | undefined, method: string | undefined): O
 }
 
 function isCollaborationShape(rawUrl: string | undefined): boolean {
-  if (rawUrl === '/api/v1/workspaces' || rawUrl === '/api/v1/invites:accept') return true;
+  if (rawUrl === '/api/v1/workspaces' || rawUrl === '/api/v1/invites:accept' || rawUrl === '/api/v1/invites:status') return true;
   if (!rawUrl || rawUrl.includes('?') || rawUrl.includes('#') || rawUrl.includes('\\')) return false;
   const parts = rawUrl.split('/');
   if (parts[0] !== '' || parts[1] !== 'api' || parts[2] !== 'v1' || parts[3] !== 'workspaces'
@@ -153,7 +154,7 @@ export function createCollaborationWriteHttpDispatcher(
       const actor = await resolveActor(request);
       assertExpectedActor(request, actor);
       const body = request.method === 'DELETE' ? {} : await readJsonBody(request);
-      if (operation.kind === 'invite-accept' && config.env === 'managed' && !actor.principalKind) {
+      if ((operation.kind === 'invite-accept' || operation.kind === 'invite-status') && config.env === 'managed' && !actor.principalKind) {
         throw new KernelError('IDENTITY_INVALID', 'Recipient identity is unavailable', 403);
       }
       if (operation.kind === 'invite-accept' && (actor.principalKind || publishExternal)) {
@@ -223,6 +224,7 @@ export function createCollaborationWriteHttpDispatcher(
               notification = { action: 'withdraw', requestId: operation.itemRef };
             }
             return null;
+          case 'invite-status': return repository.inviteStatus(port, body.token);
           case 'invite-accept': return repository.acceptInvite(port, body.token, actor);
         }
       });

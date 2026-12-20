@@ -566,7 +566,7 @@ export class CollaborationWriteRepository {
     return result.rows[0]!.external;
   }
 
-  private async pendingInvite(port: ActorQueryPort, token: unknown, recordedInviteId?:string) {
+  private async lookupInvite(port: ActorQueryPort, token: unknown, lock: boolean, recordedInviteId?:string) {
     if(recordedInviteId!==undefined&&!UUID_RE.test(recordedInviteId))invalid('Recorded invite is invalid');
     if (recordedInviteId===undefined&&(typeof token !== 'string' || token.length < 16 || token.length > 512)) invalid('invite token is invalid');
     const tokenHash = recordedInviteId===undefined?createHash('sha256').update(token as string).digest('hex'):null;
@@ -587,11 +587,27 @@ export class CollaborationWriteRepository {
               AND scope.tenant_id = invite.tenant_id AND scope.project_id = invite.project_id
               AND NOT scope.active AND scope.updated_at >= invite.created_at
          )
-       FOR UPDATE
+       ${lock ? 'FOR UPDATE' : ''}
     `, [tokenHash,recordedInviteId??null]);
     if (result.rows.length !== 1) notFound();
     const invite = result.rows[0]!;
     if (invite.email !== profile.email.trim().toLowerCase()) throw new KernelError('ACCESS_DENIED', 'Invite email does not match actor', 403);
+    return { invite, profile };
+  }
+
+  // Read without an UPDATE lock: recipient RLS allows locking only unexpired pending rows.
+  async inviteStatus(port: ActorQueryPort, token: unknown) {
+    const { invite } = await this.lookupInvite(port, token, false);
+    if (invite.status === 'accepted') {
+      const { workspaceId, boardId } = await this.getInvite(port, invite.id);
+      return { status: 'accepted', workspaceId, boardId };
+    }
+    return { status: invite.status === 'pending' && Number(invite.expires_at_ms) <= Date.now()
+      ? 'expired' : invite.status };
+  }
+
+  private async pendingInvite(port: ActorQueryPort, token: unknown, recordedInviteId?:string) {
+    const { invite, profile } = await this.lookupInvite(port, token, true, recordedInviteId);
     if (invite.status !== 'pending') invalid('Invite is no longer pending', 409);
     if (Number(invite.expires_at_ms) <= Date.now()) invalid('Invite has expired', 409);
     const external: ExternalInvitation | null = invite.external_inviter_principal_id ? {

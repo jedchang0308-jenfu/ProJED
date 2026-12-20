@@ -23,6 +23,7 @@ import { useDataSync } from './hooks/useDataSync';
 import { boardInviteService, dataBackend } from './services/dataBackend';
 import { migrateLocalStorageToFirestore } from './utils/migration';
 import AuthGate from './components/AuthGate';
+import InviteGate from './components/InviteGate';
 import MainLayout from './components/MainLayout';
 import { useCalendarStore } from './store/useCalendarStore';
 import dayjs from 'dayjs';
@@ -250,7 +251,7 @@ function AppContent() {
   }, [userId]); // 只在 user 改變時重新評估
 
   useEffect(() => {
-    if (!userId || processedInviteToken.current) return;
+    if (dataBackend === 'http' || !userId || processedInviteToken.current) return;
 
     const params = new URLSearchParams(window.location.search);
     const token = params.get(BOARD_INVITE_TOKEN_PARAM);
@@ -268,10 +269,6 @@ function AppContent() {
       window.history.replaceState(
         null, '', `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ''}${window.location.hash}`,
       );
-      if (dataBackend === 'http') {
-        toast.success('已接受看板邀請。請重新登入以開啟獲授權的看板。');
-        return;
-      }
       const store = useBoardStore.getState();
       if (dataBackend === 'supabase') {
         try {
@@ -396,7 +393,7 @@ function App() {
   return (
     <PwaReloadSafetyBridge>
       <AuthGate>
-        <AppContent />
+        {dataBackend === 'http' ? <InviteGate><AppContent /></InviteGate> : <AppContent />}
       </AuthGate>
       <AppUpdatePrompt />
       <MeetingDraftRecoveryNotice />

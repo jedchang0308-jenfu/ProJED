@@ -339,7 +339,9 @@ export const authService = {
           if (!(error instanceof HttpApiError && shouldStartFreshLogin(error.status, error.code))) throw error;
         }
       }
-      const returnPath = window.location.pathname + window.location.search;
+      const destination = new URL(window.location.href);
+      if (destination.searchParams.has(BOARD_INVITE_TOKEN_PARAM)) destination.searchParams.delete('inviteLogin');
+      const returnPath = destination.pathname + destination.search;
       const authorizationUrl = await httpSessionService.startLogin('main', returnPath, signal, rememberDevice, accountSelection);
       signal?.throwIfAborted();
       window.location.assign(authorizationUrl);

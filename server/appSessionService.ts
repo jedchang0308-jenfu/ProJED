@@ -957,7 +957,13 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
     } catch {
       invalidSession();
     }
-    if (parsed.kind === 'cancel') {
+    // A validated but expired invitation callback may recover its original local
+    // destination. Never exchange an expired code or trust a path from the callback.
+    const destination = new URL(intent.returnPath, publicOrigin);
+    const inviteFlow = intent.entry === 'main' && (destination.searchParams.has('boardInviteToken')
+      || (destination.searchParams.has('invitedWorkspace') && destination.searchParams.has('invitedBoard')));
+    const expiredInvite = inviteFlow && intent.status === 'pending' && intent.expiresAtMs <= currentNowMs;
+    if (parsed.kind === 'cancel' || expiredInvite) {
       if (intent.status !== 'pending' && intent.status !== 'processing' && intent.status !== 'cancelled') conflict();
       let cancelled: StoredLoginIntent | null;
       try {
@@ -1008,8 +1014,9 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
       } else {
         cookie = clearSessionCookie(cookieContext(publicOrigin));
       }
+      if (inviteFlow) destination.searchParams.set('inviteLogin', 'retry');
       return response(303, requestId, { data: null }, {
-        location: `${intent.publicOrigin}${intent.returnPath}`,
+        location: inviteFlow ? destination.href : `${intent.publicOrigin}${intent.returnPath}`,
         'set-cookie': cookie,
         'referrer-policy': 'no-referrer',
       });
