@@ -745,10 +745,12 @@ async (page) => {
     const disposableHeader = page.locator(`[data-kanban-column-header="true"][data-task-id="${disposableTask.id}"]`);
     await disposableHeader.click({ button: 'right' });
     const taskMenu = page.locator('[data-global-context-menu="true"]');
+    await taskMenu.locator('[data-task-action-id="task.archive"]').click();
+    await page.getByText('確定要封存任務', { exact: false }).waitFor({ state: 'visible' });
     const [archivedResponse] = await Promise.all([
       page.waitForResponse(response => new URL(response.url()).pathname === taskPath + '/' + encodeURIComponent(disposableTask.id)
         && response.request().method() === 'PATCH' && response.request().postDataJSON()?.isArchived === true),
-      taskMenu.locator('[data-task-action-id="task.archive"]').click(),
+      page.locator('[data-global-dialog-decision-index="1"]').click(),
     ]);
     assert(archivedResponse.ok() && (await archivedResponse.json()).data.isArchived === true,
       'normal archive was not committed by the real HTTP service', { status: archivedResponse.status() });
