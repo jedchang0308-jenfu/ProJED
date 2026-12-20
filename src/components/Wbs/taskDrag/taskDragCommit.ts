@@ -2,9 +2,7 @@ import type { TaskNode } from '../../../types';
 import type { WbsBoardActions } from '../../../store/useWbsStore';
 import { useWbsStore } from '../../../store/useWbsStore';
 import useAuthStore from '../../../store/useAuthStore';
-import useDialogStore from '../../../store/useDialogStore';
 import { toast } from '../../../store/useToastStore';
-import { prepareNewTaskNaming } from '../../../utils/taskInteractions';
 import { confirmTaskWorkbenchTasksUnplaced, isTaskPlacementOutcomeUnknownError } from '../../../features/taskWorkbench/placementTransaction';
 import { taskPlacementFailureMessage } from '../../../features/taskWorkbench/placementFailure';
 import {
@@ -14,12 +12,10 @@ import {
   type TaskOwnershipRef,
 } from '../../../features/taskWorkbench/taskPlacementCommand';
 import type {
-  MobileTaskAction,
   TaskDragCommitResult,
   TaskDragObservation,
 } from './taskDragTypes';
 import {
-  getTaskAppendOrder,
   isValidTaskDropIntent,
   resolvePrimaryTaskMovePlan,
   resolveTaskDropOutcome,
@@ -33,8 +29,7 @@ import {
   type DesktopTaskDropPreview,
 } from './desktopTaskDropPreview';
 import { primaryPlacementId } from '../../../features/taskTracking/model';
-import { createBlankTaskNode } from '../../../features/taskCreation/createBlankTaskNode';
-import { createOrderedBoardTask, moveOrderedBoardTask } from '../../../features/taskCreation/boardTaskOrderActions';
+import { moveOrderedBoardTask } from '../../../features/taskCreation/boardTaskOrderActions';
 import { isTaskWorkbenchUnplacedTask } from '../../../features/taskWorkbench/placement';
 export { buildTaskSubtreePlacementUpdates } from './taskSubtreePlacement';
 
@@ -458,89 +453,6 @@ export const commitDesktopTaskDrag = async ({
   return committed('task-position-updated');
 };
 
-const createTaskNodeId = () =>
-  `node_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
-
-const reopenCompletedTaskForInsert = (node: TaskNode | null | undefined, dependencies: TaskDragCommitDependencies) => {
-  if (!node || node.status !== 'completed') return;
-  if (!dependencies.canEditTask) {
-    toast.warning('已新增任務，但你沒有權限自動變更完成狀態。');
-    return;
-  }
-  dependencies.updateNode(node.id, { status: 'in_progress', updatedAt: Date.now() });
-  toast.info('已將完成任務改為進行中，並新增任務。');
-};
-
-export const commitTaskDragAction = async ({
-  action,
-  nodeId,
-  dependencies,
-}: {
-  action: MobileTaskAction;
-  nodeId: string;
-  dependencies: TaskDragCommitDependencies;
-}): Promise<TaskDragCommitResult> => {
-  const state = useWbsStore.getState();
-  const node = state.nodes[nodeId];
-  if (!node || node.isArchived) return noOp('source-missing');
-
-  if (action === 'toggle-complete') {
-    if (!dependencies.canEditTask) return noOp('edit-permission-denied');
-    dependencies.updateNode(nodeId, {
-      status: node.status === 'completed' ? 'todo' : 'completed',
-      updatedAt: Date.now(),
-    });
-    dependencies.recalculateAncestorStatus(nodeId);
-    return committed('completion-toggled');
-  }
-
-  if (action === 'add-sibling') {
-    if (!dependencies.canCreateTask) return noOp('create-permission-denied');
-    const newNode = createBlankTaskNode({
-      id: createTaskNodeId(),
-      workspaceId: node.workspaceId || dependencies.activeWorkspaceId || '',
-      boardId: node.boardId || dependencies.activeBoardId || '',
-      parentId: node.parentId || null,
-      nodeType: node.parentId ? 'task' : (node.nodeType || 'task'),
-      order: Math.floor(node.order) + 1,
-    });
-    if (isTaskWorkbenchUnplacedTask(node)) {
-      reopenCompletedTaskForInsert(node.parentId ? state.nodes[node.parentId] : null, dependencies);
-      dependencies.addNode(newNode);
-    } else if (!await createOrderedBoardTask(newNode, node.id, true)) return failed('sibling-create-failed');
-    prepareNewTaskNaming(newNode.id);
-    return committed('sibling-created');
-  }
-
-  if (action === 'add-child') {
-    if (!dependencies.canCreateTask) return noOp('create-permission-denied');
-    const newNode = createBlankTaskNode({
-      id: createTaskNodeId(),
-      workspaceId: node.workspaceId || dependencies.activeWorkspaceId || '',
-      boardId: node.boardId || dependencies.activeBoardId || '',
-      parentId: node.id,
-      nodeType: 'task',
-      order: getTaskAppendOrder(node.id, undefined, state.nodes),
-    });
-    if (isTaskWorkbenchUnplacedTask(node)) {
-      reopenCompletedTaskForInsert(node, dependencies);
-      dependencies.addNode(newNode);
-    } else if (!await createOrderedBoardTask(newNode, undefined, true)) return failed('child-create-failed');
-    prepareNewTaskNaming(newNode.id);
-    return committed('child-created');
-  }
-
-  if (!dependencies.canDeleteTask) return noOp('archive-permission-denied');
-  const confirmed = await useDialogStore.getState().showConfirm(
-    `確定要封存任務「${node.title || '未命名任務'}」嗎？之後可從目前看板回收桶還原。`,
-  );
-  if (!confirmed) return noOp('archive-cancelled');
-  const latestNode = useWbsStore.getState().nodes[nodeId];
-  if (!latestNode || latestNode.isArchived) return noOp('source-missing-after-confirmation');
-  dependencies.archiveNode(nodeId);
-  return committed('task-archived');
-};
-
 export const commitTaskDragObservation = async ({
   observation,
   dependencies,
@@ -549,18 +461,6 @@ export const commitTaskDragObservation = async ({
   dependencies: TaskDragCommitDependencies;
 }): Promise<TaskDragCommitResult> => {
   if (observation.source.trackingReferenceId) {
-    if (observation.targetKind === 'mobile-action' && observation.action) {
-      return commitTaskDragAction({
-        action: observation.action,
-        nodeId: observation.source.nodeId,
-        dependencies: {
-          ...dependencies,
-          canEditTask: observation.source.canEditCanonicalTask ?? dependencies.canEditTask,
-          canCreateTask: observation.source.canCreateCanonicalTask ?? dependencies.canCreateTask,
-          canDeleteTask: observation.source.canDeleteCanonicalTask ?? dependencies.canDeleteTask,
-        },
-      });
-    }
     if (!dependencies.canManageTaskReference) return noOp('reference-permission-denied');
     const state = useWbsStore.getState();
     const stagedReference = state.stagedTrackingReferences.find(reference =>
@@ -623,14 +523,6 @@ export const commitTaskDragObservation = async ({
       placementFailureToast(error, '搬移失敗，追蹤副本已保留在原位置。');
       return failed('reference-placement-persistence-failed');
     }
-  }
-
-  if (observation.targetKind === 'mobile-action' && observation.action) {
-    return commitTaskDragAction({
-      action: observation.action,
-      nodeId: observation.source.nodeId,
-      dependencies,
-    });
   }
 
   if (!dependencies.canMoveTask) return noOp('move-permission-denied');

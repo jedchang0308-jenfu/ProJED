@@ -324,10 +324,6 @@ const TaskDetailsSubtaskDragHost: React.FC<TaskDetailsSubtaskDragHostProps> = ({
           />
           <TaskDragPresenter
             state={dragSession.state}
-            canEditTask={dragSession.state?.source.canEditCanonicalTask ?? permissions.canEditTask}
-            canCreateTask={dragSession.state?.source.canCreateCanonicalTask ?? permissions.canCreateTask}
-            canDeleteTask={dragSession.state?.source.canDeleteCanonicalTask ?? permissions.canDeleteTask}
-            onAction={dragSession.activateAction}
             overlayBaseZIndex={10020}
           />
           {desktopDropRect ? (

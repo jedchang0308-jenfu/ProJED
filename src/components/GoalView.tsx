@@ -1675,10 +1675,7 @@ const GoalView: React.FC<GoalViewProps> = ({ boardId }) => {
         />
       ) : null}
     </div>
-    <TaskDragPresenter state={touch.state} onAction={touch.activateAction}
-      canEditTask={touch.state?.source.canEditCanonicalTask ?? canEditTask}
-      canCreateTask={touch.state?.source.canCreateCanonicalTask ?? canCreateTask}
-      canDeleteTask={touch.state?.source.canDeleteCanonicalTask ?? canDeleteTask} />
+    <TaskDragPresenter state={touch.state} />
     </MobileTaskActionContext.Provider>
   );
 };

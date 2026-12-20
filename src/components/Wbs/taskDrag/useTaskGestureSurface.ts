@@ -43,7 +43,7 @@ export const useTaskGestureSurface = ({
   const touchTapGuard = useTouchTapGuard({ threshold: TASK_GESTURE_PAN_TOLERANCE_PX });
   const [activeSurfaceHeight, setActiveSurfaceHeight] = React.useState<number | null>(null);
   const [mobileActionMode, setMobileActionMode] = React.useState(() => isMobileTaskActionMode());
-  const isActive = mobileTaskAction?.state?.phase === 'dragging'
+  const isActive = mobileTaskAction?.state?.hasMoved
     && mobileTaskAction.state.nodeId === task.id
     && (!task.placementId || mobileTaskAction.state.source.placementId === task.placementId);
   const isPlacementPending = useWbsStore(state => Boolean(state.pendingPlacementNodeIds[task.id]));
@@ -67,11 +67,10 @@ export const useTaskGestureSurface = ({
     // width. Viewport width is a layout concern and must not turn a tablet or a
     // landscape phone long press into the desktop context-menu fallback.
     const { clientX: x, clientY: y } = event.touches[0];
-    const open = onOpenMenu ? () => onOpenMenu({ x, y }) : undefined;
     if (mobileActionEnabled && sourceKind) {
-      if (mobileTaskAction?.begin(task, event, sourceKind, open)) return;
+      mobileTaskAction?.begin(task, event, sourceKind);
     }
-    return open;
+    onOpenMenu?.({ x, y });
   }, [interactionDisabled, mobileActionEnabled, mobileTaskAction, onOpenMenu, sourceKind, task]);
 
   const longPressHandlers = useLongPress(handleLongPress, {

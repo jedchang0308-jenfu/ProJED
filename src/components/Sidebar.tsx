@@ -178,8 +178,7 @@ const Sidebar = () => {
     if (!ws) return;
     const board = ws.boards.find(item => item.id === row.dataset.menuBoard);
     const { clientX, clientY } = event.touches[0];
-    return () => {
-      if (!row.isConnected) return;
+    if (row.isConnected) {
       setContextMenuState({
         isOpen: true, x: clientX, y: clientY, workspaceId: ws.id,
         ...(board ? { kind: 'board', boardId: board.id, title: board.title }

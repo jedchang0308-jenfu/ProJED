@@ -47,9 +47,6 @@ const sliceBetween = (text, startMarker, endMarker) => {
   if (start === -1 || end === -1) return '';
   return text.slice(start, end);
 };
-const mobileActionItemsSource = sliceBetween(source.taskDragPresenter, 'const mobileActionItems', 'interface TaskDragPresenterProps');
-const mobileActionLayerSource = source.taskDragPresenter;
-
 assert(
   'coarse pointer hook reuses centralized task interaction detection',
   source.useCoarsePointer.includes("import { isCoarsePointer as getIsCoarsePointer }") &&
@@ -164,19 +161,12 @@ assert(
 );
 
 assert(
-  'mobile top rail owns dragging and stationary release opens the full task menu',
+  'long press opens the full menu and moving dismisses it',
   source.mobileTaskActionContext.includes('MobileTaskActionContext') &&
     source.taskGesturePolicy.includes('window.innerWidth <= 768') &&
     source.boardView.includes('<TaskDragPresenter') &&
-    source.taskDragPresenter.includes('data-mobile-task-action-rail') &&
-    source.taskDragPresenter.includes('data-mobile-task-action-rail-placement="top"') &&
-    source.taskDragPresenter.includes('data-mobile-task-action-text="true"') &&
-    source.taskDragPresenter.includes('data-mobile-task-action-label={label}') &&
-    source.taskDragPresenter.includes('標示完成') &&
-    source.taskDragPresenter.includes('新增並列任務') &&
-    source.taskDragPresenter.includes('新增子任務') &&
-    source.taskDragPresenter.includes('封存任務') &&
-    source.taskDragPresenter.includes('data-mobile-task-action={item.key}') &&
+    !source.taskDragPresenter.includes('data-mobile-task-action-rail') &&
+    source.taskDragPresenter.includes('data-touch-menu-held') &&
     source.taskDragPresenter.includes('data-mobile-drag-preview') &&
     source.taskDragPresenter.includes('data-mobile-drop-indicator') &&
     source.taskDragSession.includes('TASK_DRAG_FAILSAFE_MS') &&
@@ -186,8 +176,8 @@ assert(
     source.taskDragSession.includes("document.addEventListener('visibilitychange'") &&
     source.taskDragSession.includes("event.key === 'Escape'") &&
     source.taskDragSession.includes("type: 'cancel:reset'") &&
-    source.taskDragCommit.includes('showConfirm(') &&
-    source.taskDragCommit.includes('確定要封存任務') &&
+    source.globalContextMenu.includes('showConfirm(') &&
+    source.globalContextMenu.includes('確定要封存任務') &&
     !source.useLongPress.includes('ignoreTaskDragHandle') &&
     !source.useLongPress.includes('data-task-drag-handle') &&
     source.kanbanCard.includes("'data-task-drag-surface': 'true'") &&
@@ -200,10 +190,10 @@ assert(
     source.taskChecklistTree.includes('useTaskPlacementController') &&
     source.kanbanColumn.includes("'data-task-drag-surface-kind': 'kanban-column-header'") &&
     source.kanbanColumn.includes('useTaskPlacementController') &&
-    source.taskGestureSurface.includes('mobileTaskAction?.begin(task, event, sourceKind, open)') &&
-    source.taskGestureSurface.includes('onOpenMenu({ x, y })') &&
+    source.taskGestureSurface.includes('mobileTaskAction?.begin(task, event, sourceKind)') &&
+    source.taskGestureSurface.includes('onOpenMenu?.({ x, y })') &&
     source.taskDragSession.includes('if (!activeState.hasMoved)') &&
-    source.taskDragSession.includes('const open = stationaryRelease.current') &&
+    source.taskDragSession.includes('if (!activeState.hasMoved) useBoardStore.getState().setContextMenuState(null)') &&
     source.taskGestureSurface.includes('onContextMenuCapture: shouldBindLongPress ? (event: React.MouseEvent) => {') &&
     source.taskGestureSurface.includes("pointerType === 'touch'") &&
     source.taskGestureSurface.includes('event.stopPropagation();') &&
@@ -217,50 +207,21 @@ assert(
 );
 
 assert(
-  'mobile compact action rail uses a single-row text-only layout',
-  mobileActionItemsSource.includes('toggle-complete') &&
-    mobileActionItemsSource.includes('add-sibling') &&
-    mobileActionItemsSource.includes('add-child') &&
-    mobileActionItemsSource.includes('archive') &&
-    !mobileActionItemsSource.includes('icon:') &&
-    !mobileActionLayerSource.includes('const Icon = item.icon') &&
-    !mobileActionLayerSource.includes('<Icon') &&
-    !source.taskDragPresenter.includes('CheckCircle2') &&
-    !source.taskDragPresenter.includes('ListPlus') &&
-    !source.taskDragPresenter.includes('Trash2') &&
-    mobileActionLayerSource.includes('flex w-[calc(100vw-0.5rem)]') &&
-    mobileActionLayerSource.includes('max-w-[430px]') &&
-    mobileActionLayerSource.includes('gap-0') &&
-    mobileActionLayerSource.includes('h-10') &&
-    mobileActionLayerSource.includes('text-[12px]') &&
-    mobileActionLayerSource.includes("top: 'env(safe-area-inset-top, 0px)'") &&
-    !mobileActionLayerSource.includes('grid-cols-2') &&
-    !mobileActionLayerSource.includes('gap-2'),
+  'full menu handles completion, creation and archive without a separate action drop target',
+  ['task.toggle-complete', 'task.create-sibling', 'task.create-child', 'task.archive']
+    .every(id => source.globalContextMenu.includes("case '" + id + "'")) &&
+  !source.taskDragCommit.includes('commitTaskDragAction') &&
+  !source.taskDragSession.includes('activateAction'),
 );
-
+const touchVerifier = readFileSync(resolve('scripts/verify-dev-149-touch.cjs'), 'utf8');
 assert(
-  'browser verifier covers Phase 1B mobile compact action rail operations',
-    source.browserVerifier.includes('card long press enters mobile drag-action mode') &&
-    source.browserVerifier.includes('checklist row long press enters mobile drag-action mode') &&
-    source.browserVerifier.includes('former handle zone short pan scrolls the board') &&
-    source.browserVerifier.includes('card former handle zone long press uses mobile action mode') &&
-    source.browserVerifier.includes('checklist former handle zone long press uses mobile action mode') &&
-    source.browserVerifier.includes('touchcancel exits mobile drag-action mode without committing') &&
-    source.browserVerifier.includes('drag-action near right viewport edge auto-scrolls board') &&
-    source.browserVerifier.includes('drag-action near bottom column edge auto-scrolls column') &&
-    source.browserVerifier.includes('drop on archive action opens confirmation without immediate archive') &&
-    source.browserVerifier.includes('long press drag to another task reorders by task position') &&
-    source.browserVerifier.includes('drop on add-child action creates a child and opens details') &&
-    source.browserVerifier.includes('drop on complete action toggles task completed state') &&
-    source.browserVerifier.includes('workbench row long press enters mobile drag-action mode') &&
-    source.browserVerifier.includes('placed workbench row is tap-only and never enters mobile drag-action mode') &&
-    source.browserVerifier.includes('placed workbench long press must stay read-only for placement') &&
-    source.browserVerifier.includes('placed workbench quick tap should still open task details') &&
-    source.browserVerifier.includes('whole task surfaces use broker-owned touch arbitration without handles') &&
-    source.browserVerifier.includes('assertCompactMobileActionRail') &&
-    source.browserVerifier.includes('assertMobileContextMenuSuppressed') &&
-    source.browserVerifier.includes('should keep only the top mobile action rail when contextmenu is synthesized') &&
-    source.browserVerifier.includes('compact mobile action rail fits 320/390/430 without covering tasks'),
+  'touch checks cover held menu, cancellation, completion, archive and sorting',
+  ['menu must appear before release','rail.count()', "touch('Cancel')", '標示完成', '封存任務',
+    'qc-card-4', 'landscape', 'tablet', 'workbench', 'child', 'detail']
+    .every(term => touchVerifier.includes(term)) &&
+  source.browserVerifier.includes('former handle zone short pan scrolls the board') &&
+  source.browserVerifier.includes('drag-action near right viewport edge auto-scrolls board') &&
+  source.browserVerifier.includes('drag-action near bottom column edge auto-scrolls column'),
 );
 
 const failed = results.filter(result => !result.ok);

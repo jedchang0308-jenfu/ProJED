@@ -2,12 +2,11 @@ import React from 'react';
 import type { TaskStatus } from '../../types';
 import { isMobileTaskActionMode } from './taskDrag/taskGesturePolicy';
 import type {
-  MobileTaskAction,
   TaskDragSessionState,
   TaskDragSourceKind,
 } from './taskDrag/taskDragTypes';
 
-export type { MobileTaskAction, MobileTaskDropPosition } from './taskDrag/taskDragTypes';
+export type { MobileTaskDropPosition } from './taskDrag/taskDragTypes';
 export type MobileTaskActionState = TaskDragSessionState;
 
 export type MobileTaskActionContextValue = {
@@ -27,12 +26,10 @@ export type MobileTaskActionContextValue = {
     },
     event: React.TouchEvent,
     sourceKind?: TaskDragSourceKind,
-    onStationaryRelease?: () => void,
   ) => boolean;
   move: (event: React.TouchEvent) => void;
   end: (event: React.TouchEvent) => void;
   cancel: (event?: React.TouchEvent) => void;
-  activateAction: (action: MobileTaskAction) => void;
   isActive: (nodeId?: string, placementId?: string) => boolean;
 };
 

@@ -48,7 +48,6 @@ const stateToObservation = (state: TaskDragSessionState): TaskDragObservation =>
   targetBoardId: state.targetBoardId,
   targetWorkspaceId: state.targetWorkspaceId,
   targetSurfaceKind: state.targetSurfaceKind,
-  action: state.hoverAction,
   dropPosition: state.dropPosition,
   indicatorRect: state.dropIndicatorRect,
   indicatorAxis: state.dropIndicatorAxis,
@@ -76,7 +75,6 @@ const withoutTarget = (observation: TaskDragObservation): TaskDragObservation =>
   targetBoardId: null,
   targetWorkspaceId: null,
   targetSurfaceKind: null,
-  action: null,
   dropPosition: null,
   indicatorRect: null,
   indicatorAxis: null,
@@ -217,7 +215,6 @@ export const useTaskDragSession = (options: UseTaskDragSessionOptions) => {
     autoScrollFrameRef.current = window.requestAnimationFrame(tick);
   }, [applyState, hasTerminated, resolveObservation]);
 
-  const stationaryRelease = React.useRef<(() => void) | undefined>(undefined);
   const begin = React.useCallback<MobileTaskActionContextValue['begin']>((
     task: {
       id: string;
@@ -233,7 +230,6 @@ export const useTaskDragSession = (options: UseTaskDragSessionOptions) => {
     },
     event: React.TouchEvent,
     sourceKind: TaskDragSourceKind = 'kanban-card',
-    onStationaryRelease?: () => void,
   ) => {
     const permissions = dependenciesRef.current;
     if (task.placementKind === 'tracking_reference'
@@ -253,7 +249,6 @@ export const useTaskDragSession = (options: UseTaskDragSessionOptions) => {
     }
 
     useBoardStore.getState().setContextMenuState(null);
-    stationaryRelease.current = onStationaryRelease;
     onSessionBeginRef.current?.();
 
     const sessionId = createSessionId();
@@ -290,7 +285,6 @@ export const useTaskDragSession = (options: UseTaskDragSessionOptions) => {
       originX: point.x,
       originY: point.y,
       hasMoved: false,
-      hoverAction: null,
       hoverTargetId: null,
       hoverTargetPlacementId: null,
       targetBoardId: null,
@@ -330,6 +324,8 @@ export const useTaskDragSession = (options: UseTaskDragSessionOptions) => {
     recordTaskDragDebug({ type: 'move', sessionId: activeState.sessionId, nodeId: activeState.nodeId, point });
     const moved = activeState.hasMoved
       || Math.hypot(point.x - activeState.originX, point.y - activeState.originY) > 8;
+    if (!moved) return;
+    if (!activeState.hasMoved) useBoardStore.getState().setContextMenuState(null);
     const observation = resolveObservation(activeState, point);
     recordTaskDragDebug({
       type: 'observation',
@@ -343,8 +339,7 @@ export const useTaskDragSession = (options: UseTaskDragSessionOptions) => {
     });
     const nextState = observationToSessionState({ ...activeState, hasMoved: moved }, observation);
     applyState(nextState);
-    if (nextState.targetKind === 'mobile-action') stopAutoScroll();
-    else startAutoScroll(point);
+    startAutoScroll(point);
   }, [applyState, hasTerminated, resolveObservation, startAutoScroll, stopAutoScroll]);
 
   const move = React.useCallback<MobileTaskActionContextValue['move']>((event) => {
@@ -414,11 +409,10 @@ export const useTaskDragSession = (options: UseTaskDragSessionOptions) => {
     }
     applyState(null);
     recordTaskDragDebug({
-      type: observation.targetKind === 'mobile-action' ? 'end:action' : 'end:drop',
+      type: 'end:drop',
       sessionId: activeState.sessionId,
       nodeId: activeState.nodeId,
       targetKind: observation.targetKind,
-      action: observation.action,
       targetNodeId: observation.targetNodeId,
       targetSurfaceKind: observation.targetSurfaceKind,
       dropPosition: observation.dropPosition,
@@ -441,49 +435,12 @@ export const useTaskDragSession = (options: UseTaskDragSessionOptions) => {
   const endAtPoint = React.useCallback((point: { x: number; y: number } | null) => {
     const activeState = stateRef.current;
     if (!activeState || hasTerminated(activeState.sessionId)) return;
-    if (activeState.phase === 'armed') return;
-
     if (!activeState.hasMoved) {
-      stopAutoScroll();
-      const open = stationaryRelease.current;
-      if (open) {
-        stationaryRelease.current = undefined;
-        if (!markTerminated(activeState.sessionId)) return;
-        suppressCancelledTouchClickRef.current = true;
-        applyState(null);
-        open();
-        return;
-      }
-      const armedState: TaskDragSessionState = {
-        ...activeState,
-        phase: 'armed',
-        hoverAction: null,
-        hoverTargetId: null,
-        hoverTargetPlacementId: null,
-        targetBoardId: null,
-        targetWorkspaceId: null,
-        targetSurfaceKind: null,
-        targetKind: 'none',
-        dropPosition: null,
-        dropIndicatorRect: null,
-        dropIndicatorAxis: null,
-        originFieldRect: null,
-        lockedTargetRect: null,
-        pendingTargetId: null,
-        pendingSince: null,
-        lastStableAt: null,
-        childIntentPhase: 'none',
-        childTargetId: null,
-        childTargetTitle: null,
-        childDropIsOrigin: false,
-        childCandidateSince: null,
-        childPreviewRect: null,
-      };
-      recordTaskDragDebug({ type: 'end:armed', sessionId: activeState.sessionId, nodeId: activeState.nodeId });
-      applyState(armedState);
+      if (!markTerminated(activeState.sessionId)) return;
+      suppressCancelledTouchClickRef.current = true;
+      applyState(null);
       return;
     }
-
     if (!point) {
       void finish(activeState, withoutTarget(stateToObservation(activeState)));
       return;
@@ -532,6 +489,7 @@ export const useTaskDragSession = (options: UseTaskDragSessionOptions) => {
     if (!activeState) return;
     if (!markTerminated(activeState.sessionId)) return;
     suppressCancelledTouchClickRef.current = true;
+    if (!activeState.hasMoved) useBoardStore.getState().setContextMenuState(null);
     recordTaskDragDebug({ type: 'cancel:reset', reason, sessionId: activeState.sessionId, nodeId: activeState.nodeId });
     applyState(null);
   }, [applyState, markTerminated]);
@@ -543,18 +501,6 @@ export const useTaskDragSession = (options: UseTaskDragSessionOptions) => {
   const cancelForGestureConflict = React.useCallback(() => {
     cancelWithReason('multitouch');
   }, [cancelWithReason]);
-
-  const activateAction = React.useCallback<MobileTaskActionContextValue['activateAction']>((action) => {
-    const activeState = stateRef.current;
-    if (!activeState || hasTerminated(activeState.sessionId)) return;
-    const observation: TaskDragObservation = {
-      ...withoutTarget(stateToObservation(activeState)),
-      targetKind: 'mobile-action',
-      action,
-    };
-    recordTaskDragDebug({ type: 'click:action', sessionId: activeState.sessionId, nodeId: activeState.nodeId, action });
-    void finish(activeState, observation);
-  }, [finish, hasTerminated]);
 
   React.useEffect(() => {
     const handleMove = (event: TouchEvent) => move(event as unknown as React.TouchEvent);
@@ -594,11 +540,8 @@ export const useTaskDragSession = (options: UseTaskDragSessionOptions) => {
     const handleContextMenu = (event: MouseEvent) => {
       const activeState = stateRef.current;
       if (!activeState) return;
-      const target = event.target;
-      if (target instanceof Element && target.closest('[data-mobile-task-action-rail="true"]')) return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      useBoardStore.getState().setContextMenuState(null);
       recordTaskDragDebug({
         type: 'contextmenu:suppressed',
         sessionId: activeState.sessionId,
@@ -611,21 +554,6 @@ export const useTaskDragSession = (options: UseTaskDragSessionOptions) => {
       document.removeEventListener('contextmenu', handleContextMenu, true);
     };
   }, []);
-
-  React.useEffect(() => {
-    if (state?.phase !== 'armed') return undefined;
-    const dismissIfOutsideRail = (event: Event) => {
-      const target = event.target;
-      if (target instanceof Element && target.closest('[data-mobile-task-action-rail="true"]')) return;
-      cancelWithReason('armed-outside-tap');
-    };
-    document.addEventListener('pointerdown', dismissIfOutsideRail, true);
-    document.addEventListener('touchstart', dismissIfOutsideRail, true);
-    return () => {
-      document.removeEventListener('pointerdown', dismissIfOutsideRail, true);
-      document.removeEventListener('touchstart', dismissIfOutsideRail, true);
-    };
-  }, [cancelWithReason, state?.phase]);
 
   React.useEffect(() => {
     const handleTouchStart = (event: TouchEvent) => {
@@ -693,20 +621,18 @@ export const useTaskDragSession = (options: UseTaskDragSessionOptions) => {
     move,
     end,
     cancel,
-    activateAction,
     isActive: (nodeId?: string, placementId?: string) => {
       const activeState = stateRef.current;
       if (!activeState || activeState.phase !== 'dragging') return false;
       if (nodeId && activeState.nodeId !== nodeId) return false;
       return placementId ? activeState.source.placementId === placementId : true;
     },
-  }), [activateAction, begin, cancel, end, move, state]);
+  }), [begin, cancel, end, move, state]);
 
   return {
     state,
     contextValue,
     cancel,
     cancelForGestureConflict,
-    activateAction,
   };
 };

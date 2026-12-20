@@ -72,8 +72,8 @@ check('mobile engineering constants stay inside the targeting safety bounds',
   && targetingConstants.edgeScrollMaxStep <= 3,
 targetingConstants);
 
-check('task intent and action hit testing use the raw finger point',
-  source.target.indexOf("closest('[data-mobile-task-action]')") < source.target.indexOf('const intentPoint = getTaskIntentPoint(point)')
+check('task intent uses the raw finger point without shortcut targets',
+  !source.target.includes('[data-mobile-task-action]') && source.target.includes('const intentPoint = getTaskIntentPoint(point)')
   && source.target.includes('y: rawPoint.y'));
 
 check('mobile and desktop preview and commit use the same canonical outcome resolver',
@@ -160,11 +160,10 @@ check('release cannot fall back to a stale previous target',
 check('normal mobile touchend is not prevented without an active drag',
   /if \(stateRef\.current\?\.phase !== 'dragging'\) return;\r?\n\s+const point = readTaskTouchPoint\(event\);/.test(source.session));
 
-check('long press release arms a directly tappable action rail', hasAll(source.session, [
-  "phase: 'armed'", "type: 'end:armed'", 'activateAction', "cancelWithReason('armed-outside-tap')",
-]) && hasAll(source.presenter, [
-  'onClick={(event) => {', 'onAction(item.key)', 'data-mobile-task-action-rail-mode={state.phase}',
-]));
+check('long press shows one full menu before release, movement dismisses it', hasAll(source.session, [
+  'if (!moved) return;', 'if (!activeState.hasMoved) useBoardStore.getState().setContextMenuState(null)',
+]) && source.gestureSurface.includes('onOpenMenu?.({ x, y })')
+  && !source.presenter.includes('data-mobile-task-action-rail'));
 
 check('preview remains finger-coupled and preserves z-order',
   source.presenter.includes('MOBILE_PREVIEW_FINGER_CLEARANCE_PX')
@@ -173,7 +172,7 @@ check('preview remains finger-coupled and preserves z-order',
   && source.presenter.includes('overlayBaseZIndex = 80')
   && source.presenter.includes('zIndex: overlayBaseZIndex')
   && source.presenter.includes('zIndex: overlayBaseZIndex + 10')
-  && source.presenter.includes('zIndex: overlayBaseZIndex + 15'));
+  && !source.presenter.includes('data-mobile-task-action-rail'));
 
 check('mobile preview uses the same half-scale visual treatment as desktop', hasAll(source.presenter, [
   'TASK_DRAG_OVERLAY_SCALE',
@@ -226,7 +225,7 @@ check('browser verifier covers non-center raw-finger hit, single live indicator,
   'a checklist source origin must show one blue no-op title field and no insertion marker',
   'mobile card and column origins reuse the blue title-field feedback',
   'origin title field must fit the viewport',
-  'mobile action rail must take priority and clear origin feedback while hovered',
+  'dragging must dismiss the full menu without showing shortcuts',
   'card and column origin releases must be zero-write no-ops',
   'every kanban task level owns native selection before long press activates',
   '500ms and 8px gesture boundaries separate tap pan and drag',

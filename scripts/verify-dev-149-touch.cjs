@@ -86,11 +86,9 @@ async function run(browser, mobile) {
       const { x, y, width, height } = await el.boundingBox();
       await touch('Start', x + Math.min(width / 2, 99), y + Math.min(height / 2, 21));
       await page.waitForTimeout(640);
-      if (task) {
-        await rail.waitFor();
-        assert.ok((await rail.boundingBox()).y < 5);
-        await shot(name + '-rail');
-      }
+      assert.equal(await rail.count(), 0);
+      assert.ok(await menu.isVisible(), name + ' menu must appear before release');
+      if (task) await shot(name + '-held');
       await touch('End');
     } else await el.click({ button: 'right' });
     await menu.waitFor();
@@ -113,9 +111,9 @@ async function run(browser, mobile) {
     await press(loc('[data-task-drag-surface-kind="checklist-row"] [data-task-title-slot]'), 'child');
     const pos = await loc(card).boundingBox();
     await touch('Start', pos.x + 65, pos.y + 10);
-    await rail.waitFor();
+    await menu.waitFor();
     await touch('Cancel');
-    await rail.waitFor({ state: 'hidden' });
+    await menu.waitFor({ state: 'hidden' });
     assert.equal(await menu.isVisible(), false);
   }
   await hit(loc('[data-mode-switcher-trigger]'));
@@ -125,13 +123,13 @@ async function run(browser, mobile) {
   if (mobile) {
     const nodeState = () =>
       page.evaluate(() => JSON.parse(localStorage.getItem('projed-local-test.nodes')));
-    const drag = async (target, quick = false) => {
+    const drag = async (target) => {
       const source = loc('[data-goal-task-row][data-task-id="qc-card-1"] .task-title-text');
       const { x, y } = await source.boundingBox();
       await touch('Start', x + 15, y + 6);
-      await rail.waitFor();
+      await menu.waitFor();
       const dest = await target.boundingBox();
-      await touch('Move', dest.x + 16, dest.y + (quick ? 18 : dest.height - 4));
+      await touch('Move', dest.x + 16, dest.y + dest.height - 4);
       await page.waitForTimeout(160);
       await touch('End');
       await page.waitForTimeout(450);
@@ -142,13 +140,26 @@ async function run(browser, mobile) {
       );
     };
     let before = await nodeState();
-    await drag(loc('[data-mobile-task-action="toggle-complete"]'), true);
+    const archivePos = await row.boundingBox();
+    await touch('Start',archivePos.x+15,archivePos.y+6);
+    await menu.waitFor();
+    await touch('End');
+    await menu.getByText('封存任務',{exact:true}).tap();
+    await hit(loc('[data-global-dialog-decision-index="0"]'));
+    assert.deepEqual((await nodeState())['qc-card-1'],before['qc-card-1']);
+    const pos = await row.boundingBox();
+    await touch('Start',pos.x+15,pos.y+6);
+    await menu.waitFor();
+    await touch('End');
+    await menu.getByText('標示完成',{exact:true}).tap();
+    await menu.waitFor({state:'hidden'});
+    await page.waitForTimeout(400);
     let after = await nodeState();
     assert.notEqual(after['qc-card-1'].status, before['qc-card-1'].status);
     await drag(loc('[data-goal-task-row][data-task-id="qc-card-4"]'));
     let moved = await nodeState();
     assert.ok(moved['qc-card-1'].order > moved['qc-card-4'].order);
-    console.log('PASS list quick and reorder');
+    console.log('PASS full menu completion and reorder');
     await touch('Start', 106, 330);
     await touch('Move', 106, 200);
     await page.waitForTimeout(590);

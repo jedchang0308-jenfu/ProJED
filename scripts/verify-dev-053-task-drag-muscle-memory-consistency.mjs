@@ -46,7 +46,6 @@ assert(
     'export type TaskDragTargetKind =',
     "'workbench-unplaced-lane'",
     "'workbench-placed-lane'",
-    "'mobile-action'",
     "'none'",
     'export interface TaskDragObservation',
     'export interface TaskDragSessionState',
@@ -110,10 +109,9 @@ assert(
 );
 
 assert(
-  'target priority is centralized and includes action, task, unplaced lane, placed lane, none',
+  'target priority is centralized and includes task, unplaced lane, placed lane, none',
   includesAll(source.target, [
     'export const TASK_DRAG_TARGET_PRIORITY = [',
-    "'mobile-action'",
     "'task-position'",
     "'workbench-unplaced-lane'",
     "'workbench-placed-lane'",
@@ -148,7 +146,7 @@ assert(
   includesAll(source.presenter, [
     'data-mobile-drag-preview="true"',
     'data-mobile-drop-indicator="true"',
-    'data-mobile-task-action-rail="true"',
+    'data-touch-menu-held="true"',
   ]) &&
     !source.presenter.includes('useWbsStore') &&
     !source.presenter.includes('elementFromPoint') &&
@@ -160,7 +158,7 @@ assert(
   'committer revalidates against latest store state and batches placement or reorder writes',
   includesAll(source.commit, [
     'const state = useWbsStore.getState();',
-    'const latestNode = useWbsStore.getState().nodes[nodeId];',
+    'const draggedNode = state.nodes[observation.source.nodeId];',
     "noOp('workbench-placed-row-is-not-a-source')",
     'dependencies.batchUpdateNodes(updates, {',
     "label: '移動任務位置'",

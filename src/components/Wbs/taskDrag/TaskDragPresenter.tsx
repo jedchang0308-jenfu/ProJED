@@ -1,11 +1,10 @@
 import React from 'react';
 import { KanbanInsertionMarker } from '../KanbanInsertionMarker';
-import type { MobileTaskAction, TaskDragSessionState } from './taskDragTypes';
+import type { TaskDragSessionState } from './taskDragTypes';
 import { MOBILE_PREVIEW_FINGER_CLEARANCE_PX } from './taskDragTargetAdapter';
 import { taskDragSourceKindToSurfaceKind } from './taskDropIntent';
 import { TaskOriginTitleField } from './TaskOriginTitleField';
 import { TaskChildDropPreview } from './TaskChildDropPreview';
-import { getTaskActionDefinition } from '../../../interactions/task/taskActionCatalog';
 import {
   resolvePointerUpperRightOverlayPosition,
   TASK_DRAG_OVERLAY_SCALE,
@@ -17,65 +16,17 @@ const MOBILE_PREVIEW_HEIGHT_PX = 40;
 const MOBILE_PREVIEW_SAFE_TOP_PX = 48;
 const MOBILE_PREVIEW_SAFE_BOTTOM_PX = 8;
 const MOBILE_CHILD_PREVIEW_FINGER_CLEARANCE_PX = 16;
-const mobileActionLabel = (actionId: 'task.create-sibling' | 'task.create-child', fallback: string) => (
-  getTaskActionDefinition(actionId)?.label || fallback
-);
-
-const mobileActionItems: Array<{
-  key: MobileTaskAction;
-  label: string;
-  permission: 'edit' | 'create' | 'delete';
-  activeClassName: string;
-  idleClassName: string;
-}> = [
-  {
-    key: 'toggle-complete',
-    label: '標示完成',
-    permission: 'edit',
-    activeClassName: 'bg-emerald-500 text-white',
-    idleClassName: 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100',
-  },
-  {
-    key: 'add-sibling',
-    label: mobileActionLabel('task.create-sibling', '新增並列任務'),
-    permission: 'create',
-    activeClassName: 'bg-sky-500 text-white',
-    idleClassName: 'bg-sky-50 text-sky-700 hover:bg-sky-100',
-  },
-  {
-    key: 'add-child',
-    label: mobileActionLabel('task.create-child', '新增子任務'),
-    permission: 'create',
-    activeClassName: 'bg-indigo-500 text-white',
-    idleClassName: 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100',
-  },
-  {
-    key: 'archive',
-    label: '封存任務',
-    permission: 'delete',
-    activeClassName: 'bg-amber-500 text-white',
-    idleClassName: 'bg-amber-50 text-amber-700 hover:bg-amber-100',
-  },
-];
-
 interface TaskDragPresenterProps {
   state: TaskDragSessionState | null;
-  canEditTask: boolean;
-  canCreateTask: boolean;
-  canDeleteTask: boolean;
-  onAction: (action: MobileTaskAction) => void;
   overlayBaseZIndex?: number;
 }
 
 export const TaskDragPresenter: React.FC<TaskDragPresenterProps> = ({
   state,
-  canEditTask,
-  canCreateTask,
-  canDeleteTask,
-  onAction,
   overlayBaseZIndex = 80,
 }) => {
   if (!state) return null;
+  if (!state.hasMoved) return <span hidden data-touch-menu-held="true" />;
 
   const viewportWidth = typeof window === 'undefined' ? 390 : window.innerWidth;
   const viewportHeight = typeof window === 'undefined' ? 844 : window.innerHeight;
@@ -102,12 +53,6 @@ export const TaskDragPresenter: React.FC<TaskDragPresenterProps> = ({
     Math.max(MOBILE_PREVIEW_SAFE_TOP_PX, fingerPreviewTop),
   );
   const sourceSurfaceKind = taskDragSourceKindToSurfaceKind(state.source.kind);
-
-  const canUseAction = (permission: 'edit' | 'create' | 'delete') => {
-    if (permission === 'edit') return canEditTask;
-    if (permission === 'create') return canCreateTask;
-    return canDeleteTask;
-  };
 
   return (
     <>
@@ -209,43 +154,6 @@ export const TaskDragPresenter: React.FC<TaskDragPresenterProps> = ({
         </div>
       ) : null}
 
-      <div
-        className="fixed left-1/2 flex w-[calc(100vw-0.5rem)] max-w-[430px] -translate-x-1/2 gap-0 overflow-hidden rounded-md border border-slate-200 bg-white shadow-lg"
-        style={{ top: 'env(safe-area-inset-top, 0px)', zIndex: overlayBaseZIndex + 15 }}
-        data-mobile-task-action-rail="true"
-        data-mobile-task-action-rail-placement="top"
-        data-mobile-task-action-rail-mode={state.phase}
-      >
-        {mobileActionItems.map((item) => {
-          const active = state.hoverAction === item.key;
-          const label = item.key === 'toggle-complete' && state.status === 'completed'
-            ? '取消完成'
-            : item.label;
-          return (
-            <button
-              key={item.key}
-              type="button"
-              disabled={!canUseAction(item.permission)}
-              title={label}
-              aria-label={label}
-              onClick={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                onAction(item.key);
-              }}
-              className={`flex h-10 min-w-0 flex-1 touch-manipulation items-center justify-center border-r border-slate-200 px-1 text-center text-[12px] font-semibold leading-tight backdrop-blur transition last:border-r-0 ${
-                active ? item.activeClassName : item.idleClassName
-              } disabled:cursor-not-allowed disabled:opacity-35`}
-              data-mobile-task-action={item.key}
-              data-mobile-task-action-label={label}
-            >
-              <span className="block w-full min-w-0 truncate" data-mobile-task-action-text="true">
-                {label}
-              </span>
-            </button>
-          );
-        })}
-      </div>
     </>
   );
 };

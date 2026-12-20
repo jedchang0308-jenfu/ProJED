@@ -3,7 +3,7 @@
  * 設計意圖：支援桌面（滑鼠）和鍵盤無障礙操作。
  *
  * 【響應式政策】任務列、卡片、待辦清單列由整個任務 surface 承接拖曳。
- *   桌機使用 MouseSensor/KeyboardSensor，手機可見任務 surface 交由 compact action rail 長按流程處理。
+ *   桌機使用 MouseSensor/KeyboardSensor，手機可見任務 surface 交由 完整選單與拖曳 長按流程處理。
  *   感應器層會排除互動子元件，避免按鈕、輸入框、選單等操作誤觸拖曳。
  *
  * 【行內編輯保護】Smart*Sensor 集中式防禦：

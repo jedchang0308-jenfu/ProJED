@@ -3,7 +3,7 @@
  *
  * 設計意圖：
  *   手機端 task surface 採 pan-first: quick tap 開詳情、short pan 捲動、
- *   long press 進入 compact action rail / drag-action mode。
+ *   long press 進入 完整選單與拖曳模式。
  *
  *   此 Hook 透過「獨立計時器」識別長按行為：
  *   - touchstart：啟動長按計時器（預設 delay: 500ms）
@@ -11,7 +11,7 @@
  *   - touchend：在計時器觸發前放開手指，視為一般點擊，取消計時器
  *
  *   手機 task drag 由 dedicated long-press session 管理；使用者靜止長按 500ms，
- *   才會觸發 onLongPress 回調（compact action rail / drag-action mode）。
+ *   才會觸發 onLongPress 回調（完整選單與拖曳模式）。
  */
 
 import { useRef, useCallback, useEffect } from 'react';
@@ -37,14 +37,13 @@ interface LongPressHandlers {
 }
 
 export function useLongPress(
-  onLongPress: (e: React.TouchEvent) => void | (() => void),
+  onLongPress: (e: React.TouchEvent) => void,
   { delay = 500, tolerance = 8 }: UseLongPressOptions = {}
 ): LongPressHandlers {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suppressClickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const startPositionRef = useRef<{ x: number; y: number } | null>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
-  const releaseRef = useRef<void | (() => void)>(undefined);
   const triggeredRef = useRef(false);
   const suppressNextClickRef = useRef(false);
 
@@ -54,7 +53,6 @@ export function useLongPress(
       timerRef.current = null;
     }
     startPositionRef.current = null;
-    releaseRef.current = undefined;
     cleanupRef.current?.();
     cleanupRef.current = null;
   }, []);
@@ -102,12 +100,9 @@ export function useLongPress(
           suppressNextClickRef.current = false;
           suppressClickTimerRef.current = null;
         }, 700);
-        releaseRef.current = onLongPress(e);
-        // Once dragging starts, the shared drag session owns multi-touch cancellation.
-        if (!releaseRef.current) {
-          cleanupRef.current?.();
-          cleanupRef.current = null;
-        }
+        cleanupRef.current?.();
+        cleanupRef.current = null;
+        onLongPress(e);
       }, delay);
     },
     [cancel, onLongPress, delay]
@@ -136,7 +131,6 @@ export function useLongPress(
   const onTouchEnd = useCallback(
     (e: React.TouchEvent) => {
       if (triggeredRef.current) {
-        if (typeof releaseRef.current === "function") releaseRef.current();
         e.preventDefault();
         e.stopPropagation();
       }
