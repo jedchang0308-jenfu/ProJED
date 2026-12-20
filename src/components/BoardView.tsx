@@ -1303,7 +1303,7 @@ const BoardView = () => {
     const taskResultError = taskLoadError || taskFilterResultError;
     const filterProjection = useMemo(
         () => projectTaskFilterResults(
-            buildTaskFilterNodesWithTrackingReferences(Object.values(storeNodes), trackingReferences, activeBoardId || ''),
+            buildTaskFilterNodesWithTrackingReferences(storeNodes, trackingReferences, activeBoardId || ''),
             taskFilters,
             { boardId: activeBoardId },
         ),

@@ -40,7 +40,7 @@ export const activeTrackingReferences = (
  * ancestor remain active.  This mirrors the filter visibility rule and keeps
  * stale references from leaking a descendant of an archived source subtree.
  */
-export function createTaskVisibilityCheck(taskById: ReadonlyMap<string, TaskNode>) {
+export function createTaskVisibilityCheck(taskById: Pick<ReadonlyMap<string, TaskNode>, 'get'>) {
   const known = new Map<TaskNode, boolean>();
   return (task: TaskNode | null | undefined): boolean => {
     if (!task || task.isArchived) return false;
@@ -328,16 +328,19 @@ export const buildProjectionParentIndex = (tasks: readonly TaskNode[]) => tasks.
  * callers must continue to read and mutate the canonical task by taskId.
  */
 export const buildTaskFilterNodesWithTrackingReferences = (
-  tasks: readonly TaskNode[],
+  tasks: Readonly<Record<string, TaskNode>>,
   references: readonly TaskTrackingReference[],
   boardId: string,
 ) => {
-  const nodes = Object.fromEntries(tasks.map(task => [task.id, task])) as Record<string, TaskNode>;
-  const taskById = new Map(tasks.map(task => [task.id, task]));
+  const placements = activeTrackingReferences(references, undefined, boardId);
+  if (!placements.length) return tasks;
+  const nodes: Record<string, TaskNode> = Object.create(null);
+  for (const id of Object.keys(tasks)) nodes[id] = tasks[id];
+  const taskById = { get: (id: string) => Object.prototype.hasOwnProperty.call(tasks, id) ? tasks[id] : undefined };
   const isVisible = createTaskVisibilityCheck(taskById);
   const referenceById = new Map(activeTrackingReferences(references).map(reference => [reference.id, reference]));
 
-  activeTrackingReferences(references, undefined, boardId).forEach(reference => {
+  placements.forEach(reference => {
     const task = taskById.get(reference.taskId);
     if (!task || !isVisible(task) || task.boardId === boardId) return;
     const parentPlacementId = reference.parentPlacementId;

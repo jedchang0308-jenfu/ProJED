@@ -102,7 +102,9 @@ assert.notEqual(taskAProjection[0].placementId, taskAProjection[0].taskId, 'proj
 const hydratedCanonicalTasks = await service.listCanonicalTasksByIds?.('ws', ['task-a']);
 assert.equal(hydratedCanonicalTasks?.[0]?.id, 'task-a', 'provider hydration must return canonical task payload by taskId');
 
-const filterNodes = buildTaskFilterNodesWithTrackingReferences(tasks, [moved!], 'board-b');
+const canonicalNodes = Object.fromEntries(tasks.map(task => [task.id, task]));
+assert.equal(buildTaskFilterNodesWithTrackingReferences(canonicalNodes, [], 'board-b'), canonicalNodes);
+const filterNodes = buildTaskFilterNodesWithTrackingReferences(canonicalNodes, [moved!], 'board-b');
 assert.equal(filterNodes['task-a']?.boardId, 'board-b', 'cross-board filter projection must be board-local');
 assert.equal(filterNodes['task-a']?.parentId, null, 'root reference filter projection must stay root-local');
 assert.equal(tasks.find(task => task.id === 'task-a')?.boardId, 'board-a', 'filter projection must not mutate canonical task');

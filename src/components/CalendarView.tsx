@@ -167,9 +167,7 @@ function buildWeekSegments(flattenedItems, weeks) {
 
 
 const CalendarView = () => {
-    const {
-        activeBoardId,
-    } = useBoardStore();
+    const activeBoardId = useBoardStore(s => s.activeBoardId);
     const taskFilters = useTaskFilterStore(state => state.filters);
     const taskFilterResultError = useTaskFilterStore(selectTaskFilterResultError);
 

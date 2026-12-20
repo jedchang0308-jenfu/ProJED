@@ -36,8 +36,6 @@ type TaskFilterStoreActions = {
   clearAssigneeFilters: () => void;
   clearTagFilters: () => void;
   resetFilters: () => void;
-  reconcileAssigneeIds: (validIds: ReadonlySet<string>, preserveIds?: ReadonlySet<string>) => void;
-  reconcileTagIds: (validIds: ReadonlySet<string>) => void;
   refreshProjection: () => void;
 };
 
@@ -247,11 +245,6 @@ export const useTaskFilterStore = create<TaskFilterStoreState & TaskFilterStoreA
         redo: () => applyScopedFilters(scope, after, 'pending-upsert'),
       });
     },
-
-    // Saved IDs are snapshots and remain valid filter choices even when the
-    // current option source no longer enumerates them.
-    reconcileAssigneeIds: () => undefined,
-    reconcileTagIds: () => undefined,
 
     refreshProjection: () => set(state => ({ filters: normalizeTaskFilters(state.filters) })),
   };

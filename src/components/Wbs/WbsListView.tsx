@@ -34,7 +34,9 @@ export const WbsListView: React.FC<WbsListViewProps> = ({ boardId }) => {
   // 從全域 Store 取出顯示狀態
   const showDependencies = useBoardStore(s => s.showDependencies);
   const showStartDate = useBoardStore(s => s.showStartDate);
-  const { dependencies, addDependency, trackingReferences, moveTrackingReference } = useWbsStore();
+  const dependencies = useWbsStore(s => s.dependencies);
+  const trackingReferences = useWbsStore(s => s.trackingReferences);
+  const { addDependency, moveTrackingReference } = useWbsStore.getState();
   const { canCreateTask, canMoveTask, canManageTaskReference, canCreateDependency } = useBoardPermissions();
 
   // DnD 狀態
@@ -158,7 +160,7 @@ export const WbsListView: React.FC<WbsListViewProps> = ({ boardId }) => {
   const taskResultError = taskLoadError || taskFilterResultError;
   const filterProjection = React.useMemo(
     () => projectTaskFilterResults(
-      buildTaskFilterNodesWithTrackingReferences(Object.values(nodes), trackingReferences, boardId),
+      buildTaskFilterNodesWithTrackingReferences(nodes, trackingReferences, boardId),
       taskFilters,
       { boardId },
     ),

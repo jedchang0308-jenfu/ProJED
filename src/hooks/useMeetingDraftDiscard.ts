@@ -8,7 +8,8 @@ import { getRecordDraftSignature } from '../utils/meetingRecordWorkflow';
 
 export const useMeetingDraftDiscard = () => {
   const userId = useAuthStore(state => state.user?.uid ?? null);
-  const { activeWorkspaceId, activeBoardId } = useBoardStore();
+  const activeWorkspaceId = useBoardStore(s => s.activeWorkspaceId);
+  const activeBoardId = useBoardStore(s => s.activeBoardId);
   const draft = useRecordStore(state => state.draft);
   const isMeetingMode = useRecordStore(state => state.isMeetingMode);
   const meetingActivities = useRecordStore(state => state.meetingActivities);

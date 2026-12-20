@@ -170,7 +170,8 @@ const SharedTaskSidebar = ({
     listRef,
     rowHeight = COMPACT_DIMENSIONS.taskRowHeight
 }: SharedTaskSidebarProps) => {
-    const { activeWorkspaceId, activeBoardId } = useBoardStore();
+    const activeWorkspaceId = useBoardStore(s => s.activeWorkspaceId);
+    const activeBoardId = useBoardStore(s => s.activeBoardId);
     const { canCreateTask, canMoveTask, canManageTaskReference } = useBoardPermissions();
     const moveTrackingReference = useWbsStore(s => s.moveTrackingReference);
 

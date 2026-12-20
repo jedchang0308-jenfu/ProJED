@@ -1080,7 +1080,7 @@ const GoalView: React.FC<GoalViewProps> = ({ boardId }) => {
 
   const filterProjection = React.useMemo(
     () => projectTaskFilterResults(
-      buildTaskFilterNodesWithTrackingReferences(Object.values(nodes), references, boardId),
+      buildTaskFilterNodesWithTrackingReferences(nodes, references, boardId),
       taskFilters,
       { boardId },
     ),

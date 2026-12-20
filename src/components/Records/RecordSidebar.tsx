@@ -642,7 +642,8 @@ const RecordSidebar: React.FC = () => {
   );
   const boardMembers = useMemberStore(state => state.boardMembers);
   const tags = useTagStore(state => state.tags);
-  const { activeWorkspaceId, activeBoardId } = useBoardStore();
+  const activeWorkspaceId = useBoardStore(s => s.activeWorkspaceId);
+  const activeBoardId = useBoardStore(s => s.activeBoardId);
   const guardRecordDraft = useRecordDraftGuard();
   const { canDiscard: canDiscardMeetingDraft, discard: discardMeetingDraft } = useMeetingDraftDiscard();
   const { isMeetingRecordUnavailable } = useMeetingRecordAvailability();

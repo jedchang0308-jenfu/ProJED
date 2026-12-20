@@ -20,11 +20,9 @@ const DEFAULT_GRID_START = dayjs().startOf('year');
 const FULLY_EXPANDED = new Set<string>();
 
 const GanttView = () => {
-    const {
-        activeBoardId,
-        activeWorkspaceId,
-        showDependencies,
-    } = useBoardStore();
+    const activeBoardId = useBoardStore(s => s.activeBoardId);
+    const activeWorkspaceId = useBoardStore(s => s.activeWorkspaceId);
+    const showDependencies = useBoardStore(s => s.showDependencies);
     const taskFilters = useTaskFilterStore(state => state.filters);
     const taskFilterResultError = useTaskFilterStore(selectTaskFilterResultError);
 
