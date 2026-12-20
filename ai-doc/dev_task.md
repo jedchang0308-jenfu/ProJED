@@ -1,5 +1,9 @@
 # ProJet Dev Task Control Board
 
+## DEV-149 看板入口與觸控選單
+
+已完成本機開發與模擬驗證，待畫面確認，尚未發布。見 [桌機與手機操作規格](specs/SPEC-149-board-touch-actions.md)。
+
 <a id="dev-148-projet"></a>
 
 ## DEV-148 ProJet 全系統更名與相容遷移

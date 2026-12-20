@@ -12,7 +12,14 @@ import { AddBoardButton } from './BoardChoices';
 const HomeView = () => {
     const { workspaces, removeBoard, switchBoard } = useBoardStore();
 
+    const ready = useBoardStore(state => state.workspaceLoadStatus === 'ready');
     const choices = boardChoices(workspaces);
+    if (!choices.length) return (
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-5 rounded-xl bg-slate-50 p-6">
+        {ready && <h2 className="text-xl font-semibold text-slate-800">目前沒有可用的看板</h2>}
+        <AddBoardButton primary />
+      </div>
+    );
     return (
         <div className="flex-1 overflow-y-auto p-4 sm:p-8">
           <div className="mx-auto max-w-5xl space-y-3">
@@ -56,7 +63,6 @@ const HomeView = () => {
                 </div>
               ))}
             </div>
-            {!choices.length && <p className="text-sm text-slate-500">目前沒有可用的看板</p>}
             <AddBoardButton />
           </div>
         </div>

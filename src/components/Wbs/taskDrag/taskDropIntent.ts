@@ -348,7 +348,7 @@ export const taskDragSourceKindToSurfaceKind = (
   sourceKind: string,
 ): TaskDropSurfaceKind | null => {
   if (sourceKind === 'column-header' || sourceKind === 'wbs-column') return 'column-header';
-  if (sourceKind === 'kanban-card' || sourceKind === 'wbs-card') return 'kanban-card';
+  if (sourceKind === 'kanban-card' || sourceKind === 'wbs-card' || sourceKind === 'wbs-list-row') return 'kanban-card';
   if (sourceKind === 'checklist-row' || sourceKind === 'wbs-checklist') return 'checklist-row';
   if (sourceKind === 'workbench-unplaced-row') return 'workbench-unplaced-row';
   return null;

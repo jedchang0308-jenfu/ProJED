@@ -62,7 +62,6 @@ import { CLOSE_PANEL_EVENT, OPEN_PANEL_EVENT, TOGGLE_PANEL_EVENT } from './taskW
 import { TaskDateBadge } from './Wbs/TaskDateBadge';
 import { TaskDescriptionIndicator } from './TaskDescriptionIndicator';
 import { KanbanInsertionMarker } from './Wbs/KanbanInsertionMarker';
-import { isMobileTaskActionMode } from './Wbs/mobileTaskActionContext';
 import { useTaskGestureSurface } from './Wbs/taskDrag/useTaskGestureSurface';
 import TaskConditionFilterControls from './ui/TaskConditionFilterControls';
 import { getTaskFilterTriggerClass, taskFilterFieldClass } from './ui/taskConditionFilterStyles';
@@ -297,7 +296,6 @@ const WorkbenchTaskRow: React.FC<WorkbenchTaskRowProps> = ({
   const handleContextMenu = (event: React.MouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
-    if (isMobileTaskActionMode()) return;
     void interactionBinding.openMenu({ x: event.clientX, y: event.clientY });
   };
   const renderWorkbenchTaskRow = ({
@@ -430,11 +428,7 @@ const WorkbenchUnplacedDragCard: React.FC<WorkbenchDragCardProps> = ({
     },
     sourceKind: 'workbench-unplaced-row',
     mobileActionEnabled: true,
-    onNonMobileLongPress: (event) => {
-      event.preventDefault();
-      const touch = event.touches[0];
-      void interactionBinding.openMenu({ x: touch.clientX, y: touch.clientY });
-    },
+    onOpenMenu: point => { void interactionBinding.openMenu(point); },
   });
   const interactionBinding = useTaskInteractionBinding({
     taskId: canonicalTaskId,
@@ -487,8 +481,17 @@ const WorkbenchPlacedReadOnlyCard: React.FC<WorkbenchDragCardProps> = ({
   surface = 'all-tasks',
   hierarchyDepth = 0,
 }) => {
+  const binding = useTaskInteractionBinding({
+    taskId: task.canonicalTaskId || task.id,
+    title: task.title,
+    trackingReferenceId: task.trackingReferenceId,
+    surfaceId: 'task-workbench.placed-row',
+    origin: 'task-workbench',
+    nodeRole: task.nodeType || 'task',
+  });
   const taskGesture = useTaskGestureSurface({
     task,
+    onOpenMenu: point => { void binding.openMenu(point); },
     sourceKind: null,
     mobileActionEnabled: false,
   });

@@ -29,7 +29,7 @@ interface UseTaskGestureSurfaceOptions {
   sourceKind: TaskDragSourceKind | null;
   mobileActionEnabled?: boolean;
   disabled?: boolean;
-  onNonMobileLongPress?: (event: React.TouchEvent) => void;
+  onOpenMenu?: (position: { x: number; y: number }) => void;
 }
 
 export const useTaskGestureSurface = ({
@@ -37,7 +37,7 @@ export const useTaskGestureSurface = ({
   sourceKind,
   mobileActionEnabled = true,
   disabled = false,
-  onNonMobileLongPress,
+  onOpenMenu,
 }: UseTaskGestureSurfaceOptions) => {
   const mobileTaskAction = React.useContext(MobileTaskActionContext);
   const touchTapGuard = useTouchTapGuard({ threshold: TASK_GESTURE_PAN_TOLERANCE_PX });
@@ -66,12 +66,13 @@ export const useTaskGestureSurface = ({
     // A real TouchEvent owns the mobile drag-action path regardless of viewport
     // width. Viewport width is a layout concern and must not turn a tablet or a
     // landscape phone long press into the desktop context-menu fallback.
+    const { clientX: x, clientY: y } = event.touches[0];
+    const open = onOpenMenu ? () => onOpenMenu({ x, y }) : undefined;
     if (mobileActionEnabled && sourceKind) {
-      mobileTaskAction?.begin(task, event, sourceKind);
-      return;
+      if (mobileTaskAction?.begin(task, event, sourceKind, open)) return;
     }
-    onNonMobileLongPress?.(event);
-  }, [interactionDisabled, mobileActionEnabled, mobileTaskAction, onNonMobileLongPress, sourceKind, task]);
+    return open;
+  }, [interactionDisabled, mobileActionEnabled, mobileTaskAction, onOpenMenu, sourceKind, task]);
 
   const longPressHandlers = useLongPress(handleLongPress, {
     delay: TASK_GESTURE_LONG_PRESS_MS,
@@ -79,7 +80,7 @@ export const useTaskGestureSurface = ({
   });
   const shouldBindLongPress = !interactionDisabled && canUseTaskSurfaceLongPress({
     mobileActionEnabled,
-    hasFallback: Boolean(onNonMobileLongPress),
+    hasFallback: Boolean(onOpenMenu),
   });
 
   const handlers = React.useMemo(() => ({
@@ -140,7 +141,7 @@ export const useTaskGestureSurface = ({
     },
     onMouseDownCapture: shouldBindLongPress ? longPressHandlers.onMouseDownCapture : undefined,
     onContextMenuCapture: shouldBindLongPress ? (event: React.MouseEvent) => {
-      if (isMobileTaskActionMode()) {
+      if ((event.nativeEvent as PointerEvent).pointerType === 'touch') {
         event.preventDefault();
         event.stopPropagation();
         return;

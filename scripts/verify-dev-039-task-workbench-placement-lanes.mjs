@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 
 const files = {
   placement: 'src/features/taskWorkbench/placement.ts',
+  legacyInbox: 'src/features/taskWorkbench/legacyInboxMigration.ts',
   taskDateBadge: 'src/components/Wbs/TaskDateBadge.tsx',
   taskWorkbench: 'src/components/TaskWorkbenchPanel.tsx',
   indexCss: 'src/index.css',
@@ -244,7 +245,10 @@ assert(
 assert(
   'Task Workbench migrates legacy unclassified inbox items into task-equivalent unplaced cards',
   (source.taskWorkbench.includes('loadTaskWorkbenchUnplacedTasks') || source.taskWorkbench.includes('readTaskWorkbenchUnplacedTasks')) &&
-    source.taskWorkbench.includes('getUnclassifiedItems(inboxItems)') &&
+    source.taskWorkbench.includes('selectOwnedLegacyInboxItems(inboxItems, accountId)') &&
+    source.legacyInbox.includes('item.createdBy === accountId') &&
+    source.legacyInbox.includes("item.captureStatus === 'untriaged'") &&
+    source.legacyInbox.includes('!item.promotedTaskNodeId') &&
     source.taskWorkbench.includes('createUnplacedTaskNodeFromInboxItem') &&
     source.taskWorkbench.includes('markInboxPromoted') &&
     source.taskWorkbench.includes('createNewUnplacedTaskNode') &&

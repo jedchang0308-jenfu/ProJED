@@ -17,6 +17,7 @@ import { TaskDragPresenter } from './Wbs/taskDrag/TaskDragPresenter';
 import { MobileTaskActionContext } from './Wbs/mobileTaskActionContext';
 import { KanbanInsertionMarker } from './Wbs/KanbanInsertionMarker';
 import { TaskDetailSectionAction, TaskDetailSectionActions, TaskDetailSectionHeader } from './TaskDetailSectionHeader';
+import { useTaskGestureSurface } from './Wbs/taskDrag/useTaskGestureSurface';
 import { useTaskInteractionBinding } from '../interactions/task/useTaskInteractionBinding';
 import { TaskInteractionScope } from '../interactions/task/TaskInteractionScope';
 
@@ -50,9 +51,15 @@ const TaskMapTaskRow = ({ task, trackingReference, children, ...props }: TaskMap
     },
   });
 
+  const gesture = useTaskGestureSurface({
+    task, sourceKind: null, mobileActionEnabled: false,
+    onOpenMenu: point => { void interaction.openMenu(point); },
+  });
   return (
     <div
       {...props}
+      {...gesture.handlers}
+      data-task-touch-gesture-surface="true"
       tabIndex={0}
       data-task-id={task.id}
       data-task-placement-id={placementId}

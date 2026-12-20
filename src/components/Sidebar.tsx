@@ -8,6 +8,7 @@ import { toast } from '../store/useToastStore';
 import { markLeftPanelClosed, markLeftPanelOpened } from '../utils/leftPanelEscapeStack';
 import { usePanelPreview } from './panelPreviewContext';
 import './WorkspacePicker.css';
+import { useLongPress } from '../hooks/useLongPress';
 import { boardChoices } from './boardOptions';
 import { AddBoardButton } from './BoardChoices';
 import { isHttpBackend } from '../services/dataBackend';
@@ -56,7 +57,7 @@ const Sidebar = () => {
   const [newWorkspaceError, setNewWorkspaceError] = React.useState('');
   const [isCreatingWorkspace, setIsCreatingWorkspace] = React.useState(false);
   const isSettingsScopeView = SETTINGS_SCOPE_VIEWS.includes(currentView);
-  const { canCreateBoard, canEditBoardSettings } = useBoardPermissions();
+  const { canEditBoardSettings } = useBoardPermissions();
   const guardRecordDraft = useRecordDraftGuard();
 
   React.useEffect(() => {
@@ -160,7 +161,6 @@ const Sidebar = () => {
 
   const handleBoardContextMenu = (event, workspace, board) => {
     event.preventDefault();
-    if (!canCreateBoard && !canEditBoardSettings) return;
     setContextMenuState({
       kind: 'board',
       isOpen: true,
@@ -172,6 +172,21 @@ const Sidebar = () => {
     });
   };
 
+  const press = useLongPress(event => {
+    const row = event.target.closest('[data-menu-workspace]');
+    const ws = workspaces.find(item => item.id === row?.dataset.menuWorkspace);
+    if (!ws) return;
+    const board = ws.boards.find(item => item.id === row.dataset.menuBoard);
+    const { clientX, clientY } = event.touches[0];
+    return () => {
+      if (!row.isConnected) return;
+      setContextMenuState({
+        isOpen: true, x: clientX, y: clientY, workspaceId: ws.id,
+        ...(board ? { kind: 'board', boardId: board.id, title: board.title }
+          : { kind: 'workspace', title: ws.title }),
+      });
+    };
+  });
   const openCreateWorkspaceDialog = React.useCallback(() => {
     setNewWorkspaceTitle('');
     setNewWorkspaceError('');
@@ -248,6 +263,8 @@ const Sidebar = () => {
         key={JSON.stringify([ws.id, board.id])}
         role="button"
         tabIndex={0}
+        data-menu-workspace={ws.id}
+        data-menu-board={board.id}
         data-sidebar-board-row="true"
         data-sidebar-current-settings-project={isSettingsScopeView && isCurrentBoard ? 'true' : undefined}
         title={boardItemTitle}
@@ -370,6 +387,16 @@ const Sidebar = () => {
         <div
           className="min-h-0 flex-auto overflow-y-auto bg-slate-50 p-2 sm:p-3"
           onContextMenu={managingWorkspaces ? handleSidebarContextMenu : undefined}
+          {...press}
+          onTouchStart={event => {
+            if (!event.target.closest('button,input,textarea,select,a,[contenteditable]') && event.target.closest('[data-menu-workspace]')) press.onTouchStart(event);
+          }}
+          onContextMenuCapture={event => {
+            if (event.nativeEvent.pointerType === 'touch' && event.target.closest('[data-menu-workspace]')) {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+          }}
           data-sidebar-workspace-list="true"
         >
           {!managingWorkspaces ? (
@@ -386,7 +413,7 @@ const Sidebar = () => {
                 data-sidebar-workspace-group="true"
               >
                 <div
-                  className="workspace-heading"
+                  className="workspace-heading" data-menu-workspace={ws.id}
                   onContextMenu={(event) => handleWorkspaceContextMenu(event, ws)}
                 >
                   <span className="workspace-number" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>

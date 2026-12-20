@@ -27,6 +27,7 @@ export type MobileTaskActionContextValue = {
     },
     event: React.TouchEvent,
     sourceKind?: TaskDragSourceKind,
+    onStationaryRelease?: () => void,
   ) => boolean;
   move: (event: React.TouchEvent) => void;
   end: (event: React.TouchEvent) => void;

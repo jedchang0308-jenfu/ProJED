@@ -38,6 +38,9 @@ import { taskStatusTitleClass } from './ui/taskStatusStyles';
 import { TaskListNameRow } from './Wbs/TaskListNameRow';
 import { taskViewFrameClassName } from './ui/compactTokens';
 import MeetingQuickNoteRows from './TaskNotes/MeetingQuickNoteRows';
+import { TaskDragPresenter } from './Wbs/taskDrag/TaskDragPresenter';
+import { useTaskDragSession } from './Wbs/taskDrag/useTaskDragSession';
+import { MobileTaskActionContext } from './Wbs/mobileTaskActionContext';
 import { useTaskPlacementController } from './Wbs/useTaskPlacementController';
 import { useTableDependencySelection } from './Wbs/useTableDependencySelection';
 import { useBoardPermissions } from '../hooks/useBoardPermissions';
@@ -601,6 +604,7 @@ const GoalRow: React.FC<{
     reference: node.reference,
     surfaceId: 'goal.row',
     sortableType: 'goal-row',
+    sourceKind: 'wbs-list-row',
     origin: 'mode-primary',
     interactionDisabled: Boolean(dependency.selection),
   });
@@ -658,6 +662,8 @@ const GoalRow: React.FC<{
     ...attributes,
     'aria-disabled': dependency.selection ? true : undefined,
     ...pointerDragListeners,
+    ...placementController.taskGesture.handlers,
+    'data-task-touch-gesture-surface': 'true',
     onKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => {
       if (event.nativeEvent.isComposing) return;
       if (event.key === ' ' && event.shiftKey) sortableKeyDown?.(event);
@@ -713,6 +719,9 @@ const GoalRow: React.FC<{
         }
       }}
       data-goal-task-row="true"
+      data-mobile-drop-target={node.id}
+      data-task-drop-surface-kind="kanban-card"
+      data-touch-active={placementController.taskGesture.isActive || undefined}
       data-goal-task-row-id={node.rowId}
       data-task-placement-kind={node.reference ? 'tracking-reference' : 'primary'}
       data-task-placement-id={placementController.placementId}
@@ -935,7 +944,19 @@ const GoalView: React.FC<GoalViewProps> = ({ boardId }) => {
   const loadRecords = useRecordStore(state => state.loadRecords);
   const showStartDatePreference = useBoardStore(state => state.showStartDate);
   const showTags = useBoardStore(state => state.showTags);
-  const { canMoveTask, canEditTask, canCreateTask, canCreateDependency, canManageTaskReference } = useBoardPermissions();
+  const { canMoveTask, canEditTask, canCreateTask, canCreateDependency, canManageTaskReference, canDeleteTask } = useBoardPermissions();
+  const scrollSurfaceRef = React.useRef<HTMLDivElement>(null);
+  const actions = useWbsStore.getState();
+  const touch = useTaskDragSession({
+    activeBoardId: boardId, activeWorkspaceId, scrollSurfaceRef,
+    canMoveTask, canEditTask, canCreateTask, canDeleteTask, canManageTaskReference,
+    addNode: actions.addNode, updateNode: actions.updateNode, batchUpdateNodes,
+    commitTaskPlacementCommand: actions.commitTaskPlacementCommand,
+    archiveNode: actions.archiveNode, moveTrackingReference,
+    stageTrackingReference: actions.stageTrackingReference,
+    placeStagedTrackingReference: actions.placeStagedTrackingReference,
+    recalculateAncestorStatus,
+  });
   const dependency = useTableDependencySelection(boardId, canCreateDependency);
   const [hoveredDependencyId, setHoveredDependencyId] = React.useState<string | null>(null);
   const [pinnedDependencyId, setPinnedDependencyId] = React.useState<string | null>(null);
@@ -1430,7 +1451,8 @@ const GoalView: React.FC<GoalViewProps> = ({ boardId }) => {
     ? (goalChildIsArmed ? goalDropPreview.childTreePreview : goalDropPreview.standardTreePreview)
     : null;
   return (
-    <div className={`flex h-full min-h-0 flex-col overflow-auto bg-slate-50 ${taskViewFrameClassName}`} data-goal-view="true" data-goal-record-state={meetingStatus} onClickCapture={clearPinnedDependencyOnOtherClick}>
+    <MobileTaskActionContext.Provider value={touch.contextValue}>
+    <div ref={scrollSurfaceRef} className={`flex h-full min-h-0 flex-col overflow-auto bg-slate-50 ${taskViewFrameClassName}`} data-goal-view="true" data-goal-record-state={meetingStatus} onClickCapture={clearPinnedDependencyOnOtherClick}>
       {hasNoTasks ? (
         <div className="mx-3 flex min-h-[220px] flex-col items-center justify-center gap-3 rounded-md border border-dashed border-slate-300 bg-white p-6 text-sm text-slate-500 sm:mx-5">
           <span>目前沒有任務</span>
@@ -1653,6 +1675,11 @@ const GoalView: React.FC<GoalViewProps> = ({ boardId }) => {
         />
       ) : null}
     </div>
+    <TaskDragPresenter state={touch.state} onAction={touch.activateAction}
+      canEditTask={touch.state?.source.canEditCanonicalTask ?? canEditTask}
+      canCreateTask={touch.state?.source.canCreateCanonicalTask ?? canCreateTask}
+      canDeleteTask={touch.state?.source.canDeleteCanonicalTask ?? canDeleteTask} />
+    </MobileTaskActionContext.Provider>
   );
 };
 

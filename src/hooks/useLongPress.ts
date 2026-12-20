@@ -37,12 +37,14 @@ interface LongPressHandlers {
 }
 
 export function useLongPress(
-  onLongPress: (e: React.TouchEvent) => void,
+  onLongPress: (e: React.TouchEvent) => void | (() => void),
   { delay = 500, tolerance = 8 }: UseLongPressOptions = {}
 ): LongPressHandlers {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suppressClickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const startPositionRef = useRef<{ x: number; y: number } | null>(null);
+  const cleanupRef = useRef<(() => void) | null>(null);
+  const releaseRef = useRef<void | (() => void)>(undefined);
   const triggeredRef = useRef(false);
   const suppressNextClickRef = useRef(false);
 
@@ -52,10 +54,14 @@ export function useLongPress(
       timerRef.current = null;
     }
     startPositionRef.current = null;
+    releaseRef.current = undefined;
+    cleanupRef.current?.();
+    cleanupRef.current = null;
   }, []);
 
   useEffect(() => {
     return () => {
+      cleanupRef.current?.();
       if (timerRef.current) {
         clearTimeout(timerRef.current);
       }
@@ -67,13 +73,20 @@ export function useLongPress(
 
   const onTouchStart = useCallback(
     (e: React.TouchEvent) => {
+      cancel();
       triggeredRef.current = false;
+      suppressNextClickRef.current = false;
       if (e.touches.length !== 1 || document.body.hasAttribute('data-kanban-pinch-active')) {
         cancel();
         return;
       }
       const touch = e.touches[0];
       startPositionRef.current = { x: touch.clientX, y: touch.clientY };
+      const abortOnSecondFinger = (event: TouchEvent) => {
+        if (event.touches.length > 1) cancel();
+      };
+      window.addEventListener('touchstart', abortOnSecondFinger, true);
+      cleanupRef.current = () => window.removeEventListener('touchstart', abortOnSecondFinger, true);
 
       timerRef.current = setTimeout(() => {
         if (document.body.hasAttribute('data-kanban-pinch-active')) {
@@ -89,7 +102,12 @@ export function useLongPress(
           suppressNextClickRef.current = false;
           suppressClickTimerRef.current = null;
         }, 700);
-        onLongPress(e);
+        releaseRef.current = onLongPress(e);
+        // Once dragging starts, the shared drag session owns multi-touch cancellation.
+        if (!releaseRef.current) {
+          cleanupRef.current?.();
+          cleanupRef.current = null;
+        }
       }, delay);
     },
     [cancel, onLongPress, delay]
@@ -118,6 +136,7 @@ export function useLongPress(
   const onTouchEnd = useCallback(
     (e: React.TouchEvent) => {
       if (triggeredRef.current) {
+        if (typeof releaseRef.current === "function") releaseRef.current();
         e.preventDefault();
         e.stopPropagation();
       }
@@ -145,7 +164,7 @@ export function useLongPress(
 
   const onPointerUp = useCallback(
     (e: React.PointerEvent) => {
-      if (e.pointerType === 'touch') cancel();
+      if (e.pointerType === 'touch' && (e.type === 'pointercancel' || !triggeredRef.current)) cancel();
     },
     [cancel]
   );

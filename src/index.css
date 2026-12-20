@@ -2386,3 +2386,26 @@ body[data-kanban-mouse-pan-active="true"] * {
 @media (pointer: coarse) {
   .goal-task-width-handle { width: 20px; }
 }
+
+[data-menu-workspace] {
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+[data-goal-task-row][data-touch-active] > th {
+  box-shadow: inset 0 0 0 2px #0d9488;
+}
+.touch-menu-title { display: none; }
+@media (max-width: 768px), (pointer: coarse) {
+  .touch-menu-title { display: block; }
+  .context-menu-backdrop { background: rgb(15 23 42 / 32%); }
+  [data-global-context-menu="true"] {
+    inset: auto 0 0 !important;
+    width: min(100%, 32rem);
+    margin-inline: auto;
+    max-height: 80dvh !important;
+    border-radius: 1rem 1rem 0 0;
+    padding: .75rem .5rem max(.75rem, env(safe-area-inset-bottom));
+    font-size: 1rem;
+  }
+  [data-global-context-menu="true"] button { min-height: 44px; }
+}

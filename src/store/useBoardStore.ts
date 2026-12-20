@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { toast } from './useToastStore';
 import { readNavigation, writeNavigation } from '../utils/proJetPreferences';
 import { create } from 'zustand';
 import useAuthStore from './useAuthStore';
@@ -567,6 +568,7 @@ const useBoardStore = create<BoardStore>()(
                 })
                 .catch((error) => {
                     console.error('[useBoardStore] Board create failed:', error);
+                    toast.error('無法確認看板建立結果，請重新整理後確認。');
                     set((state) => {
                         const isActivePendingBoard = state.activeBoardId === tempId;
                         const shouldClearPendingTitle = state.pendingBoardTitleEdit?.boardId === tempId;

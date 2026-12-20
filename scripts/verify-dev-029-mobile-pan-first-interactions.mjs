@@ -164,7 +164,7 @@ assert(
 );
 
 assert(
-  'mobile compact drag-action mode replaces mobile full task menu',
+  'mobile top rail owns dragging and stationary release opens the full task menu',
   source.mobileTaskActionContext.includes('MobileTaskActionContext') &&
     source.taskGesturePolicy.includes('window.innerWidth <= 768') &&
     source.boardView.includes('<TaskDragPresenter') &&
@@ -200,9 +200,12 @@ assert(
     source.taskChecklistTree.includes('useTaskPlacementController') &&
     source.kanbanColumn.includes("'data-task-drag-surface-kind': 'kanban-column-header'") &&
     source.kanbanColumn.includes('useTaskPlacementController') &&
-    source.taskGestureSurface.includes('mobileTaskAction?.begin(task, event, sourceKind)') &&
+    source.taskGestureSurface.includes('mobileTaskAction?.begin(task, event, sourceKind, open)') &&
+    source.taskGestureSurface.includes('onOpenMenu({ x, y })') &&
+    source.taskDragSession.includes('if (!activeState.hasMoved)') &&
+    source.taskDragSession.includes('const open = stationaryRelease.current') &&
     source.taskGestureSurface.includes('onContextMenuCapture: shouldBindLongPress ? (event: React.MouseEvent) => {') &&
-    source.taskGestureSurface.includes('if (isMobileTaskActionMode())') &&
+    source.taskGestureSurface.includes("pointerType === 'touch'") &&
     source.taskGestureSurface.includes('event.stopPropagation();') &&
     source.taskDragSession.includes("document.addEventListener('contextmenu', handleContextMenu, true)") &&
     source.taskDragSession.includes("type: 'contextmenu:suppressed'") &&

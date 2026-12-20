@@ -227,7 +227,7 @@ async (page) => {
     return { menuOpened: true, workbenchOpened: true, screenshotPath };
   });
 
-  await runCase('QA-054-R02', 'long press release arms the action rail and native touch commits exactly once', async () => {
+  await runCase('QA-054-R02', 'stationary release opens the task menu and dragging to the rail commits exactly once', async () => {
     await openApp();
     const card = page.locator('.kanban-task-card[data-task-id]').first();
     const nodeId = await card.getAttribute('data-task-id');
@@ -245,18 +245,22 @@ async (page) => {
       && actionLabels['add-child'] === '新增子任務',
     'mobile action rail create labels must match the desktop task menu', actionLabels);
     await held.end();
-    await page.waitForFunction(() => document.querySelector('[data-mobile-task-action-rail="true"]')?.getAttribute('data-mobile-task-action-rail-mode') === 'armed');
-    assert(await page.locator('[data-mobile-drag-preview="true"]').count() === 0, 'armed rail must not leave a finger-following preview');
-
+    const menu = page.locator('[data-global-context-menu-kind="task"]');
+    await menu.waitFor({ state: 'visible' });
+    assert(await page.locator('[data-mobile-drag-preview="true"]').count() === 0, 'menu must not leave a finger-following preview');
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'hidden' });
+    const second = await startHeldTouch(card.locator(':scope > [data-task-surface-source="true"]'));
     const action = page.locator('[data-mobile-task-action="toggle-complete"]').first();
-    await nativeTouch(action);
+    await second.moveTo(await pointFor(action, 0.5, 0.5));
+    await second.end();
     await rail.waitFor({ state: 'detached', timeout: 5000 });
     const after = await readNode(nodeId);
     const debug = await page.evaluate(() => window.__projedMobileTaskActionDebug || []);
     const completions = debug.filter((entry) => entry.type === 'terminal:complete' && entry.nodeId === nodeId);
     assert(before && after && before.status !== after.status, 'native touch action must toggle task completion', { nodeId, before, after });
     assert(completions.length === 1, 'action rail click must terminate the session exactly once', { nodeId, completions });
-    const screenshotPath = `${screenshotBase}-B02-armed-action-touch.png`;
+    const screenshotPath = `${screenshotBase}-B02-menu-action-touch.png`;
     await page.screenshot({ path: screenshotPath, fullPage: false });
     return { nodeId, beforeStatus: before.status, afterStatus: after.status, completions: completions.length, actionLabels, screenshotPath };
   });
