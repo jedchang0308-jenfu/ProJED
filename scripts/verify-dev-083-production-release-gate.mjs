@@ -78,13 +78,13 @@ try {
   });
   await check('local-feature-smoke-reuses-only-matching-test-vite-owner', () => {
     const owner = {
-      commandLine: '"node" "C:\\VIBE CODING\\ProJED\\ProJED\\node_modules\\.bin\\..\\vite\\bin\\vite.js" --mode test --host 127.0.0.1 --port 1040',
+      commandLine: '"node" "' + root + '\\node_modules\\.bin\\..\\vite\\bin\\vite.js" --mode test --host 127.0.0.1 --port 1040',
       localAddress: '127.0.0.1', port: 1040, rootDir: root,
     };
     if (!matchesReusableTestViteProcess(owner)) throw new Error('matching same-repository test Vite process was rejected');
     for (const invalid of [
       { ...owner, commandLine: owner.commandLine.replace('--mode test', '--mode production') },
-      { ...owner, commandLine: owner.commandLine.replace('C:\\VIBE CODING\\ProJED\\ProJED', 'C:\\other\\repo') },
+      { ...owner, commandLine: owner.commandLine.replace(root, 'C:\\other\\repo') },
       { ...owner, commandLine: owner.commandLine.replace('--port 1040', '--port 1041') },
       { ...owner, localAddress: '0.0.0.0' },
     ]) {

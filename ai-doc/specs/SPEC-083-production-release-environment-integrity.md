@@ -357,3 +357,7 @@ Local-only data migration：RD實作時將 `.env.local` 的 release-controlled t
 - 舊頁面的新版 error recovery 邏輯要載入修正版後才生效。正式驗收須包含既有 controlled profile 的 A→B 生命週期，不能由新 profile 或本地 fixture 代替。
 
 驗證及 source scope：[DEV-134 本地驗證紀錄](../qa/QA-DEV-134-pwa-recovery-local-verification.md)。
+
+## 原生發布前置查核
+
+候選與啟用共用 checkDeploymentTarget，移除重複定義。兩次讀取之間可能發生目標或憑證變更，各階段仍讀當下狀態。保留預覽、前版資產、回復與正式來源核對。
