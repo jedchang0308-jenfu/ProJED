@@ -5,7 +5,7 @@ import { Link } from 'lucide-react';
 import dayjs from 'dayjs';
 import type { Dependency } from '../../types';
 import { useWbsStore, type WbsBoardActions } from '../../store/useWbsStore';
-import useBoardStore from '../../store/useBoardStore';
+import { useTaskSelected } from '../../store/useBoardStore';
 import { useBoardPermissions } from '../../hooks/useBoardPermissions';
 import { useCoarsePointer } from '../../hooks/useCoarsePointer';
 import { useTouchTapGuard } from '../../hooks/useTouchTapGuard';
@@ -54,7 +54,7 @@ const GanttTaskBar: React.FC<GanttTaskBarProps> = ({
     setSimulatedDates, simulatedDates, showDependencies, viewport, scrollAreaRef, taskListRef, rowHeight = BAR_HEIGHT
 }) => {
     const updateNode = useWbsStore(s => s.updateNode);
-    const selectedTaskId = useBoardStore(s => s.selectedTaskId);
+    const isSelectedTask = useTaskSelected(item.id);
     const { canEditTask, canMoveTask } = useBoardPermissions();
     const isCoarsePointer = useCoarsePointer();
     const touchTapGuard = useTouchTapGuard();
@@ -423,9 +423,9 @@ const GanttTaskBar: React.FC<GanttTaskBarProps> = ({
                     void interactionBinding.dispatch('pointer.primary');
                 }
             }}
-            data-task-selected={selectedTaskId === item.id ? 'true' : undefined}
+            data-task-selected={isSelectedTask ? 'true' : undefined}
             data-touch-tap-guard="true"
-            className={`mobile-pan-item absolute flex items-center transition-all ${isDragging ? '' : (isMoveLocked || !canEditSchedule ? '' : 'hover:brightness-110')} ${isMoveLocked || !canEditSchedule ? 'cursor-pointer' : 'cursor-pointer'} group rounded-[6px] shadow-[0_2px_4px_rgba(15,23,42,0.10)] ring-1 ring-white/70 ${baseStyleClass} ${item.isTrackingReference ? 'border-2 border-dashed border-violet-300' : ''} ${isInfiniteFallback ? 'opacity-30 border-2 border-dashed border-slate-400/40' : ''} z-20 ${isRelated ? 'ring-2 ring-primary ring-offset-1' : ''} ${selectedTaskId === item.id ? 'ring-2 ring-primary ring-offset-2' : ''}`}
+            className={`mobile-pan-item absolute flex items-center transition-all ${isDragging ? '' : (isMoveLocked || !canEditSchedule ? '' : 'hover:brightness-110')} ${isMoveLocked || !canEditSchedule ? 'cursor-pointer' : 'cursor-pointer'} group rounded-[6px] shadow-[0_2px_4px_rgba(15,23,42,0.10)] ring-1 ring-white/70 ${baseStyleClass} ${item.isTrackingReference ? 'border-2 border-dashed border-violet-300' : ''} ${isInfiniteFallback ? 'opacity-30 border-2 border-dashed border-slate-400/40' : ''} z-20 ${isRelated ? 'ring-2 ring-primary ring-offset-1' : ''} ${isSelectedTask ? 'ring-2 ring-primary ring-offset-2' : ''}`}
             style={{
                 left: x1,
                 width: width,

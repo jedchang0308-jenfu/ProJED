@@ -3,7 +3,7 @@ import type { TaskNode } from '../../types';
 import { dateEdit, dateIssue, durationOf } from '../../utils/taskDateEdit';
 import React, { useState } from 'react';
 import { useWbsStore } from '../../store/useWbsStore';
-import useBoardStore from '../../store/useBoardStore';
+import useBoardStore, { useTaskSelected } from '../../store/useBoardStore';
 import type { TaskStatus } from '../../types';
 import { Link, Lock, Unlock } from 'lucide-react';
 import { WbsDependencyContext } from './dependencyContexts';
@@ -54,7 +54,7 @@ export const WbsNodeItem: React.FC<WbsNodeItemProps> = ({ nodeId, level = 0, anc
 
   const lockStatus = getNodeLockStatus(nodeId, wbsDependencies);
   const isEndDateEffectivelyLocked = lockStatus.endLocked || Boolean(node?.isDurationLocked);
-  const selectedTaskId = useBoardStore(s => s.selectedTaskId);
+  const isSelectedTask = useTaskSelected(nodeId);
 
   // 取得全域顯示設定與依賴選取狀態
   const dependencyContext = React.useContext(WbsDependencyContext);
@@ -223,7 +223,7 @@ export const WbsNodeItem: React.FC<WbsNodeItemProps> = ({ nodeId, level = 0, anc
         data-task-drag-surface="true"
         data-task-drag-surface-kind="wbs-list-row"
         data-task-surface-source="true"
-        data-task-selected={selectedTaskId === node.id ? 'true' : undefined}
+        data-task-selected={isSelectedTask ? 'true' : undefined}
         data-touch-tap-guard="true"
         data-task-touch-gesture-surface={taskGesture.touchGestureEnabled ? 'true' : undefined}
         className={`mobile-pan-item grid ${showStartDate ? 'grid-cols-[minmax(300px,1fr)_100px_100px_130px_130px_80px]' : 'grid-cols-[minmax(300px,1fr)_100px_100px_130px_80px]'} min-h-[30px] items-center py-0.5 px-[10px] border-b border-l-[3px] border-l-transparent ${level === 0 ? 'border-b-slate-200 bg-surface-panel/80' : level === 1 ? 'border-b-slate-100 bg-white' : 'border-b-slate-100 bg-slate-50/40'} group hover:bg-primary/5 transition-colors ${compactClassNames.taskTitle} active:bg-slate-100 cursor-pointer ${isDragging ? 'opacity-50 bg-slate-100/50' : ''}`}

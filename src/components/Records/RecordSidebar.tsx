@@ -632,14 +632,8 @@ const RecordListItem: React.FC<{ record: EditableKnowledgeRecord; onOpen: () => 
 
 const RecordSidebar: React.FC = () => {
   const user = useAuthStore(state => state.user);
-  const nodes = useWbsStore(state => state.nodes);
-  const meetingTaskOptions = React.useMemo(
-    () => Object.values(nodes)
-      .filter(node => !node.isArchived && node.nodeType !== 'group')
-      .sort((left, right) => left.title.localeCompare(right.title, 'zh-Hant'))
-      .map(node => ({ id: node.id, title: node.title, nodeType: node.nodeType })),
-    [nodes],
-  );
+  const isPanelOpen = useRecordStore(state => state.isPanelOpen);
+  const nodes = useWbsStore(state => isPanelOpen ? state.nodes : null);
   const boardMembers = useMemberStore(state => state.boardMembers);
   const tags = useTagStore(state => state.tags);
   const activeWorkspaceId = useBoardStore(s => s.activeWorkspaceId);
@@ -666,7 +660,6 @@ const RecordSidebar: React.FC = () => {
   const loadRecords = useRecordStore(state => state.loadRecords);
   const saving = useRecordStore(state => state.saving);
   const error = useRecordStore(state => state.error);
-  const isPanelOpen = useRecordStore(state => state.isPanelOpen);
   const isPanelCollapsed = useRecordStore(state => state.isPanelCollapsed);
   const isMeetingMode = useRecordStore(state => state.isMeetingMode);
   const openNewRecord = useRecordStore(state => state.openNewRecord);
@@ -937,7 +930,7 @@ const RecordSidebar: React.FC = () => {
     if (transition.changed) setProjectChangeImport(transition.state);
   }, [projectChangePreviewSource, projectChangeImport]);
 
-  if (!isPanelOpen || (isMeetingMode && isMeetingRecordUnavailable)) return null;
+  if (!nodes || (isMeetingMode && isMeetingRecordUnavailable)) return null;
 
   const composerVariant = getRecordComposerVariant(draft, isMeetingMode);
   const isLiveMeeting = composerVariant === 'live-meeting';
@@ -1577,7 +1570,7 @@ const RecordSidebar: React.FC = () => {
                         boardId={activeBoardId}
                         scopeGeneration={meetingReviewScopeGeneration}
                         draftSignature={draftSignatureForPreview ?? ''}
-                        taskOptions={meetingTaskOptions}
+                        nodes={nodes}
                         onReviewApplied={handleMeetingReviewApplied}
                       />
                     </>

@@ -181,7 +181,7 @@ const BoardView = () => {
     const { isMeetingRecordUnavailable } = useMeetingRecordAvailability();
     const { viewSize, requestViewSize, registerViewportAdapter } = useKanbanViewSize();
     const effectiveViewSize = isMeetingRecordUnavailable ? viewSize : 'compact';
-    const recordDraft = useRecordStore(s => s.draft);
+    const selectedRecordTaskCount = useRecordStore(s => s.isTaskSelectionMode ? s.draft?.taskLinks.length ?? 0 : 0);
     const exitRecordTaskSelectionMode = useRecordStore(s => s.exitTaskSelectionMode);
     const addNode = useWbsStore(s => s.addNode);
     const updateNode = useWbsStore(s => s.updateNode);
@@ -2071,7 +2071,7 @@ const BoardView = () => {
                             <div className="flex items-center justify-between gap-3">
                                 <div className="min-w-0 text-sm">
                                     <span className="font-semibold text-blue-800">選取紀錄關聯任務</span>
-                                    <span className="ml-2 text-blue-600">直接點選看板上的任務，已選 {recordDraft?.taskLinks.length ?? 0} 筆</span>
+                                    <span className="ml-2 text-blue-600">直接點選看板上的任務，已選 {selectedRecordTaskCount} 筆</span>
                                 </div>
                                 <div className="flex shrink-0 items-center gap-2">
                                     <button

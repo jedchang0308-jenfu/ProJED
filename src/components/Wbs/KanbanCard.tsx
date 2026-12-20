@@ -9,7 +9,7 @@ import React, { useRef, useState } from 'react';
 import { useDndContext } from '@dnd-kit/core';
 import { Check, Link } from 'lucide-react';
 import { useWbsStore } from '../../store/useWbsStore';
-import useBoardStore from '../../store/useBoardStore';
+import useBoardStore, { useTaskSelected } from '../../store/useBoardStore';
 import useRecordStore from '../../store/useRecordStore';
 import { KanbanChecklist } from './KanbanChecklist';
 import { KanbanDependencyContext } from './dependencyContexts';
@@ -54,7 +54,7 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ nodeId, columnId, previe
   const getNodeLockStatus = useWbsStore(s => s.getNodeLockStatus);
   const lockStatus = getNodeLockStatus(nodeId, wbsDependencies);
   const showTags = useBoardStore(s => s.showTags);
-  const selectedTaskId = useBoardStore(s => s.selectedTaskId);
+  const isSelectedTask = useTaskSelected(nodeId);
   const tags = useTagStore(s => s.tags);
   const cardScopeRef = useRef<HTMLDivElement | null>(null);
 
@@ -62,8 +62,7 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ nodeId, columnId, previe
   const kanbanDepCtx = React.useContext(KanbanDependencyContext);
   const dependencySelection = kanbanDepCtx?.dependencySelection || null;
   const isSelectingMode = !!dependencySelection;
-  const isRecordSelectionMode = useRecordStore(s => s.isTaskSelectionMode);
-  const recordDraft = useRecordStore(s => s.draft);
+  const isRecordCaptureMode = useRecordStore(s => s.isTaskSelectionMode);
   const meetingReservationValue = useRecordStore(s => {
     const draft = s.draft;
     return s.isMeetingMode && draft?.type === 'meeting' && draft.status === 'draft'
@@ -71,8 +70,7 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ nodeId, columnId, previe
       : null;
   });
   const insertRecordTaskMention = useRecordStore(s => s.insertTaskMentionAtCursor);
-  const isRecordCaptureMode = isRecordSelectionMode;
-  const isRecordSelected = recordDraft?.taskLinks.some(link => link.nodeId === nodeId) ?? false;
+  const isRecordSelected = useRecordStore(s => s.isTaskSelectionMode && Boolean(s.draft?.taskLinks.some(link => link.nodeId === nodeId)));
   const isSelfStart = isSelectingMode && dependencySelection?.id === nodeId && dependencySelection?.side === 'start';
   const isSelfEnd = isSelectingMode && dependencySelection?.id === nodeId && dependencySelection?.side === 'end';
   const isSelfNode = isSelfStart || isSelfEnd;
@@ -288,7 +286,7 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({ nodeId, columnId, previe
               'data-task-surface-source': 'true',
               'data-kanban-drag-source-placeholder': isDragPlaceholder ? 'true' : undefined,
               'data-desktop-task-hover-preview': !isDragPlaceholder && !isSelectingMode && !isRecordCaptureMode ? 'true' : undefined,
-              'data-task-selected': selectedTaskId === nodeId ? 'true' : undefined,
+              'data-task-selected': isSelectedTask ? 'true' : undefined,
               'data-touch-tap-guard': 'true',
               'data-task-touch-gesture-surface': taskGesture.touchGestureEnabled ? 'true' : undefined,
               'data-task-card-primary': 'true',

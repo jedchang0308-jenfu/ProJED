@@ -31,10 +31,10 @@ const isValidReservationValue = (value: unknown): value is number => (
   && value <= MEETING_TASK_RESERVATION_MAX
 );
 
-const cloneValues = (values: Record<string, number>): Record<string, number> => (
+const cloneValues = (values: Record<string, unknown>): Record<string, number> => (
   Object.fromEntries(
     Object.entries(values)
-      .filter(([taskId, value]) => Boolean(taskId) && isValidReservationValue(value))
+      .filter((entry): entry is [string, number] => Boolean(entry[0]) && isValidReservationValue(entry[1]))
       .sort(([left], [right]) => left.localeCompare(right)),
   )
 );
@@ -43,15 +43,13 @@ const readRawReservations = (metadata?: Record<string, unknown>): unknown => (
   metadata?.[MEETING_TASK_RESERVATIONS_KEY]
 );
 
+const reservationValues = (raw: unknown) =>
+  isRecord(raw) && raw.schemaVersion === MEETING_TASK_RESERVATION_SCHEMA_VERSION && isRecord(raw.values)
+    ? raw.values : null;
+
 const parseNamespace = (raw: unknown): MeetingTaskReservationsV1 | null => {
-  if (raw === undefined || raw === null) return null;
-  if (!isRecord(raw) || raw.schemaVersion !== MEETING_TASK_RESERVATION_SCHEMA_VERSION || !isRecord(raw.values)) {
-    return null;
-  }
-  return {
-    schemaVersion: MEETING_TASK_RESERVATION_SCHEMA_VERSION,
-    values: cloneValues(raw.values as Record<string, number>),
-  };
+  const values = reservationValues(raw);
+  return values && { schemaVersion: MEETING_TASK_RESERVATION_SCHEMA_VERSION, values: cloneValues(values) };
 };
 
 export const parseMeetingTaskReservationInput = (rawInput: string): MeetingTaskReservationInputResult => {
@@ -72,17 +70,12 @@ export const getMeetingTaskReservationValue = (
   taskId: string,
 ): number | null => {
   if (!taskId) return null;
-  const reservations = getMeetingTaskReservations(metadata);
-  return reservations?.values[taskId] ?? null;
+  const values = reservationValues(readRawReservations(metadata));
+  const value = values && Object.prototype.propertyIsEnumerable.call(values, taskId) ? values[taskId] : null;
+  return isValidReservationValue(value) ? value : null;
 };
 
-export const getMeetingTaskReservationsForSignature = (
-  metadata?: Record<string, unknown>,
-): MeetingTaskReservationsV1 | null => {
-  const raw = readRawReservations(metadata);
-  if (raw === undefined || raw === null) return null;
-  return parseNamespace(raw);
-};
+export const getMeetingTaskReservationsForSignature = getMeetingTaskReservations;
 
 export const updateMeetingTaskReservationMetadata = (
   metadata: Record<string, unknown> | undefined,
