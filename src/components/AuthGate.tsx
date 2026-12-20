@@ -58,10 +58,13 @@ export default function AuthGate({ children }: AuthGateProps) {
     return () => controller.abort();
   }, []);
   const { user, loading, signingIn, error, sessionCheckUnavailable, signInWithGoogle } = useAuthStore();
+  const [isInApp] = useState(detectInAppBrowser);
+  const isInviteLinkFlow = new URLSearchParams(window.location.search).has(BOARD_INVITE_TOKEN_PARAM);
+  const externalInvite = isHttpBackend && isInApp && isInviteLinkFlow;
   useEffect(() => {
-    if (isHttpBackend && !loading && !user && !error && !sessionCheckUnavailable && !signingIn && fromPlatformLaunch())
+    if (isHttpBackend && !externalInvite && !loading && !user && !error && !sessionCheckUnavailable && !signingIn && fromPlatformLaunch())
       void signInWithGoogle(false, false);
-  }, [loading, user, error, sessionCheckUnavailable, signingIn, signInWithGoogle]);
+  }, [externalInvite, loading, user, error, sessionCheckUnavailable, signingIn, signInWithGoogle]);
   useEffect(() => {
     if (isLinkedPortal() && !!user && isHttpBackend) {
       return watchSignedOut('/api/v1/session')
@@ -105,13 +108,11 @@ export default function AuthGate({ children }: AuthGateProps) {
     const timer = window.setTimeout(() => setAuthWaitExpired(true), 15000);
     return () => { window.clearTimeout(reset); window.clearTimeout(timer); };
   }, [loading]);
-  const [isInApp] = useState(detectInAppBrowser);
   const [copiedLoginUrl, setCopiedLoginUrl] = useState(false);
   const isLocalTestMode = isLocalTestAuth();
   const isLocalSupabasePasswordMode = isSupabaseLocalPasswordAuth();
   const shouldAutoTestLogin =
     isLocalSupabasePasswordMode && import.meta.env.VITE_SUPABASE_AUTO_TEST_LOGIN === 'true';
-  const isInviteLinkFlow = new URLSearchParams(window.location.search).has(BOARD_INVITE_TOKEN_PARAM);
   const autoTestLoginStartedRef = useRef(false);
   const [migratedUser, setMigratedUser] = useState<string | null>(null);
   if (migratedUser && migratedUser !== userId) setMigratedUser(null);
@@ -259,6 +260,27 @@ export default function AuthGate({ children }: AuthGateProps) {
   // 未登入：顯示登入頁面
   if (!user) {
     if (localPeople) return <LocalHostLogin people={localPeople} />;
+    if (externalInvite) {
+      const browser = /iPhone|iPad|iPod/i.test(navigator.userAgent) ? 'Safari' : 'Chrome';
+      return (
+        <main className="viewport-page flex items-center justify-center bg-slate-900 text-white">
+          <section className="mx-4 w-full max-w-md rounded-2xl bg-slate-800 p-6">
+            <p className="mb-2 text-sm font-semibold text-teal-300">{APP_BRAND_NAME} 看板邀請</p>
+            <h1 className="mb-4 text-xl font-bold">請用 {browser} 開啟邀請</h1>
+            <p className="text-sm leading-6 text-slate-200">
+              點選畫面上的分享或選單，選擇「用外部瀏覽器開啟」，再用收到邀請的帳號登入。
+            </p>
+            <p className="my-4 text-sm leading-6 text-slate-300">
+              找不到選項時，請複製邀請連結，貼到 {browser} 的網址列開啟。
+            </p>
+            <button type="button" onClick={handleCopyLoginUrl} aria-live="polite"
+              className="w-full rounded-lg bg-teal-700 px-4 py-3 font-semibold">
+              {copiedLoginUrl ? '已複製邀請連結' : '複製邀請連結'}
+            </button>
+          </section>
+        </main>
+      );
+    }
     return (
       <div className="viewport-page flex items-center justify-center bg-gradient-to-br from-slate-900 to-slate-800">
         <div className={`bg-slate-800/80 backdrop-blur-xl border border-slate-700/50 rounded-2xl p-10 w-full mx-4 shadow-2xl ${isLocalTestMode ? 'max-w-5xl grid gap-8 lg:grid-cols-[1fr_380px]' : 'max-w-md'}`}>
