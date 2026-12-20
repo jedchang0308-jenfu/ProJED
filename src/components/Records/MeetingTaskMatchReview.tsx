@@ -1,4 +1,5 @@
 import React from 'react';
+import type { TaskNode } from '../../types';
 import { Check, ChevronDown, Loader2, Play, RotateCcw, X } from 'lucide-react';
 import type { MeetingReviewSegment } from '../../features/meetingTaskResolution/meetingAnalysisContract';
 import { meetingAnalysisService } from '../../features/meetingTaskResolution/meetingAnalysisService';
@@ -18,7 +19,7 @@ type Props = {
   boardId: string | null;
   scopeGeneration: number;
   draftSignature: string;
-  taskOptions?: Array<{ id: string; title: string; nodeType?: string }>;
+  nodes: Record<string, TaskNode>;
   onReviewApplied?: (
     reviewRevision: number,
     acceptedTaskIds: string[],
@@ -61,7 +62,7 @@ const MeetingTaskMatchReview: React.FC<Props> = ({
   boardId,
   scopeGeneration,
   draftSignature,
-  taskOptions = [],
+  nodes,
   onReviewApplied,
 }) => {
   const scope: MeetingReviewScope = {
@@ -100,6 +101,12 @@ const MeetingTaskMatchReview: React.FC<Props> = ({
     ? reviewView
     : emptyReviewView(scopeKey, Boolean(captureId));
   const segments = currentReview.segments;
+  const selectableNodes = captureId && segments.some(segment => segment.resolutionId) ? nodes : null;
+  const taskOptions = React.useMemo(() => selectableNodes
+    ? Object.values(selectableNodes)
+      .filter(node => !node.isArchived && node.nodeType !== 'group')
+      .sort((a, b) => a.title.localeCompare(b.title, 'zh-Hant'))
+    : [], [selectableNodes]);
   const state = currentReview.state;
   const reviewRevision = currentReview.reviewRevision;
   const loading = currentReview.loading;

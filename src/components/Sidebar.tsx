@@ -27,26 +27,19 @@ const isTextInputEvent = (event) => {
 
 const Sidebar = () => {
   const { previewedPanel } = usePanelPreview();
+  const workspaces = useBoardStore(s => s.workspaces);
+  const activeBoardId = useBoardStore(s => s.activeBoardId);
+  const managingWorkspaces = useBoardStore(s => s.managingWorkspaces);
+  const isSidebarOpen = useBoardStore(s => s.isSidebarOpen);
+  const currentView = useBoardStore(s => s.currentView);
+  const pendingWorkspaceTitleEditId = useBoardStore(s => s.pendingWorkspaceTitleEditId);
+  const pendingWorkspaceCreateRequestId = useBoardStore(s => s.pendingWorkspaceCreateRequestId);
+  const pendingBoardTitleEdit = useBoardStore(s => s.pendingBoardTitleEdit);
   const {
-    workspaces,
-    activeBoardId,
-    managingWorkspaces,
-    requestCreateWorkspace,
-    addWorkspace,
-    switchBoard,
-    isSidebarOpen,
-    setSidebarOpen,
-    updateWorkspaceTitle,
-    updateBoardTitle,
-    currentView,
-    setContextMenuState,
-    pendingWorkspaceTitleEditId,
-    setPendingWorkspaceTitleEditId,
-    pendingWorkspaceCreateRequestId,
-    clearCreateWorkspaceRequest,
-    pendingBoardTitleEdit,
-    setPendingBoardTitleEdit,
-  } = useBoardStore();
+    requestCreateWorkspace, addWorkspace, switchBoard, setSidebarOpen, updateWorkspaceTitle,
+    updateBoardTitle, setContextMenuState, setPendingWorkspaceTitleEditId,
+    clearCreateWorkspaceRequest, setPendingBoardTitleEdit,
+  } = useBoardStore.getState();
 
   const [editingWorkspaceId, setEditingWorkspaceId] = React.useState(null);
   const [workspaceTitleDraft, setWorkspaceTitleDraft] = React.useState('');

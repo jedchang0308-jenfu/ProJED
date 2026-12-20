@@ -1138,28 +1138,18 @@ const TaskWorkbenchPanel: React.FC<{
     () => readWorkbenchTasks(boardScopeIds),
     [boardScopeIds, readWorkbenchTasks],
   );
-  const workbenchProjectionByBoardId = React.useMemo(() => {
-    const lookup = new Map<string, TaskNode[]>();
-    boardOptions.forEach(option => {
-      lookup.set(option.boardId, readWorkbenchTasks([option.boardId]));
-    });
-    return lookup;
-  }, [boardOptions, readWorkbenchTasks]);
-  const filterProjectionByBoardId = React.useMemo(() => {
-    const lookup = new Map<string, ReturnType<typeof projectTaskFilterResults>>();
-    boardOptions.forEach(option => {
-      const projectedTasks = workbenchProjectionByBoardId.get(option.boardId) || [];
-      lookup.set(
-        option.boardId,
-        projectTaskFilterResults(
-          Object.fromEntries(projectedTasks.map(task => [task.id, task])),
-          filtersByBoardId[option.boardId] || createDefaultTaskFilters(),
-          { boardId: option.boardId },
-        ),
-      );
-    });
-    return lookup;
-  }, [boardOptions, filtersByBoardId, workbenchProjectionByBoardId]);
+  const workbenchProjectionByBoardId = React.useMemo(() => boardScopeIds.map(boardId => ({
+    boardId, tasks: Object.fromEntries(readWorkbenchTasks([boardId]).map(task => [task.id, task])),
+  })), [boardScopeIds, readWorkbenchTasks]);
+  const matchingWorkbenchIds = React.useMemo(() => {
+    const matchedTaskIds = new Set<string>();
+    for (const { boardId, tasks } of workbenchProjectionByBoardId) {
+      const filters = filtersByBoardId[boardId] || createDefaultTaskFilters();
+      const filterProjectionByBoardId = projectTaskFilterResults(tasks, filters, { boardId });
+      filterProjectionByBoardId.matchedTaskIds.forEach(taskId => matchedTaskIds.add(taskId));
+    }
+    return matchedTaskIds;
+  }, [filtersByBoardId, workbenchProjectionByBoardId]);
 
   const loadedPlacedTasks = React.useMemo(() => workbenchProjectionTasks
     .filter((task): task is TaskNode => {
@@ -1168,11 +1158,8 @@ const TaskWorkbenchPanel: React.FC<{
       return true;
     }), [panelPrefs.showContainersInAllTasks, workbenchProjectionTasks]);
 
-  const visiblePlacedTasks = React.useMemo(() => {
-    const matchedTaskIds = new Set<string>();
-    filterProjectionByBoardId.forEach(projection => projection.matchedTaskIds.forEach(taskId => matchedTaskIds.add(taskId)));
-    return loadedPlacedTasks.filter(task => matchedTaskIds.has(task.id));
-  }, [filterProjectionByBoardId, loadedPlacedTasks]);
+  const visiblePlacedTasks = React.useMemo(() => loadedPlacedTasks.filter(task => matchingWorkbenchIds.has(task.id)),
+    [matchingWorkbenchIds, loadedPlacedTasks]);
 
   const unplacedTasks = React.useMemo(() => {
     const canonicalUnplaced = Object.values(nodes).filter((task): task is TaskNode => (

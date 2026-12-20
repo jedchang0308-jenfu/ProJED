@@ -1,6 +1,6 @@
 import { useMemo, useState, type RefObject } from 'react';
 import { useWbsStore } from '../store/useWbsStore';
-import useBoardStore from '../store/useBoardStore';
+import useBoardStore, { useTaskSelected } from '../store/useBoardStore';
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import { DndContext, DragOverlay, closestCorners } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy, useSortable } from '@dnd-kit/sortable';
@@ -40,7 +40,7 @@ interface SortableSidebarRowProps {
 }
 const SortableSidebarRow = ({ item, onClick, rowHeight, surface, onToggleCollapse, isCollapsed, decoration }: SortableSidebarRowProps) => {
     const { canMoveTask, canManageTaskReference } = useBoardPermissions();
-    const selectedTaskId = useBoardStore(s => s.selectedTaskId);
+    const isSelectedTask = useTaskSelected(item.id);
     const setContextMenuState = useBoardStore(s => s.setContextMenuState);
     const removeTrackingReference = useWbsStore(s => s.removeTrackingReference);
     const trackingReferenceId = item.isTrackingReference ? item.trackingReferenceId : undefined;
@@ -103,12 +103,12 @@ const SortableSidebarRow = ({ item, onClick, rowHeight, surface, onToggleCollaps
             data-task-placement-hover-surface="true"
             data-task-drag-surface="true"
             data-task-drag-surface-kind="shared-sidebar-row"
-            data-task-selected={selectedTaskId === item.id ? 'true' : undefined}
+            data-task-selected={isSelectedTask ? 'true' : undefined}
             data-task-placement-kind={isTrackingReference ? 'tracking-reference' : 'primary'}
             aria-label={isTrackingReference ? `追蹤副本：${item.title || '未命名任務'}` : item.title || '未命名任務'}
             className={`group cursor-pointer px-[10px] transition-colors hover:bg-primary/5
                 ${item.isTrackingReference ? 'border-2 border-dashed border-violet-300 bg-violet-50/40' : ''}
-                ${selectedTaskId === item.id ? 'bg-primary/[0.05] ring-2 ring-inset ring-primary/30' : ''}
+                ${isSelectedTask ? 'bg-primary/[0.05] ring-2 ring-inset ring-primary/30' : ''}
                 ${isDragging ? 'opacity-50 bg-slate-100' : ''}`}
             onClick={() => {
                 if (isDragging) return;
@@ -170,7 +170,8 @@ const SharedTaskSidebar = ({
     listRef,
     rowHeight = COMPACT_DIMENSIONS.taskRowHeight
 }: SharedTaskSidebarProps) => {
-    const { activeWorkspaceId, activeBoardId } = useBoardStore();
+    const activeWorkspaceId = useBoardStore(s => s.activeWorkspaceId);
+    const activeBoardId = useBoardStore(s => s.activeBoardId);
     const { canCreateTask, canMoveTask, canManageTaskReference } = useBoardPermissions();
     const moveTrackingReference = useWbsStore(s => s.moveTrackingReference);
 

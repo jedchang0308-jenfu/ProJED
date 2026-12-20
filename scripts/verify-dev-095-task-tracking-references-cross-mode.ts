@@ -80,7 +80,7 @@ const main = async () => {
   });
 
   check('I03-workbench-cross-board-scope', 'cross-board filter clone 只改變投影 board/parent，不改 canonical ownership；Workbench 目標 lane 已接入 reference move。', () => {
-    const filterNodes = buildTaskFilterNodesWithTrackingReferences(tasks, references, 'cross-mode-target');
+    const filterNodes = buildTaskFilterNodesWithTrackingReferences(Object.fromEntries(tasks.map(task => [task.id, task])), references, 'cross-mode-target');
     assert.equal(filterNodes['cross-mode-a']?.boardId, 'cross-mode-target');
     assert.equal(tasks.find(task => task.id === 'cross-mode-a')?.boardId, 'cross-mode-source');
     // The source Board is deliberately absent from boardIds: this models a

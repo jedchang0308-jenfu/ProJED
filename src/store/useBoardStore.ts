@@ -610,4 +610,6 @@ const useBoardStore = create<BoardStore>()(
     })
 );
 
+export const useTaskSelected = (id: string) => useBoardStore(state => state.selectedTaskId === id);
+
 export default useBoardStore;

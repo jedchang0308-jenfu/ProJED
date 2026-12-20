@@ -39,14 +39,10 @@ export const parseRecordContentMentions = (content: string): RecordContentSegmen
 };
 
 export const extractTaskMentionIds = (content: string): string[] => {
-  const ids: string[] = [];
-
-  parseRecordContentMentions(content).forEach(segment => {
-    if (segment.type !== 'task') return;
-    if (!ids.includes(segment.nodeId)) ids.push(segment.nodeId);
-  });
-
-  return ids;
+  const ids = new Set<string>();
+  TASK_MENTION_PATTERN.lastIndex = 0;
+  for (const match of content.matchAll(TASK_MENTION_PATTERN)) ids.add(match[2]!);
+  return [...ids];
 };
 
 export const insertTaskMention = (
@@ -83,34 +79,19 @@ export const syncTaskLinksFromRecordContent = (
   currentLinks: DraftTaskLink[],
   legacyNodeIds: string[] = []
 ) => {
-  const mentionIds = extractTaskMentionIds(content);
-  const keepIds = new Set([...mentionIds, ...legacyNodeIds]);
-  const nextLinks: DraftTaskLink[] = [];
-
-  mentionIds.forEach((nodeId) => {
-    const existing = currentLinks.find(link => link.nodeId === nodeId);
-    nextLinks.push({
-      nodeId,
-      role: existing?.role ?? (nextLinks.length === 0 && legacyNodeIds.length === 0 ? 'main' : 'related'),
-    });
+  const existing = new Map<string, DraftTaskLink>();
+  for (const link of currentLinks) if (!existing.has(link.nodeId)) existing.set(link.nodeId, link);
+  const next = extractTaskMentionIds(content).map<DraftTaskLink>((nodeId, index) => {
+    const role = existing.get(nodeId)?.role ?? (index === 0 && !legacyNodeIds.length ? 'main' : 'related');
+    existing.delete(nodeId);
+    return { nodeId, role };
   });
-
-  legacyNodeIds.forEach((nodeId) => {
-    if (nextLinks.some(link => link.nodeId === nodeId)) return;
-    const existing = currentLinks.find(link => link.nodeId === nodeId);
-    if (existing) nextLinks.push(existing);
-  });
-
-  currentLinks.forEach((link) => {
-    if (!keepIds.has(link.nodeId)) return;
-    if (nextLinks.some(item => item.nodeId === link.nodeId)) return;
-    nextLinks.push(link);
-  });
-
-  return uniqueRecordTaskLinks(nextLinks);
+  for (const id of legacyNodeIds) {
+    const link = existing.get(id);
+    if (link) next.push(link);
+    existing.delete(id);
+  }
+  return next;
 };
 
-export const renderRecordContentAsPlainText = (content: string) =>
-  parseRecordContentMentions(content)
-    .map(segment => segment.type === 'task' ? segment.title : segment.text)
-    .join('');
+export const renderRecordContentAsPlainText = (content: string) => content.replace(TASK_MENTION_PATTERN, '$1');

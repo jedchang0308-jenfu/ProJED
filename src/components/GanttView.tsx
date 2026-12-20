@@ -20,11 +20,9 @@ const DEFAULT_GRID_START = dayjs().startOf('year');
 const FULLY_EXPANDED = new Set<string>();
 
 const GanttView = () => {
-    const {
-        activeBoardId,
-        activeWorkspaceId,
-        showDependencies,
-    } = useBoardStore();
+    const activeBoardId = useBoardStore(s => s.activeBoardId);
+    const activeWorkspaceId = useBoardStore(s => s.activeWorkspaceId);
+    const showDependencies = useBoardStore(s => s.showDependencies);
     const taskFilters = useTaskFilterStore(state => state.filters);
     const taskFilterResultError = useTaskFilterStore(selectTaskFilterResultError);
 
@@ -57,15 +55,7 @@ const GanttView = () => {
     // Subscribe to nodes so GanttView re-renders when task dates or orders change
     const nodes = useWbsStore(s => s.nodes);
     const dependencies = useWbsStore(s => s.dependencies);
-    const { markers, incomingByTask } = useMemo(() => {
-        const incomingByTask = new Map<string, typeof dependencies>();
-        for (const dep of dependencies) {
-            const incoming = incomingByTask.get(dep.toId);
-            if (incoming) incoming.push(dep);
-            else incomingByTask.set(dep.toId, [dep]);
-        }
-        return { markers: useWbsStore.getState().getDependencyMarkers(), incomingByTask };
-    }, [dependencies]);
+    const markers = useMemo(() => useWbsStore.getState().getDependencyMarkers(dependencies), [dependencies]);
     const trackingReferences = useWbsStore(s => s.trackingReferences);
     const projectionTasks = useMemo(
         () => buildCollapsedProjectionTasks(Object.values(nodes), trackingReferences, activeBoardId || ''),
@@ -100,29 +90,19 @@ const GanttView = () => {
         () => collapsedIds.size ? buildHierarchicalTaskItems({ ...hierarchyInputs, collapsedIds }) : fullyExpandedHierarchy,
         [collapsedIds, fullyExpandedHierarchy, hierarchyInputs],
     );
-    const { flattenedItems, groups, gridStart, gridEnd, totalUnits } = useMemo(() => {
-        if (!activeBoardId) return { flattenedItems: [], groups: [], gridStart: DEFAULT_GRID_START, gridEnd: dayjs(DEFAULT_GRID_START).add(60, 'day'), totalUnits: 60 };
-
-        let minDate: dayjs.Dayjs | null = null;
-        let maxDate: dayjs.Dayjs | null = null;
-
-        const updateBounds = (start: string | null, end: string | null) => {
-            if (start) {
-                const s = dayjs(start);
-                if (s.isValid() && (!minDate || s.isBefore(minDate))) minDate = s;
-            }
-            if (end) {
-                const e = dayjs(end);
-                if (e.isValid() && (!maxDate || e.isAfter(maxDate))) maxDate = e;
-            }
-        };
+    const { flattenedItems, timelineItems, groups, gridStart, gridEnd, totalUnits } = useMemo(() => {
+        if (!activeBoardId) return { flattenedItems: [], timelineItems: [], groups: [], gridStart: DEFAULT_GRID_START, gridEnd: dayjs(DEFAULT_GRID_START).add(60, 'day'), totalUnits: 60 };
 
         const { items, groups } = hierarchy;
-        items.forEach(item => updateBounds(item.startDate || null, item.endDate || null));
-
-        const today = dayjs();
-        const start = (minDate && minDate.isBefore(today)) ? minDate : today;
-        const end = (maxDate && maxDate.isAfter(today)) ? maxDate : today;
+        let start = dayjs();
+        let end = start;
+        const timelineItems = items.filter(item => {
+            const from = item.startDate ? dayjs(item.startDate) : null;
+            const to = item.endDate ? dayjs(item.endDate) : null;
+            if (from && from.isBefore(start)) start = from;
+            if (to && to.isAfter(end)) end = to;
+            return from?.isValid() || to?.isValid();
+        });
 
         let calculatedGridStart = start.subtract(6, 'month').startOf('month');
         let calculatedGridEnd = end.add(12, 'month').endOf('month');
@@ -149,15 +129,13 @@ const GanttView = () => {
 
         return {
             flattenedItems: items,
+            timelineItems,
             groups,
             gridStart: calculatedGridStart,
             gridEnd: calculatedGridEnd,
             totalUnits: units
         };
     }, [activeBoardId, hierarchy, mode]);
-    const isTimelineEligible = (item: any) => [item.startDate, item.endDate]
-        .some(value => Boolean(value && dayjs(value).isValid()));
-    const timelineItems = flattenedItems.filter(isTimelineEligible);
     const hasScheduledItems = timelineItems.length > 0;
 
     const colWidth = getColWidth(mode);
@@ -276,7 +254,7 @@ const GanttView = () => {
                                         key={`${item.type}-${item.id}`}
                                         item={item}
                                         dependencyMarkers={markers}
-                                        incomingDependencies={incomingByTask.get(item.id) ?? []}
+                                        dependencies={dependencies}
                                         colWidth={colWidth}
                                         mode={mode}
                                         gridStart={gridStart}

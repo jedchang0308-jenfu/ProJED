@@ -15,8 +15,6 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useSyncExternalStor
 import useBoardStore from './store/useBoardStore';
 import useAuthStore from './store/useAuthStore';
 import { useMemberStore } from './store/useMemberStore';
-import { useTagStore } from './store/useTagStore';
-import { useWbsStore } from './store/useWbsStore';
 import { useTaskFilterStore } from './store/useTaskFilterStore';
 import useRecordStore, { createRecordScopeKey } from './store/useRecordStore';
 import { useDataSync } from './hooks/useDataSync';
@@ -40,7 +38,6 @@ import { seedLocalTestEnvironment } from './utils/localTestEnvironment';
 import { useMeetingDraftRecovery } from './hooks/useMeetingDraftRecovery';
 import { TaskInteractionScope } from './interactions/task/TaskInteractionScope';
 import { KanbanViewSizeProvider } from './features/kanbanViewSize/KanbanViewSizeProvider';
-import { createBoardAssigneeFilterOptions } from './features/taskFilters';
 import { PwaReloadSafetyBridge, PwaReloadSafetyOwners } from './components/PwaReloadSafetyBridge';
 import { GoalCellSessionProvider, GoalCellRecoveryNotice } from './components/GoalCellSessionProvider';
 import MeetingDraftRecoveryNotice from './components/Records/MeetingDraftRecoveryNotice';
@@ -111,17 +108,6 @@ function AppContent() {
   const loadRecords = useRecordStore(s => s.loadRecords);
   const resetRecordList = useRecordStore(s => s.resetRecordList);
   const recordListLoad = useRecordStore(s => s.recordListLoad);
-  const nodes = useWbsStore(s => s.nodes);
-  const tags = useTagStore(s => s.tags);
-  const tagsLoadedWorkspaceId = useTagStore(s => s.loadedWorkspaceId);
-  const tagsLoading = useTagStore(s => s.loading);
-  const tagsError = useTagStore(s => s.error);
-  const workspaceMembers = useMemberStore(s => s.workspaceMembers);
-  const boardMembers = useMemberStore(s => s.boardMembers);
-  const membersLoadedWorkspaceId = useMemberStore(s => s.loadedWorkspaceId);
-  const membersLoadedBoardId = useMemberStore(s => s.loadedBoardId);
-  const membersLoading = useMemberStore(s => s.loading);
-  const membersError = useMemberStore(s => s.error);
   const recordsScopeKey = activeWorkspaceId && activeBoardId ? createRecordScopeKey(activeWorkspaceId, activeBoardId) : null;
   // 確保遷移只執行一次，不因 re-render 重複觸發
   const migrationDone = useRef(false);
@@ -163,42 +149,6 @@ function AppContent() {
       document.removeEventListener('visibilitychange', retryVisibleScope);
     };
   }, []);
-
-  useEffect(() => {
-    if (
-      !activeWorkspaceId
-      || tagsLoading
-      || tagsError
-      || tagsLoadedWorkspaceId !== activeWorkspaceId
-    ) return;
-    useTaskFilterStore.getState().reconcileTagIds(new Set(tags.map(tag => tag.id)));
-  }, [activeWorkspaceId, tags, tagsError, tagsLoadedWorkspaceId, tagsLoading]);
-
-  useEffect(() => {
-    if (
-      !activeWorkspaceId
-      || !activeBoardId
-      || membersLoading
-      || membersError
-      || membersLoadedWorkspaceId !== activeWorkspaceId
-      || membersLoadedBoardId !== activeBoardId
-    ) return;
-    const validIds = new Set(
-      createBoardAssigneeFilterOptions(activeBoardId, boardMembers, nodes, workspaceMembers)
-        .map(option => option.id),
-    );
-    useTaskFilterStore.getState().reconcileAssigneeIds(validIds);
-  }, [
-    activeBoardId,
-    activeWorkspaceId,
-    boardMembers,
-    membersError,
-    membersLoadedBoardId,
-    membersLoadedWorkspaceId,
-    membersLoading,
-    nodes,
-    workspaceMembers,
-  ]);
 
   useEffect(() => {
     if (!userId || !activeWorkspaceId || !activeBoardId || !recordsScopeKey) {

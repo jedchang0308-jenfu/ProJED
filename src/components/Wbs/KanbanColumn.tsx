@@ -4,7 +4,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { Link } from 'lucide-react';
 import dayjs from 'dayjs';
 import { useWbsStore } from '../../store/useWbsStore';
-import useBoardStore from '../../store/useBoardStore';
+import { useTaskSelected } from '../../store/useBoardStore';
 import { KanbanDependencyContext } from './dependencyContexts';
 import { KanbanCard } from './KanbanCard';
 import type { TaskNode } from '../../types';
@@ -39,7 +39,7 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({ nodeId, previewNodes
   const wbsDependencies = useWbsStore((state) => state.dependencies);
   const getNodeLockStatus = useWbsStore((state) => state.getNodeLockStatus);
   const lockStatus = getNodeLockStatus(nodeId, wbsDependencies);
-  const selectedTaskId = useBoardStore((state) => state.selectedTaskId);
+  const isSelectedTask = useTaskSelected(nodeId);
   const meetingReservationValue = useRecordStore((state) => {
     const draft = state.draft;
     return state.isMeetingMode && draft?.type === 'meeting' && draft.status === 'draft'
@@ -224,7 +224,7 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({ nodeId, previewNodes
           'data-kanban-drag-source-placeholder': isColumnPlaceholder ? 'true' : undefined,
           'data-kanban-drag-source-placeholder-neutral': isColumnPlaceholder ? 'true' : undefined,
           'data-desktop-task-hover-preview': !isColumnPlaceholder && !isSelectingMode ? 'true' : undefined,
-          'data-task-selected': selectedTaskId === nodeId ? 'true' : undefined,
+          'data-task-selected': isSelectedTask ? 'true' : undefined,
           'data-touch-tap-guard': 'true',
           'data-task-touch-gesture-surface': taskGesture.touchGestureEnabled ? 'true' : undefined,
           'data-kanban-column-header': 'true',

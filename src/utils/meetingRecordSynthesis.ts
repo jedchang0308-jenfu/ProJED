@@ -1,4 +1,4 @@
-import { serializeTaskMention, TASK_MENTION_PATTERN } from './recordTaskMentionSyntax.js';
+import { extractTaskMentionIds, serializeTaskMention, TASK_MENTION_PATTERN } from './recordContentMentions.js';
 import { summarizeTaskActivity } from './meetingActivitySummary.js';
 
 export type MeetingSynthesisTask = {
@@ -253,16 +253,6 @@ export const filterMeetingSynthesisActivities = (activities: MeetingSynthesisAct
   });
 };
 
-const collectMentionedTaskIds = (content: string) => {
-  const ids: string[] = [];
-  TASK_MENTION_PATTERN.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = TASK_MENTION_PATTERN.exec(content)) !== null) {
-    if (!ids.includes(match[2]!)) ids.push(match[2]!);
-  }
-  return ids;
-};
-
 const collectDirectMentionedTaskIds = (content: string) =>
   unique(
     content
@@ -292,14 +282,6 @@ const collectDirectMentionedTaskIds = (content: string) =>
         return !prefix && separatorsArePath ? [ids[ids.length - 1]!] : ids;
       }),
   );
-
-const createTaskFallback = (nodeId: string, input: MeetingSynthesisInput): MeetingSynthesisTask => {
-  const activity = input.activities.find(item => item.nodeId === nodeId);
-  return {
-    id: nodeId,
-    title: activity?.title || nodeId,
-  };
-};
 
 const isCleanDraftScaffoldLine = (line: string) => {
   const normalized = normalizeText(line.replace(/^[-*]\s*/, ''));
@@ -338,16 +320,20 @@ const extractCleanHumanMeetingLines = (content: string) =>
       .filter(Boolean),
   );
 
-const extractCleanTaskParagraphs = (content: string, taskId: string) =>
-  unique(
-    content
-      .replace(/\r\n?/g, '\n')
-      .split('\n')
-      .map(line => line.trim())
-      .filter(line => collectDirectMentionedTaskIds(line).includes(taskId))
-      .map(cleanHumanMeetingLine)
-      .filter(Boolean),
-  );
+const indexTaskParagraphs = (content: string) => {
+  const notes = new Map<string, Set<string>>();
+  for (const line of content.split(/\r\n?|\n/)) {
+    const ids = collectDirectMentionedTaskIds(line.trim());
+    if (!ids.length) continue;
+    const cleaned = cleanHumanMeetingLine(line);
+    if (!cleaned) continue;
+    for (const id of ids) {
+      if (!notes.has(id)) notes.set(id, new Set());
+      notes.get(id)!.add(cleaned);
+    }
+  }
+  return notes;
+};
 
 const summarizeCleanStatusChanges = (activities: MeetingSynthesisActivity[]) => {
   if (activities.length === 0) return '';
@@ -370,12 +356,7 @@ const extractCleanExplicitNextSteps = (notes: string[]) => {
     .slice(0, 3);
 };
 
-const summarizeCleanTaskDiscussion = (
-  task: MeetingSynthesisTask,
-  input: MeetingSynthesisInput,
-  taskActivities: MeetingSynthesisActivity[],
-) => {
-  const notes = extractCleanTaskParagraphs(input.rawContent, task.id);
+const summarizeCleanTaskDiscussion = (notes: string[], taskActivities: MeetingSynthesisActivity[]) => {
   const statusSummary = summarizeCleanStatusChanges(taskActivities);
 
   const narrativeParts = [
@@ -673,7 +654,7 @@ export const validateMeetingSynthesisOutput = (
 
   taskHeadingMatches.forEach((match, matchIndex) => {
     const heading = match[1] ?? '';
-    const headingTaskIds = collectMentionedTaskIds(heading);
+    const headingTaskIds = extractTaskMentionIds(heading);
     const evidenceTaskId = headingTaskIds[headingTaskIds.length - 1];
 
     if (!evidenceTaskId) {
@@ -741,7 +722,7 @@ export const validateMeetingSynthesisOutput = (
     }
   }
 
-  const contentTaskIds = collectMentionedTaskIds(content);
+  const contentTaskIds = extractTaskMentionIds(content);
   const linkedTaskIdSet = new Set(output.linkedTaskIds.filter(Boolean));
   if (contentTaskIds.some(taskId => !linkedTaskIdSet.has(taskId))) {
     addViolation('LINKED_TASK_IDS_INCOMPLETE');
@@ -764,15 +745,21 @@ export const buildDeterministicMeetingSynthesis = (
   };
   const taskById = new Map(normalizedInput.tasks.map(task => [task.id, task]));
   const evidenceTaskIds = getEvidenceTaskOrder(normalizedInput);
-  const evidenceTasks = evidenceTaskIds.map(nodeId => taskById.get(nodeId) ?? createTaskFallback(nodeId, normalizedInput));
+  const notes = indexTaskParagraphs(input.rawContent);
+  const activities = new Map<string, MeetingSynthesisActivity[]>();
+  for (const activity of normalizedInput.activities) {
+    if (!activities.has(activity.nodeId)) activities.set(activity.nodeId, []);
+    activities.get(activity.nodeId)!.push(activity);
+  }
   const linkedTaskIds: string[] = [];
   const rootNodes: SynthesisTreeNode[] = [];
   const rootIds = new Set<string>();
   const nodeMap = new Map<string, SynthesisTreeNode>();
 
-  for (const [evidenceIndex, task] of evidenceTasks.entries()) {
-    const taskActivities = normalizedInput.activities.filter(activity => activity.nodeId === task.id);
-    const summary = summarizeCleanTaskDiscussion(task, normalizedInput, taskActivities);
+  for (const [evidenceIndex, id] of evidenceTaskIds.entries()) {
+    const taskActivities = activities.get(id) ?? [];
+    const task = taskById.get(id) ?? { id, title: taskActivities[0]?.title || id };
+    const summary = summarizeCleanTaskDiscussion([...(notes.get(id) ?? [])], taskActivities);
     if (!summary.hasMeetingEvidence) continue;
 
     const path = getTaskPath(task);

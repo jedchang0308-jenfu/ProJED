@@ -33,32 +33,23 @@ const RecordsView: React.FC = () => {
   const loadError = recordListLoad.status === 'error' && recordListLoad.scopeKey === scopeKey
     ? recordListLoad.error
     : null;
-  const scopedRecords = React.useMemo(
-    () => scopeKey && recordListLoad.scopeKey === scopeKey ? records : [],
-    [recordListLoad.scopeKey, records, scopeKey],
-  );
   React.useEffect(() => {
     if (isMeetingRecordUnavailable && activeSection === 'meeting') setActiveSection('work_log');
   }, [activeSection, isMeetingRecordUnavailable]);
-  const visibleRecords = React.useMemo(
-    () => scopedRecords.filter(record => !isMeetingRecordUnavailable || record.type !== 'meeting'),
-    [isMeetingRecordUnavailable, scopedRecords],
-  );
-  const recordGroups = React.useMemo(() => [
-    { key: 'meeting', label: '會議紀錄', records: visibleRecords.filter(record => record.type === 'meeting') },
-    { key: 'work_log', label: '個人工作紀錄', records: visibleRecords.filter(record => record.type === 'work_log') },
-  ], [visibleRecords]);
+  const recordGroups = [
+    ...(!isMeetingRecordUnavailable ? [{ key: 'meeting' as const, label: '會議紀錄' }] : []),
+    { key: 'work_log' as const, label: '個人工作紀錄' },
+  ];
+  const visibleRecords = React.useMemo(() =>
+    scopeKey && recordListLoad.scopeKey === scopeKey && !(isMeetingRecordUnavailable && activeSection === 'meeting')
+      ? records.filter(record => record.type === activeSection) : [],
+    [records, recordListLoad.scopeKey, scopeKey, activeSection, isMeetingRecordUnavailable]);
   const returnToBoard = () => {
     void guardRecordDraft(() => setView(activeWorkspaceId && activeBoardId ? 'board' : 'home'), {
       title: '返回看板？',
       message: '返回看板會離開目前紀錄；若尚未完成本機保存，請先決定是否存草稿。',
     });
   };
-  const sections = [
-    ...(!isMeetingRecordUnavailable ? [{ key: 'meeting' as const, label: '會議紀錄' }] : []),
-    { key: 'work_log' as const, label: '個人工作紀錄' },
-  ];
-
   const handleOpenRecord = (record: Parameters<typeof openExistingRecord>[0]) => {
     void guardRecordDraft(() => openExistingRecord(record), {
       title: '開啟另一筆紀錄？',
@@ -88,14 +79,21 @@ const RecordsView: React.FC = () => {
       <div className="flex-1 overflow-auto p-5">
         <h1 className="sr-only">紀錄庫</h1>
         <nav aria-label="紀錄庫分區" role="tablist" className="mb-5 flex flex-wrap gap-2 border-b border-slate-200 pb-3" data-record-section-controls="true">
-          {sections.map(section => <button key={section.key} id={`record-section-tab-${section.key}`} type="button" role="tab" aria-selected={activeSection === section.key} aria-controls={`record-panel-${section.key}`} onClick={() => setActiveSection(section.key)} className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${activeSection === section.key ? 'bg-blue-600 text-white' : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`} data-record-section-tab={section.key}>{section.label}</button>)}
+          {recordGroups.map(section => <button key={section.key} id={`record-section-tab-${section.key}`} type="button" role="tab" aria-selected={activeSection === section.key} aria-controls={`record-panel-${section.key}`} onClick={() => setActiveSection(section.key)} className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${activeSection === section.key ? 'bg-blue-600 text-white' : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`} data-record-section-tab={section.key}>{section.label}</button>)}
         </nav>
         {loadError ? (
           <div role="alert" className="flex items-center justify-between gap-3 rounded-md border border-red-200 bg-red-50 p-4 text-sm text-red-700">
             <span>紀錄載入失敗：{loadError}</span>
             {activeWorkspaceId && activeBoardId ? <button type="button" onClick={() => void loadRecords(activeWorkspaceId, activeBoardId)} className="shrink-0 rounded border border-red-300 bg-white px-2 py-1 text-xs font-semibold hover:bg-red-100">重試</button> : null}
           </div>
-        ) : loading ? <div className="rounded-md border border-slate-200 bg-white p-4 text-sm text-slate-500"><span className="projet-wait">載入紀錄中...</span></div> : recordGroups.map(group => <section key={group.key} id={`record-panel-${group.key}`} role="tabpanel" aria-labelledby={`record-section-heading-${group.key}`} hidden={activeSection !== group.key} data-record-section={group.key} className="mb-5"><div className="mb-2 flex items-center justify-between"><h2 id={`record-section-heading-${group.key}`} className="text-sm font-semibold text-slate-800">{group.label}</h2><span className="text-xs text-slate-400">{group.records.length} 筆</span></div>{group.records.length ? <RecordTable records={group.records} onOpen={handleOpenRecord} /> : <div className="rounded-md border border-dashed border-slate-300 bg-white p-4 text-xs text-slate-500">尚無{group.label}。</div>}</section>)}
+        ) : loading ? <div className="rounded-md border border-slate-200 bg-white p-4 text-sm text-slate-500"><span className="projet-wait">載入紀錄中...</span></div> : recordGroups.map(group => (
+          <section key={group.key} id={`record-panel-${group.key}`} role="tabpanel" aria-labelledby={`record-section-tab-${group.key}`} hidden={activeSection !== group.key} data-record-section={group.key} className="mb-5">
+            {activeSection === group.key && <>
+              <div className="mb-2 flex items-center justify-between"><h2 id={`record-section-heading-${group.key}`} className="text-sm font-semibold text-slate-800">{group.label}</h2><span className="text-xs text-slate-400">{visibleRecords.length} 筆</span></div>
+              {visibleRecords.length ? <RecordTable records={visibleRecords} onOpen={handleOpenRecord} /> : <div className="rounded-md border border-dashed border-slate-300 bg-white p-4 text-xs text-slate-500">尚無{group.label}。</div>}
+            </>}
+          </section>
+        ))}
       </div>
     </div>
   );

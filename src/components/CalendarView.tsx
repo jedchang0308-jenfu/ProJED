@@ -24,6 +24,7 @@ import useBoardStore from '../store/useBoardStore';
 import { useWbsStore } from '../store/useWbsStore';
 import { selectTaskFilterResultError, useTaskFilterStore } from '../store/useTaskFilterStore';
 import dayjs from 'dayjs';
+import { buildWeekSegments } from '../utils/calendarSegments';
 import {
     ChevronLeft, ChevronRight, Calendar,
 } from 'lucide-react';
@@ -33,7 +34,6 @@ import {
 const WEEK_DATE_HEADER_H = COMPACT_DIMENSIONS.calendarHeaderHeight; // px，日期數字列的高度
 const TASK_LANE_H = COMPACT_DIMENSIONS.calendarLaneHeight;        // px，每條任務條的高度（含間距）
 const TASK_LANE_GAP = COMPACT_DIMENSIONS.calendarLaneGap;       // px，任務條間距
-const MAX_VISIBLE_LANES = 3;   // 超過此數顯示「+N 更多」
 
 // 狀態→樣式對照（靜態字典，確保 Tailwind 能掃描到）
 const STATUS_STYLES = {
@@ -66,110 +66,8 @@ import { TaskDescriptionIndicator } from './TaskDescriptionIndicator';
 
 const FULLY_EXPANDED = new Set<string>();
 
-// ──────────────────────────────────────────────────────────
-// 核心算法：將任務清單轉換為「按週分割的線段」
-//
-// 設計意圖：
-// 每個任務可能橫跨多週。我們把它拆成若干個「週線段」，
-// 每段記錄：所在週 (weekIndex)、在該週起始欄 (col)、橫跨欄數 (span)
-// 以及在垂直方向的「車道」(lane)，用於多任務堆疊。
-// ──────────────────────────────────────────────────────────
-function buildWeekSegments(flattenedItems, weeks) {
-    if (!weeks || weeks.length === 0) return [];
-
-    // 建立日期→週index、日期→欄index的快速查找表
-    const dateToWeekCol = {};
-    weeks.forEach((week, wIdx) => {
-        week.forEach((day, col) => {
-            dateToWeekCol[day.dateStr] = { weekIdx: wIdx, col };
-        });
-    });
-
-    // 取得格線最早和最晚日期
-    const gridFirstDate = weeks[0][0].date;
-    const gridLastDate = weeks[weeks.length - 1][6].date;
-
-    const rawSegments = []; // 尚未分配 lane
-
-    flattenedItems.forEach(item => {
-        const start = item.startDate;
-        const end = item.endDate;
-        if (!start && !end) return;
-
-        const startDay = dayjs(start || end).startOf('day');
-        const endDay = dayjs(end || start).startOf('day');
-
-        // 裁剪超出格線範圍的部分
-        const effectiveStart = startDay.isBefore(gridFirstDate) ? gridFirstDate : startDay;
-        const effectiveEnd = endDay.isAfter(gridLastDate) ? gridLastDate : endDay;
-        if (effectiveStart.isAfter(effectiveEnd)) return;
-
-        // 逐週切割
-        weeks.forEach((week, wIdx) => {
-            const weekStart = week[0].date;
-            const weekEnd = week[6].date;
-
-            // 任務在本週的有效範圍
-            const segStart = effectiveStart.isAfter(weekStart) ? effectiveStart : weekStart;
-            const segEnd = effectiveEnd.isBefore(weekEnd) ? effectiveEnd : weekEnd;
-            if (segStart.isAfter(segEnd)) return;
-
-            const colStart = segStart.day(); // 0=日
-            const colEnd = segEnd.day();     // 0=日
-            const span = colEnd - colStart + 1;
-
-            // 標記此線段是否為整個任務的起始/結束
-            const isTaskStart = segStart.isSame(startDay, 'day');
-            const isTaskEnd = segEnd.isSame(endDay, 'day');
-            const isSingleDay = startDay.isSame(endDay, 'day');
-
-            rawSegments.push({
-                item,
-                weekIdx: wIdx,
-                col: colStart,
-                span,
-                isTaskStart,
-                isTaskEnd,
-                isSingleDay,
-            });
-        });
-    });
-
-    // ── Lane 分配（每週獨立分配）────────────────────────
-    // 設計意圖：在同一週內，若兩條線段的欄範圍重疊，則需分配到不同 lane，
-    // 確保視覺上不互相覆蓋。
-    const weekSegGroups = {}; // weekIdx → segments[]
-    rawSegments.forEach(seg => {
-        if (!weekSegGroups[seg.weekIdx]) weekSegGroups[seg.weekIdx] = [];
-        weekSegGroups[seg.weekIdx].push(seg);
-    });
-
-    const finalSegments = [];
-    Object.values(weekSegGroups).forEach(segs => {
-        // 依欄起始排序，確保分配公平
-        segs.sort((a, b) => a.col - b.col || a.item.id.localeCompare(b.item.id));
-
-        // lanes[i] = 該 lane 的最後「佔用結束欄」
-        const laneEndCols = [];
-        segs.forEach(seg => {
-            // 找到第一個可用的 lane（結束欄 < 當前 col）
-            let lane = laneEndCols.findIndex(endCol => endCol < seg.col);
-            if (lane === -1) {
-                lane = laneEndCols.length; // 開新 lane
-            }
-            laneEndCols[lane] = seg.col + seg.span - 1;
-            finalSegments.push({ ...seg, lane });
-        });
-    });
-
-    return finalSegments;
-}
-
-
 const CalendarView = () => {
-    const {
-        activeBoardId,
-    } = useBoardStore();
+    const activeBoardId = useBoardStore(s => s.activeBoardId);
     const taskFilters = useTaskFilterStore(state => state.filters);
     const taskFilterResultError = useTaskFilterStore(selectTaskFilterResultError);
 
@@ -256,25 +154,6 @@ const CalendarView = () => {
     // ── 將任務轉換為週線段（核心重構）──────────────────
     const weekSegments = useMemo(() => buildWeekSegments(flattenedItems, weeks), [flattenedItems, weeks]);
 
-    // 按週彙整線段（方便按週存取）
-    const segsByWeek = useMemo(() => {
-        const map = {};
-        weekSegments.forEach(seg => {
-            if (!map[seg.weekIdx]) map[seg.weekIdx] = [];
-            map[seg.weekIdx].push(seg);
-        });
-        return map;
-    }, [weekSegments]);
-
-    // 計算每週需要的 lane 數（決定行高）
-    const lanesPerWeek = useMemo(() => {
-        const result = {};
-        weekSegments.forEach(seg => {
-            result[seg.weekIdx] = Math.max(result[seg.weekIdx] || 0, seg.lane + 1);
-        });
-        return result;
-    }, [weekSegments]);
-
     // ── 事件處理 ──────────────────────────────────────────
     const handleItemClick = (item) => {
         selectAndOpenTaskDetails(item.id, item.trackingReferenceId);
@@ -333,7 +212,7 @@ const CalendarView = () => {
 
                 {/* 右側月曆主體 */}
                 <div className="relative flex-1 flex flex-col overflow-hidden">
-                    {weekSegments.length === 0 ? (
+                    {!weekSegments.some(row => row.segments.length) ? (
                         <div
                             className="pointer-events-none absolute inset-x-0 top-14 z-20 text-center text-xs text-slate-500"
                             data-task-date-empty-hint="calendar"
@@ -358,25 +237,8 @@ const CalendarView = () => {
                         ══════════════════════════════════════════════ */}
                     <div className="flex-1 overflow-y-auto">
                         {weeks.map((week, wIdx) => {
-                            const segsThisWeek = segsByWeek[wIdx] || [];
-                            const numLanes = lanesPerWeek[wIdx] || 0;
-
-                            // 計算本週行高：日期列 + 任務條堆疊高度 + 底部留白
-                            const weekH = WEEK_DATE_HEADER_H
-                                + Math.min(numLanes, MAX_VISIBLE_LANES) * TASK_LANE_H
-                                + 6; // 底部留白
-
-                            // 計算每個日期格顯示「+N 更多」的數量
-                            const overflowByCol = {};
-                            if (numLanes > MAX_VISIBLE_LANES) {
-                                segsThisWeek.forEach(seg => {
-                                    if (seg.lane >= MAX_VISIBLE_LANES) {
-                                        // 只在起始欄或週首欄計數
-                                        const key = seg.col;
-                                        overflowByCol[key] = (overflowByCol[key] || 0) + 1;
-                                    }
-                                });
-                            }
+                            const { segments, overflowByCol, laneEnds } = weekSegments[wIdx];
+                            const weekH = WEEK_DATE_HEADER_H + laneEnds.length * TASK_LANE_H + 6;
 
                             return (
                                 <div
@@ -418,9 +280,7 @@ const CalendarView = () => {
                                     </div>
 
                                     {/* Layer 2：任務條（絕對定位，橫跨多欄）*/}
-                                    {segsThisWeek
-                                        .filter(seg => seg.lane < MAX_VISIBLE_LANES)
-                                        .map((seg, sIdx) => {
+                                    {segments.map((seg, sIdx) => {
                                             const styles = STATUS_STYLES[normalizeManualTaskStatus(seg.item.status)];
 
                                             // 橫向：col/7 ~ (col+span)/7

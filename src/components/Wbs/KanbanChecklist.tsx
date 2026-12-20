@@ -11,7 +11,7 @@ import type { TaskNode } from '../../types';
 import type { TaskTrackingReference } from '../../features/taskTracking/types';
 import type { TaskFilterResultProjection } from '../../features/taskFilters';
 import { TaskChecklistTree } from './TaskChecklistTree';
-import { getMeetingTaskReservations } from '../../utils/meetingTaskReservation';
+import { getMeetingTaskReservations, MEETING_TASK_RESERVATIONS_KEY } from '../../utils/meetingTaskReservation';
 
 interface KanbanChecklistProps {
   parentId: string;
@@ -29,17 +29,16 @@ export const KanbanChecklist: React.FC<KanbanChecklistProps> = (props) => {
   const dependencyContext = React.useContext(KanbanDependencyContext);
   const dependencySelection = dependencyContext?.dependencySelection || null;
   const isRecordCaptureMode = useRecordStore(state => state.isTaskSelectionMode);
-  const isMeetingMode = useRecordStore(state => state.isMeetingMode);
-  const recordDraft = useRecordStore(state => state.draft);
+  const links = useRecordStore(state => state.isTaskSelectionMode ? state.draft?.taskLinks : undefined);
+  const reservations = useRecordStore(({ isMeetingMode, draft: recordDraft }) =>
+    isMeetingMode && recordDraft?.type === 'meeting' && recordDraft.status === 'draft'
+      ? recordDraft.metadata?.[MEETING_TASK_RESERVATIONS_KEY] : undefined);
   const meetingReservationValues = React.useMemo(
-    () => isMeetingMode && recordDraft?.type === 'meeting' && recordDraft.status === 'draft'
-      ? getMeetingTaskReservations(recordDraft.metadata)?.values || null
-      : null,
-    [isMeetingMode, recordDraft],
+    () => getMeetingTaskReservations({ [MEETING_TASK_RESERVATIONS_KEY]: reservations })?.values ?? null,
+    [reservations],
   );
   const insertRecordTaskMention = useRecordStore(state => state.insertTaskMentionAtCursor);
   const showTags = useBoardStore(state => state.showTags);
-  const selectedTaskId = useBoardStore(state => state.selectedTaskId);
 
   const hostAdapter = React.useMemo(() => ({
     surfaceId: 'board.checklist-row' as const,
@@ -52,12 +51,11 @@ export const KanbanChecklist: React.FC<KanbanChecklistProps> = (props) => {
     onDependencySelect: (taskId: string, side: 'start' | 'end', title: string) => {
       dependencyContext?.handleKanbanDependencySelect(taskId, side, title);
     },
-    isRecordSelected: (taskId: string) => Boolean(recordDraft?.taskLinks.some(link => link.nodeId === taskId)),
+    isRecordSelected: (taskId: string) => Boolean(links?.some(link => link.nodeId === taskId)),
     onRecordCapture: (taskId: string, title: string) => insertRecordTaskMention(taskId, title),
     showTags,
-    selectedTaskId,
     meetingReservationValues,
-  }), [dependencyContext, dependencySelection, insertRecordTaskMention, isRecordCaptureMode, meetingReservationValues, recordDraft, selectedTaskId, showTags]);
+  }), [dependencyContext, dependencySelection, insertRecordTaskMention, isRecordCaptureMode, meetingReservationValues, links, showTags]);
 
   return <TaskChecklistTree {...props} filterProjection={props.filterProjection} hostAdapter={hostAdapter} />;
 };

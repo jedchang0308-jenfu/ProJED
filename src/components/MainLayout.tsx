@@ -71,28 +71,24 @@ function AgentSettings() {
 }
 
 const MainLayout: React.FC<MainLayoutProps> = ({ children, refreshData }) => {
-  const {
-    currentView,
-    activeWorkspaceId,
-    activeBoardId,
-    getActiveBoard,
-    getActiveWorkspace,
-    setView,
-    isSidebarOpen,
-    setSidebarOpen,
-    dependencySelection,
-  } = useBoardStore();
+  const currentView = useBoardStore(s => s.currentView);
+  const activeWorkspaceId = useBoardStore(s => s.activeWorkspaceId);
+  const activeBoardId = useBoardStore(s => s.activeBoardId);
+  const activeBoard = useBoardStore(s => s.getActiveBoard());
+  const activeWorkspace = useBoardStore(s => s.getActiveWorkspace());
+  const isSidebarOpen = useBoardStore(s => s.isSidebarOpen);
+  const dependencySelection = useBoardStore(s => s.dependencySelection);
+  const { setView, setSidebarOpen } = useBoardStore.getState();
 
   const { undo, redo, canUndo, canRedo, undoStack, redoStack } = useUndoStore();
   const pendingTaskFilterRefreshCount = useDeferredTaskFilterRefreshStore(selectPendingTaskFilterRefreshCount);
-  const { isOpen: isRagOpen, togglePanel: toggleRagPanel } = useRagStore();
-  const {
-    isPanelOpen: isRecordOpen,
-    isPanelCollapsed: isRecordPanelCollapsed,
-    isMeetingMode,
-    startMeetingRecord,
-    isTaskSelectionMode,
-  } = useRecordStore();
+  const isRagOpen = useRagStore(s => s.isOpen);
+  const toggleRagPanel = useRagStore(s => s.togglePanel);
+  const isRecordOpen = useRecordStore(s => s.isPanelOpen);
+  const isRecordPanelCollapsed = useRecordStore(s => s.isPanelCollapsed);
+  const isMeetingMode = useRecordStore(s => s.isMeetingMode);
+  const startMeetingRecord = useRecordStore(s => s.startMeetingRecord);
+  const isTaskSelectionMode = useRecordStore(s => s.isTaskSelectionMode);
   const requestExitMeetingMode = useMeetingModeExitGuard();
   const guardRecordDraft = useRecordDraftGuard();
   const boardMemberCount = useMemberStore(state => state.boardMembers.length);
@@ -111,8 +107,6 @@ const MainLayout: React.FC<MainLayoutProps> = ({ children, refreshData }) => {
       : '';
   const lastUndoLabel = undoStack.length > 0 ? undoStack[undoStack.length - 1].label : '';
   const lastRedoLabel = redoStack.length > 0 ? redoStack[redoStack.length - 1].label : '';
-  const activeBoard = getActiveBoard();
-  const activeWorkspace = getActiveWorkspace();
   const isBoardWorkspaceView = ['list', 'mindmap', 'board', 'goal', 'gantt', 'calendar', 'records'].includes(currentView);
   const isTaskFilterView = ['list', 'mindmap', 'board', 'goal', 'gantt', 'calendar'].includes(currentView);
   const shouldRenderCrossModeTaskWorkbench = isTaskFilterView

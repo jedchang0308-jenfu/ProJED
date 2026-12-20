@@ -3,15 +3,14 @@ import type { TaskNode } from '../../types';
 import { dateEdit, dateIssue, durationOf } from '../../utils/taskDateEdit';
 import React, { useState } from 'react';
 import { useWbsStore } from '../../store/useWbsStore';
-import useBoardStore from '../../store/useBoardStore';
+import useBoardStore, { useTaskSelected } from '../../store/useBoardStore';
 import type { TaskStatus } from '../../types';
 import { Link, Lock, Unlock } from 'lucide-react';
 import { WbsDependencyContext } from './dependencyContexts';
 import { CSS } from '@dnd-kit/utilities';
 import dayjs from 'dayjs';
-import { useTagStore } from '../../store/useTagStore';
+import { useNodeTags } from '../../store/useTagStore';
 import { useMemberStore } from '../../store/useMemberStore';
-import { getNodeTags } from '../../utils/tags';
 import { TagChip } from '../Tags/TagChip';
 import type { TaskFilterResultProjection } from '../../features/taskFilters';
 import { compactClassNames } from '../ui/compactTokens';
@@ -54,7 +53,7 @@ export const WbsNodeItem: React.FC<WbsNodeItemProps> = ({ nodeId, level = 0, anc
 
   const lockStatus = getNodeLockStatus(nodeId, wbsDependencies);
   const isEndDateEffectivelyLocked = lockStatus.endLocked || Boolean(node?.isDurationLocked);
-  const selectedTaskId = useBoardStore(s => s.selectedTaskId);
+  const isSelectedTask = useTaskSelected(nodeId);
 
   // 取得全域顯示設定與依賴選取狀態
   const dependencyContext = React.useContext(WbsDependencyContext);
@@ -110,7 +109,7 @@ export const WbsNodeItem: React.FC<WbsNodeItemProps> = ({ nodeId, level = 0, anc
   const showTags = useBoardStore(s => s.showTags);
 
   const updateNode = useWbsStore(s => s.updateNode);
-  const tags = useTagStore(s => s.tags);
+  const nodeTags = useNodeTags(node?.tagIds, showTags);
   const boardMembers = useMemberStore(s => s.boardMembers);
   const membersLoading = useMemberStore(s => s.loading);
   const assigneeOptions = React.useMemo(
@@ -152,7 +151,6 @@ export const WbsNodeItem: React.FC<WbsNodeItemProps> = ({ nodeId, level = 0, anc
   }), [childParentPlacementId, children, trackingReference, visibleTrackingReferences]);
   const hasChildren = childRenderRows.length > 0;
   const progress = useWbsStore(s => s.getNodeProgress(nodeId)); // 進度是原始型別 (number)，安全且具備 Reactive
-  const nodeTags = getNodeTags(node, tags);
   const isDueToday = node?.status !== 'completed' && !!localEndDate && dayjs(localEndDate).isSame(dayjs(), 'day');
   const isStartDateReadOnly = !canEditTask || lockStatus.startLocked;
   const isEndDateReadOnly = !canEditTask || isEndDateEffectivelyLocked;
@@ -223,7 +221,7 @@ export const WbsNodeItem: React.FC<WbsNodeItemProps> = ({ nodeId, level = 0, anc
         data-task-drag-surface="true"
         data-task-drag-surface-kind="wbs-list-row"
         data-task-surface-source="true"
-        data-task-selected={selectedTaskId === node.id ? 'true' : undefined}
+        data-task-selected={isSelectedTask ? 'true' : undefined}
         data-touch-tap-guard="true"
         data-task-touch-gesture-surface={taskGesture.touchGestureEnabled ? 'true' : undefined}
         className={`mobile-pan-item grid ${showStartDate ? 'grid-cols-[minmax(300px,1fr)_100px_100px_130px_130px_80px]' : 'grid-cols-[minmax(300px,1fr)_100px_100px_130px_80px]'} min-h-[30px] items-center py-0.5 px-[10px] border-b border-l-[3px] border-l-transparent ${level === 0 ? 'border-b-slate-200 bg-surface-panel/80' : level === 1 ? 'border-b-slate-100 bg-white' : 'border-b-slate-100 bg-slate-50/40'} group hover:bg-primary/5 transition-colors ${compactClassNames.taskTitle} active:bg-slate-100 cursor-pointer ${isDragging ? 'opacity-50 bg-slate-100/50' : ''}`}

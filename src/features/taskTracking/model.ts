@@ -40,7 +40,7 @@ export const activeTrackingReferences = (
  * ancestor remain active.  This mirrors the filter visibility rule and keeps
  * stale references from leaking a descendant of an archived source subtree.
  */
-export function createTaskVisibilityCheck(taskById: ReadonlyMap<string, TaskNode>) {
+export function createTaskVisibilityCheck(taskById: Pick<ReadonlyMap<string, TaskNode>, 'get'>) {
   const known = new Map<TaskNode, boolean>();
   return (task: TaskNode | null | undefined): boolean => {
     if (!task || task.isArchived) return false;
@@ -191,7 +191,10 @@ function groupByBoard<T extends { boardId: string }>(rows: readonly T[]) {
   return groups;
 }
 
-function collapsedTasksForBoards(tasks: readonly TaskNode[], references: readonly TaskTrackingReference[]) {
+function collapsedTasksForBoards(
+  tasks: readonly TaskNode[], references: readonly TaskTrackingReference[],
+  compare = (a: TaskNode, b: TaskNode) => a.order - b.order || a.id.localeCompare(b.id),
+) {
   const taskById = new Map(tasks.map(task => [task.id, task]));
   const isVisible = createTaskVisibilityCheck(taskById);
   const tasksByBoard = groupByBoard(tasks);
@@ -226,7 +229,7 @@ function collapsedTasksForBoards(tasks: readonly TaskNode[], references: readonl
         trackingReferenceParentPlacementId: reference.parentPlacementId,
       });
     });
-    return [...result.values()].sort((left, right) => left.order - right.order || left.id.localeCompare(right.id));
+    return [...result.values()].sort(compare);
   };
 }
 
@@ -237,26 +240,25 @@ function collapsedTasksForBoards(tasks: readonly TaskNode[], references: readonl
  * a derived-only reader can still see the task without source-board access.
  */
 export function createWorkbenchProjectionReader(tasks: readonly TaskNode[], references: readonly TaskTrackingReference[]) {
-  const forBoard = collapsedTasksForBoards(tasks, references);
+  const compare = (a: TaskNode, b: TaskNode) => (a.order ?? 0) - (b.order ?? 0) || a.id.localeCompare(b.id);
+  const forBoard = collapsedTasksForBoards(tasks, references, compare);
   const cachedBoards = new Map<string, TaskNode[]>();
+  const read = (id: string) => {
+    if (!cachedBoards.has(id)) cachedBoards.set(id, forBoard(id));
+    return cachedBoards.get(id)!;
+  };
   return (boardIds: readonly string[]): TaskNode[] => {
+    if (boardIds.length === 1) return read(boardIds[0]).slice();
     const byTaskId = new Map<string, TaskNode>();
     boardIds.forEach(boardId => {
-      let tasksForBoard = cachedBoards.get(boardId);
-      if (!tasksForBoard) {
-        tasksForBoard = forBoard(boardId);
-        cachedBoards.set(boardId, tasksForBoard);
-      }
-      tasksForBoard.forEach(task => {
+      read(boardId).forEach(task => {
         const existing = byTaskId.get(task.id);
         if (!existing || (existing.isTrackingReference && !task.isTrackingReference)) {
           byTaskId.set(task.id, task);
         }
       });
     });
-    return [...byTaskId.values()].sort((left, right) => (
-      (left.order ?? 0) - (right.order ?? 0) || left.id.localeCompare(right.id)
-    ));
+    return [...byTaskId.values()].sort(compare);
   };
 }
 
@@ -328,16 +330,19 @@ export const buildProjectionParentIndex = (tasks: readonly TaskNode[]) => tasks.
  * callers must continue to read and mutate the canonical task by taskId.
  */
 export const buildTaskFilterNodesWithTrackingReferences = (
-  tasks: readonly TaskNode[],
+  tasks: Readonly<Record<string, TaskNode>>,
   references: readonly TaskTrackingReference[],
   boardId: string,
 ) => {
-  const nodes = Object.fromEntries(tasks.map(task => [task.id, task])) as Record<string, TaskNode>;
-  const taskById = new Map(tasks.map(task => [task.id, task]));
+  const placements = activeTrackingReferences(references, undefined, boardId);
+  if (!placements.length) return tasks;
+  const nodes: Record<string, TaskNode> = Object.create(null);
+  for (const id of Object.keys(tasks)) nodes[id] = tasks[id];
+  const taskById = { get: (id: string) => Object.prototype.hasOwnProperty.call(tasks, id) ? tasks[id] : undefined };
   const isVisible = createTaskVisibilityCheck(taskById);
   const referenceById = new Map(activeTrackingReferences(references).map(reference => [reference.id, reference]));
 
-  activeTrackingReferences(references, undefined, boardId).forEach(reference => {
+  placements.forEach(reference => {
     const task = taskById.get(reference.taskId);
     if (!task || !isVisible(task) || task.boardId === boardId) return;
     const parentPlacementId = reference.parentPlacementId;

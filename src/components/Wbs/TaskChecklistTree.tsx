@@ -5,11 +5,11 @@
 import React from 'react';
 import { useDndContext } from '@dnd-kit/core';
 import { Check, Link } from 'lucide-react';
+import { useTaskSelected } from '../../store/useBoardStore';
 import { useWbsStore } from '../../store/useWbsStore';
 import dayjs from 'dayjs';
 import type { TaskNode } from '../../types';
-import { useTagStore } from '../../store/useTagStore';
-import { getNodeTags } from '../../utils/tags';
+import { useNodeTags } from '../../store/useTagStore';
 import { KanbanTagSticker } from '../Tags/KanbanTagSticker';
 import type { TaskFilterResultProjection } from '../../features/taskFilters';
 import { isTaskPrimaryActionTarget } from '../../utils/taskInteractions';
@@ -45,7 +45,6 @@ export type TaskChecklistHostAdapter = {
   onOpenDetails?: (taskId: string, trackingReferenceId?: string, placementId?: string) => void;
   commandDependencies?: TaskCommandDependencies;
   showTags?: boolean;
-  selectedTaskId?: string | null;
   meetingReservationValues?: Readonly<Record<string, number>> | null;
 };
 
@@ -100,8 +99,8 @@ const TaskChecklistRow: React.FC<TaskChecklistRowProps> = ({
     || (!trackingReference && ancestorIds.includes(childId));
 
   const status = child?.status || 'todo';
-  const tags = useTagStore(s => s.tags);
-  const nodeTags = getNodeTags(child, tags);
+  const showTags = hostAdapter.showTags ?? true;
+  const nodeTags = useNodeTags(child?.tagIds, showTags);
   const hasGrandchildren = !trackingReference && Boolean(grandchildIds && grandchildIds.length > 0);
   const isBoardRow = hostAdapter.surfaceId === 'board.checklist-row';
   const isTaskDetailsRow = hostAdapter.surfaceId === 'task-details.subtask-row';
@@ -113,8 +112,7 @@ const TaskChecklistRow: React.FC<TaskChecklistRowProps> = ({
     return task && !task.isArchived && id !== childId && !ancestorIds.includes(id)
       && (!filterProjection || filterProjection.visibleTaskIds.has(id));
   });
-  const showTags = hostAdapter.showTags ?? true;
-  const selectedTaskId = hostAdapter.selectedTaskId ?? null;
+  const isSelectedTask = useTaskSelected(childId);
   const trackingReferences = useWbsStore(s => s.trackingReferences);
   const { active } = useDndContext();
   const activeType = active?.data.current?.type;
@@ -334,7 +332,7 @@ const TaskChecklistRow: React.FC<TaskChecklistRowProps> = ({
         data-task-description-hover-trigger={hostAdapter.surfaceId === 'task-details.subtask-row' && child.description?.trim() ? 'true' : undefined}
         data-kanban-drag-source-placeholder={isDragPlaceholder ? 'true' : undefined}
         data-desktop-task-hover-preview={!isDragPlaceholder && !isSelectingMode && !isRecordCaptureMode ? 'true' : undefined}
-        data-task-selected={selectedTaskId === child.id ? 'true' : undefined}
+        data-task-selected={isSelectedTask ? 'true' : undefined}
         data-touch-tap-guard="true"
         data-task-touch-gesture-surface={taskGesture.touchGestureEnabled ? 'true' : undefined}
         data-kanban-checklist-row-visual={hasIncomingBranch ? 'rounded-branch' : 'flat-unlined'}

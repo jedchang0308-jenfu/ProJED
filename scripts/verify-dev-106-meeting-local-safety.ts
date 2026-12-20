@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { normalizeMeetingDraftRecoverySnapshot } from '../src/services/meetingDraftRecoveryService';
+import { normalizeMeetingDraftRecoverySnapshot, rejectDisabledCheckpoint, MeetingDraftCheckpointError } from '../src/services/meetingDraftRecoveryService';
 import type { MeetingDraftRecoverySnapshot } from '../src/types';
 
 const failures: string[] = [];
@@ -71,9 +71,12 @@ assert('hook exposes bounded force flush registry', recoveryHook.includes('regis
 assert('meeting recovery no longer calls cloud checkpoint', !recoveryHook.includes('recordService.checkpointDraft'));
 assert('meeting recovery hook has no formal or side-effect service imports', !recoveryHook.includes('recordService') && !recoveryHook.includes('eventLogService') && !recoveryHook.includes('synthesizeMeetingRecord') && !recoveryHook.includes('useUndoStore'));
 assert('formal backend checkpoint is disabled', dataBackend.includes('會議自動雲端 checkpoint 已停用'));
-assert('Supabase checkpoint surface is unsupported', supabaseBackend.includes('會議雲端 checkpoint 已停用'));
-assert('Firestore checkpoint surface is unsupported', firestoreBackend.includes('會議雲端 checkpoint 已停用'));
-assert('local-test checkpoint surface is unsupported', localTestBackend.includes('會議雲端 checkpoint 已停用'));
+for (const [name, source] of Object.entries({ Supabase: supabaseBackend, Firestore: firestoreBackend, 'local-test': localTestBackend })) {
+  assert(name + ' checkpoint surface is unsupported', source.includes('checkpointDraft: rejectDisabledCheckpoint'));
+}
+const rejected = await rejectDisabledCheckpoint('workspace', 'board', { ...v1Snapshot, record: v1Snapshot.draft, remoteSignature: null })
+  .then(() => false, error => error instanceof MeetingDraftCheckpointError && error.message.includes('會議雲端 checkpoint 已停用'));
+assert('shared checkpoint handler rejects writes', rejected);
 assert('closePanel has no implicit recovery clear', !store.slice(store.indexOf('closePanel:'), store.indexOf('togglePanelCollapsed:')).includes('meetingDraftRecoveryClearToken + 1'));
 assert('new/open record paths have no implicit recovery clear', !store.slice(store.indexOf('openNewRecord:'), store.indexOf('startMeetingRecord:')).includes('requestMeetingDraftRecoveryClear()') && !store.slice(store.indexOf('openExistingRecord:'), store.indexOf('startMeetingRecord:')).includes('requestMeetingDraftRecoveryClear()'));
 assert('meeting mode exit has no direct discard path', !exitGuard.includes('exit_without_saving') && exitGuard.includes('forceFlushMeetingDraft'));

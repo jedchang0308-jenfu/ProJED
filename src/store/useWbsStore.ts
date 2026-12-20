@@ -989,6 +989,30 @@ const readBatchBoard = async (workspaceId: string, boardId: string): Promise<Tas
   }
 };
 
+// Stable values keep memoized task rows unchanged when other tasks are edited.
+const dateLocks = [false, true].flatMap(startLocked => [false, true].map(endLocked =>
+  Object.freeze({ startLocked, endLocked, moveLocked: startLocked || endLocked })));
+
+// Store writes replace the dependency array, so each snapshot owns its adjacency lists.
+const dependencyIndexes = new WeakMap<Dependency[], {
+  incoming: Map<string, Dependency[]>; outgoing: Map<string, Set<Dependency>>;
+}>();
+function dependencyIndex(dependencies: Dependency[]) {
+  const cached = dependencyIndexes.get(dependencies);
+  if (cached) return cached;
+  const outgoing = new Map<string, Set<Dependency>>();
+  const incoming = new Map<string, Dependency[]>();
+  for (const dep of dependencies) {
+    if (!outgoing.has(dep.fromId)) outgoing.set(dep.fromId, new Set());
+    outgoing.get(dep.fromId)!.add(dep);
+    if (!incoming.has(dep.toId)) incoming.set(dep.toId, []);
+    incoming.get(dep.toId)!.push(dep);
+  }
+  const index = { incoming, outgoing };
+  dependencyIndexes.set(dependencies, index);
+  return index;
+}
+
 export const useWbsStore = create<WbsStore>((set, get) => ({
   nodes: {},
   boardNodesIndex: {},
@@ -2932,18 +2956,8 @@ export const useWbsStore = create<WbsStore>((set, get) => ({
   _applyDependencySchedule: (changedNodeId) => {
       const state = get();
 
-      if (!state.dependencies.some(dep => dep.fromId === changedNodeId)) return;
-
-      const outgoing = new Map<string, Set<Dependency>>();
-      const incoming = new Map<string, Dependency[]>();
-      for (const dep of state.dependencies) {
-          const from = outgoing.get(dep.fromId);
-          if (from) from.add(dep);
-          else outgoing.set(dep.fromId, new Set([dep]));
-          const to = incoming.get(dep.toId);
-          if (to) to.push(dep);
-          else incoming.set(dep.toId, [dep]);
-      }
+      const { incoming, outgoing } = dependencyIndex(state.dependencies);
+      if (!outgoing.has(changedNodeId)) return;
 
       // Preserve breadth-first order, including parallel edges, for date propagation.
       const queue = [changedNodeId];
@@ -3137,29 +3151,17 @@ export const useWbsStore = create<WbsStore>((set, get) => ({
       return markers;
   },
 
-  getNodeLockStatus: (nodeId, customDeps) => {
-      const dependencies = customDeps || get().dependencies;
+  getNodeLockStatus: (nodeId, dependencies = get().dependencies) => {
       let startLocked = false;
       let endLocked = false;
-
-      // 設計意圖：只有當節點是「被動跟隨端」(toId) 時，其日期才被鎖定；
-      // 主動驅動端 (fromId) 不應鎖定，使用者可主動調整驅動日期
-      for (const dep of dependencies) {
-          if (dep.toId === nodeId && dep.fromId !== nodeId) {
-              if (dep.toSide === 'start' || !dep.toSide) startLocked = true;
-              if (dep.toSide === 'end') endLocked = true;
-          }
-          if (dep.toId === nodeId && dep.fromId === nodeId) {
-              if (dep.fromSide === 'start' && dep.toSide === 'end') endLocked = true;
-              if (dep.fromSide === 'end' && dep.toSide === 'start') startLocked = true;
-          }
+      for (const dep of dependencyIndex(dependencies).incoming.get(nodeId) ?? []) {
+          const self = dep.fromId === nodeId;
+          // Only opposite endpoints lock each other on a self-dependency.
+          if (!self && !dep.toSide) startLocked = true;
+          if (dep.toSide === 'start' && (!self || dep.fromSide === 'end')) startLocked = true;
+          if (dep.toSide === 'end' && (!self || dep.fromSide === 'start')) endLocked = true;
       }
-
-      return {
-          startLocked,
-          endLocked,
-          moveLocked: startLocked || endLocked,
-      };
+      return dateLocks[(startLocked ? 2 : 0) + (endLocked ? 1 : 0)];
   },
 
   // ===== Import / Export =====

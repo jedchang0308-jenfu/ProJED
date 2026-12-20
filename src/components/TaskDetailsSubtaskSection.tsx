@@ -97,7 +97,6 @@ const TaskDetailsSubtaskDragHost: React.FC<TaskDetailsSubtaskDragHostProps> = ({
   const activeBoardId = useBoardStore(state => state.activeBoardId);
   const activeWorkspaceId = useBoardStore(state => state.activeWorkspaceId);
   const showTags = useBoardStore(state => state.showTags);
-  const selectedTaskId = useBoardStore(state => state.selectedTaskId);
   const setContextMenuState = useBoardStore(state => state.setContextMenuState);
   const addNode = useWbsStore(state => state.addNode);
   const updateNode = useWbsStore(state => state.updateNode);
@@ -165,8 +164,7 @@ const TaskDetailsSubtaskDragHost: React.FC<TaskDetailsSubtaskDragHostProps> = ({
     surfaceId: 'task-details.subtask-row',
     onOpenDetails,
     showTags,
-    selectedTaskId,
-  }), [onOpenDetails, selectedTaskId, showTags]);
+  }), [onOpenDetails, showTags]);
 
   const rootDrop = useDroppable({
     id: `task-details-root-drop:${rootPlacementId}`,
