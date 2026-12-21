@@ -166,7 +166,7 @@ async function measure(context, cold, quick, idle = 0) {
       board = clock() - start;
       await page.keyboard.press('Escape');
       await modal.waitFor({ state: 'hidden' });
-      await page.locator('[data-app-more-menu="true"] summary').click();
+      await page.locator('.jf-account').click();
       await page.locator('[data-app-more-settings="true"]').click();
       const tab = page.locator('[data-settings-section-tab="calendar"]');
       await tab.waitFor();

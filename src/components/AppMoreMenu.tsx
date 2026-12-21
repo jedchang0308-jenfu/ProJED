@@ -1,3 +1,4 @@
+import { AccountMenu } from './account-menu'
 import { requestPlatformLogout } from '../services/platformLogout'
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from '../store/useToastStore';
@@ -31,6 +32,7 @@ interface AppMoreMenuProps {
   onRefresh: () => void;
   refreshing: boolean;
   isRecordsView: boolean;
+  agent?: React.ReactNode;
   isSettingsScopeView: boolean;
   showShareAction: boolean;
   boardMemberCount: number;
@@ -62,6 +64,7 @@ const makeLocalCheckResult = (
 const AppMoreMenu: React.FC<AppMoreMenuProps> = ({
   onRefresh, refreshing,
   isRecordsView,
+  agent,
   isSettingsScopeView,
   showShareAction,
   boardMemberCount,
@@ -255,6 +258,7 @@ const AppMoreMenu: React.FC<AppMoreMenuProps> = ({
   const hasWorkspaceActions = showShareAction || !isMeetingRecordUnavailable || showPersonalRecordAction;
 
   return (
+    <>
     <details
       ref={detailsRef}
       className="relative shrink-0"
@@ -302,22 +306,6 @@ const AppMoreMenu: React.FC<AppMoreMenuProps> = ({
             onClick={() => { closeMenu(); onRefresh(); }}
           >
             {refreshing ? '重新整理中…' : '重新整理'}
-          </button>
-          <button
-            type="button"
-            className={`flex min-h-11 w-full items-center rounded px-3 text-left text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 ${
-              isSettingsScopeView ? 'bg-primary-50 text-primary-700' : 'text-slate-700 hover:bg-slate-50'
-            }`}
-            onClick={() => {
-              closeMenu();
-              onOpenSettings();
-            }}
-            aria-current={isSettingsScopeView ? 'page' : undefined}
-            title={isSettingsScopeView ? '回到看板' : '設定'}
-            data-app-more-settings="true"
-            data-sidebar-settings-button="true"
-          >
-            <span className="min-w-0 flex-1">設定</span>
           </button>
           <button
             type="button"
@@ -463,30 +451,22 @@ const AppMoreMenu: React.FC<AppMoreMenuProps> = ({
               </div>
             </div>
           ) : null}
-          <div className="my-1 h-px bg-slate-200" role="separator" />
-          <div className="flex min-w-0 items-center justify-between gap-2 px-2 py-2" data-app-more-account="true">
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-sm font-semibold text-slate-700">{currentUser?.displayName || '使用者'}</div>
-              <div className="truncate text-xs text-slate-400">{currentUser?.email || ''}</div>
-            </div>
-            <button
-              type="button"
-              onClick={() => afterTaskDetailsSave(() => void guardRecordDraft(async () => { if (!requestPlatformLogout()) await useAuthStore.getState().signOut() }, {
+        </div>
+      ) : null}
+    </details>
+    {agent}
+    {currentUser && <AccountMenu
+      name={currentUser.displayName || currentUser.email || '使用者'}
+      profile={<p>{currentUser.email || currentUser.displayName || '使用者'}</p>}
+      settings={onOpenSettings}
+      settingsTitle={isSettingsScopeView ? '回到看板' : '設定'}
+      signOut={() => afterTaskDetailsSave(() => void guardRecordDraft(async () => { if (!requestPlatformLogout()) await useAuthStore.getState().signOut() }, {
                 clearsLocalRecovery: true,
                 title: '登出前保存紀錄？',
                 message: '登出會清除此帳號的本機復原草稿。你可以先正式存成草稿、明確不儲存，或取消登出繼續編輯；既有已保存紀錄不會刪除。',
               }))}
-              className="flex h-9 shrink-0 items-center rounded px-2 text-xs font-semibold text-slate-500 transition-colors hover:bg-red-50 hover:text-red-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
-              title="登出"
-              aria-label="登出"
-              data-app-more-sign-out="true"
-            >
-              登出
-            </button>
-          </div>
-        </div>
-      ) : null}
-    </details>
+    />}
+    </>
   );
 };
 
