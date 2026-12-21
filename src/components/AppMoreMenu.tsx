@@ -456,7 +456,7 @@ const AppMoreMenu: React.FC<AppMoreMenuProps> = ({
     </details>
     {agent}
     {currentUser && <AccountMenu
-      name={currentUser.displayName || currentUser.email || '使用者'}
+      name={currentUser.employeeName || currentUser.displayName || currentUser.email || '使用者'}
       profile={<p>{currentUser.email || currentUser.displayName || '使用者'}</p>}
       settings={onOpenSettings}
       settingsTitle={isSettingsScopeView ? '回到看板' : '設定'}

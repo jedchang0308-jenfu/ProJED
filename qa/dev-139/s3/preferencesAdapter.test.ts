@@ -84,3 +84,15 @@ test('preferences adapter rejects malformed remote preference rows', async () =>
   client.bindExpectedActor({ accountId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', contextId: '51111111-1111-4111-8111-111111111111' });
   await assert.rejects(createHttpPreferencesAdapter(client).readTaskFilter('board-a'), /INVALID_TASK_FILTER_PREFERENCE/u);
 });
+
+import { visibleFilterBoard } from '../../../src/features/taskFilters/visibleFilterBoard';
+
+test('only sync a visible board in the workspace loaded for this account', () => {
+  const scope = (owner: string | null, board: string, workspace = 'w') =>
+    visibleFilterBoard('me', owner, [{ id: 'w', boards: [{ id: 'b' } as import('../../../src/types').Board] }], workspace, board);
+  assert.equal(scope(null, 'b'), null);
+  assert.equal(scope('old-user', 'b'), null);
+  assert.equal(scope('me', 'deleted'), null);
+  assert.equal(scope('me', 'b', 'other'), null);
+  assert.equal(scope('me', 'b'), 'b');
+});

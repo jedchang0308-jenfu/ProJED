@@ -2,14 +2,14 @@ import type { PoolClient } from 'pg';
 import type { ActorQueryPort, ServerActorV1 } from './actorTransaction.js';
 import { KernelError } from './errors.js';
 
-type EmployeeLink = { principalId: string; googleSubject: string; employeeId: string; revision: string; validUntilMs?: number };
+type EmployeeLink = { employeeName?: string; principalId: string; googleSubject: string; employeeId: string; revision: string; validUntilMs?: number };
 
 /** Resolve once at login (and for machine Calendar's current-rights capture).
  * Central employment is authoritative for every immutable Principal kind.
  * Missing contracts, conflicting employment and malformed data fail closed.
  */
 export async function readEmployeeLink(client: Pick<PoolClient, 'query'>, identity: { principalId: string; googleSubject: string }): Promise<EmployeeLink | null> {
-  const available = await client.query("SELECT to_regprocedure('orgmaster_contract.read_projed_employee_relationship_v1(text,text)') IS NOT NULL AS available");
+  const available = await client.query("SELECT to_regprocedure('orgmaster_contract.read_projed_employee_relationship_v1(text,text)') IS NOT NULL AS available, has_function_privilege(to_regprocedure('orgmaster_contract.read_projed_employee_name_v1(text,text)'), 'EXECUTE') AS has_name");
   if (available.rows[0]?.available !== true) throw new KernelError('IDENTITY_STATE_UNAVAILABLE', 'Central employment contract is unavailable', 503);
   const result = await client.query(`SELECT contract_version,principal_id,google_subject,employee_id,status,relationship_source,revision::text,valid_until
     FROM orgmaster_contract.read_projed_employee_relationship_v1($1::text,$2::text)`, [identity.principalId, identity.googleSubject]);
@@ -26,8 +26,15 @@ export async function readEmployeeLink(client: Pick<PoolClient, 'query'>, identi
     throw new KernelError('IDENTITY_STATE_UNAVAILABLE', 'Employee relation cannot be confirmed', 503);
   }
   const validUntilMs = row.valid_until === null ? undefined : new Date(row.valid_until).getTime();
+  let employeeName: string | undefined;
+  if (row.status === 'ACTIVE' && available.rows[0]?.has_name === true) {
+    const names = await client.query('SELECT employee_id, employee_name FROM orgmaster_contract.read_projed_employee_name_v1($1::text,$2::text)', [identity.principalId, identity.googleSubject]);
+    const name = names.rows[0]?.employee_name?.trim();
+    if (names.rows.length === 1 && names.rows[0].employee_id === row.employee_id &&
+        name && name.length <= 120 && /\p{Script=Han}/u.test(name) && /^[\p{Script=Han}\p{Zs}·・‧]+$/u.test(name)) employeeName = name;
+  }
   return row.status === 'ACTIVE' ? { principalId: row.principal_id, googleSubject: row.google_subject,
-    employeeId: row.employee_id, revision: row.revision, ...(validUntilMs === undefined ? {} : {validUntilMs}) } : null;
+    ...(employeeName ? {employeeName} : {}), employeeId: row.employee_id, revision: row.revision, ...(validUntilMs === undefined ? {} : {validUntilMs}) } : null;
 }
 
 /** Invite writes use the already captured server Session, never a browser flag
