@@ -1903,6 +1903,11 @@ export async function verifyMeetingUploadPostgres(
       assert.equal(result.rowCount,1);return result.rows[0]!;
     };
 
+    // This disposable fixture has populated records, captures and attempts
+    // faster than autovacuum can sample them. Refresh the planner statistics
+    // before exercising RLS-heavy recovery. Keep the runtime deadlines intact.
+    await admin.query(`ANALYZE projed_core.knowledge_records, projed_core.meeting_capture_sessions,
+      projed_core.meeting_capture_segments, projed_core.meeting_analysis_runs`);
     const pendingRecoveryBudgetBefore=await readBudget(admin,month);
     const pendingRecoveryFixture=await createSettlementFixture('control-expired-pending');
     const pendingRecoveryToken=randomUUID();
