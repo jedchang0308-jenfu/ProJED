@@ -72,10 +72,13 @@ export function renderProjedCloudRun(input) {
   const entryStage = hasEntryStage ? input.entryStage : 'legacy';
   if (entryStage !== 'legacy' && entryStage !== 'direct') invalid();
   if(input.aiConnection!==undefined&&(!['enabled','disabled'].includes(input.aiConnection)||entryStage!=='direct'))invalid();
-  if(input.migrationStage!==undefined&&!['pre-ai','pre-board-scope','pre-inbox','current'].includes(input.migrationStage))invalid();
+  if(input.migrationStage!==undefined&&!['pre-ai','pre-board-scope','pre-inbox','pre-notice','current'].includes(input.migrationStage))invalid();
   if(input.migrationStage==='pre-ai'&&input.aiConnection==='enabled')invalid();
   const migrationPaths=input.migrationStage==='pre-ai'?S3_MIGRATION_PATHS.slice(0,61)
-    :input.migrationStage==='pre-board-scope'?S3_MIGRATION_PATHS.slice(0,65):input.migrationStage==='pre-inbox'?S3_MIGRATION_PATHS.slice(0,66):S3_MIGRATION_PATHS;
+    :input.migrationStage==='pre-board-scope'?S3_MIGRATION_PATHS.slice(0,65):input.migrationStage==='pre-inbox'?S3_MIGRATION_PATHS.slice(0,66)
+    :input.migrationStage==='pre-notice'?S3_MIGRATION_PATHS.slice(0,68):S3_MIGRATION_PATHS;
+  if(input.migrationStage==='pre-notice' && (input.deploymentScope!=='candidate' ||
+      input.binding?.profileSha256!=='289b28676fcbcab9ea2b1e77be03e9323cd4e1c3b5ba052fbcdced3a255ae30a'))invalid();
   if(input.migrationStage==='pre-inbox' && (input.deploymentScope!=='candidate' || input.binding?.profileSha256!=='77fa27856821bc4592a8360753ce7cc161b4fedfa7e87c297a458748abdd4369'))invalid();
   if(input.migrationStage==='pre-board-scope' && (input.deploymentScope!=='candidate'
      || input.binding?.profileSha256!=='c0786f1aad997b27248fc19c65b8f07b04cdccebc23a50ef102bbf1e9b6649c9'))invalid();

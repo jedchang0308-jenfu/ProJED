@@ -338,18 +338,21 @@ test('65-row installed worker requires complete predecessor profile and cannot r
   assert.throws(()=>renderProjedCloudRun(input));
 });
 
-test('66-row installed worker requires complete predecessor profile and cannot replace a current pair',()=>{
+for (const [count,stage,hash] of [
+  [66,'pre-inbox','77fa27856821bc4592a8360753ce7cc161b4fedfa7e87c297a458748abdd4369'],
+  [68,'pre-notice','289b28676fcbcab9ea2b1e77be03e9323cd4e1c3b5ba052fbcdced3a255ae30a'],
+]) test(count+'-row installed worker requires complete predecessor profile and cannot replace a current pair',()=>{
   const f=fixture();
   const binding=JSON.parse(f.web.template.containers[0].env.find(e=>e.name==='PROJED_RUNTIME_BINDING_JSON').value);
-  binding.migrationSha256=Object.fromEntries(Object.entries(binding.migrationSha256).slice(0,66));
-  binding.profileSha256='77fa27856821bc4592a8360753ce7cc161b4fedfa7e87c297a458748abdd4369';
-  const input={deploymentScope:'candidate',entryStage:'direct',migrationStage:'pre-inbox',
+  binding.migrationSha256=Object.fromEntries(Object.entries(binding.migrationSha256).slice(0,count));
+  binding.profileSha256=hash;
+  const input={deploymentScope:'candidate',entryStage:'direct',migrationStage:stage,
     sourceRevision:f.base.sourceRevision,releaseId:f.base.releaseId,binding,runtimeImage:f.base.webImage,
     analysisImage:f.base.analysisImage,jobsImage:image('-jobs','6'),audioBucket:MANAGED_MEETING_AUDIO_BUCKET};
   assert.ok(renderProjedCloudRun(input).jobs.analysis);
   assert.throws(()=>renderProjedCloudRun({...input,migrationStage:'current'}));
   assert.throws(()=>renderProjedCloudRun({...input,binding:{...binding,profileSha256:'0'.repeat(64)}}));
-  delete binding.migrationSha256[S3_MIGRATION_PATHS[65]];
+  delete binding.migrationSha256[S3_MIGRATION_PATHS[count-1]];
   assert.throws(()=>renderProjedCloudRun(input));
 });
 
