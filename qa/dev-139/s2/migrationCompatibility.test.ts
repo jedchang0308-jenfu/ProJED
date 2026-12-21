@@ -27,7 +27,7 @@ test('the current runtime accepts only its supported complete ledgers', () => {
     migrationSha256: Object.fromEntries(currentProfile.migrations.map(({ path }, index) => [path, currentExpected[index]!.checksum])) } };
   for (const policy of [undefined, 'strict', 'origin-switch-disabled'] as const) {
     const accepted = acceptedMigrationLedgers(currentExpected, currentConfig, policy);
-    assert.deepEqual(accepted.map(value => value.length), currentExpected.length === 65 ? [65,66] : currentExpected.length === 66 ? [66,67] : [currentExpected.length]);
+    assert.deepEqual(accepted.map(value => value.length), currentExpected.length === 65 ? [65,66] : currentExpected.length === 66 ? [66,67,68] : [currentExpected.length]);
     assert.equal(migrationLedgerMatches(currentExpected, accepted), true);
     assert.equal(migrationLedgerMatches(currentExpected.slice(0, -1), accepted), false);
     assert.equal(migrationLedgerMatches(currentExpected.slice(0, 53), accepted), false);
@@ -164,6 +164,10 @@ test('inbox recovery accepts only the pinned additive extension of the full 66-e
     checksum:'b576299723ce44be3ce0b3a12ef28ae7bd418dc3ef003e717dc13309c187a052'};
   const ordered = [...rows,next].sort((a,b)=>a.version.localeCompare(b.version));
   const accepted = acceptedMigrationLedgers(rows,runtime).map(list=>[...list].sort((a,b)=>a.version.localeCompare(b.version)));
+  const note={version:'0066_invitation_letter_v1',checksum:'b3cc84c27e6e88bf67897ba4c27a293fbbd6a0f666fe54ff0c6479fa50c3da3d'};
+  assert.equal(migrationLedgerMatches([...ordered,note],accepted),true);
+  assert.equal(migrationLedgerMatches([...ordered,{...note,checksum:'0'.repeat(64)}],accepted),false);
+  assert.equal(migrationLedgerMatches([...ordered.slice(0,-1),note],accepted),false);
   assert.equal(migrationLedgerMatches(ordered,accepted),true);
   assert.equal(migrationLedgerMatches([...ordered.slice(0,-1), {...next,checksum:'0'.repeat(64)}],accepted),false);
   assert.equal(migrationLedgerMatches([...ordered,next],accepted),false);
