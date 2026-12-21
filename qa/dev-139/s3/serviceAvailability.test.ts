@@ -62,6 +62,13 @@ test('scheduled notices accept writes and all scopes, expire and never announce 
   assert.equal(sessionReads,0);
   const {httpApiClient} = await import('../../../src/services/httpApi/backend.js');
   httpApiClient.bindExpectedActor({accountId:'qa',contextId:'session'});
+  for (const [offset,expiry] of [[2001,90000],[40,40],[40,39],[-1,0]] as const) {
+    notice = {...notice, updatedAt:new Date(now+offset), expiresAt:new Date(now+expiry)};
+    await check();
+    assert.equal(writesPaused(),true);
+    assert.equal(sessionReads,0);
+  }
+  notice = {...notice,updatedAt:new Date(now+2000),expiresAt:new Date(now+90000)};
   await check();
   assert.equal(sessionReads,1);
   assert.equal(writesPaused(),false);
