@@ -175,6 +175,22 @@ test('actual maintenance command listens only on test loopback, returns no-store
   const { probeHolding } = await import('../../../scripts/lib/dev139-maintenance.mjs');
   const origin = 'http://127.0.0.1:' + server.address().port;
   assert.equal(await probeHolding(origin), true);
+  const page = await fetch(origin + '/', {headers:{accept:'text/html'}})
+  const script = (await page.text()).split('<script>')[1].split('</script>')[0]
+  const { createHash: hashScript } = await import('node:crypto')
+  assert.ok(page.headers.get('content-security-policy').includes('sha256-' + hashScript('sha256').update(script).digest('base64')))
+  const vm = await import('node:vm')
+  const now = Date.now()
+  for (const [offset,expiry,accepted] of [[40,90000,true],[2000,90000,true],[2001,90000,false],[40,40,false],[40,39,false],[-1,0,false]]) {
+    const destinations = [], button = {}
+    const data = {version:1,eventId:'qa',state:'ready',scope:'all',updatedAt:new Date(now+offset),expiresAt:new Date(now+expiry)}
+    vm.runInNewContext(script, {Date:{now:()=>now,parse:Date.parse},AbortSignal,
+      document:{querySelector:sel=>sel==='button'?button:{},addEventListener(){}},
+      location:{pathname:'/quick-task/',replace:target=>destinations.push(target)},
+      clearTimeout(){},setTimeout(){},fetch:async()=>Response.json(data)})
+    await button.onclick()
+    assert.deepEqual(destinations,accepted?['/quick-task/']:[])
+  }
   const legacy = () => new Response('ProJED maintenance', { status: 503, headers: { 'cache-control': 'no-store', 'retry-after': '60' } });
   assert.equal(await probeHolding(origin, legacy), true);
   assert.equal(await probeHolding(origin, url => url.endsWith('/') ? legacy() : Response.json({code:'OTHER'}, {

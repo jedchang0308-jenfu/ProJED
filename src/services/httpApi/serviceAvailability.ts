@@ -44,8 +44,9 @@ export function installServiceStatus() {
       const wait = Number.isSafeInteger(retry) && retry > 0 ? retry * 1000 : 60000;
       if (response.status === 503 && raw === 'ProJED maintenance') return maintenance(wait);
       const state = response.status === 404 ? null : JSON.parse(raw);
+      const now = Date.now();
       if (response.status !== 404 && !(state?.version === 1 && state.eventId && ['all','writes'].includes(state.scope)
-          && Date.parse(state.updatedAt) <= Date.now() && Date.parse(state.expiresAt) > Date.now())) throw Error('invalid status');
+          && Date.parse(state.updatedAt) <= now + 2000 && Date.parse(state.updatedAt) < Date.parse(state.expiresAt) && Date.parse(state.expiresAt) > now)) throw Error('invalid status');
       if (response.status === 503 && state.state === 'maintenance' && state.code === 'SERVICE_MAINTENANCE') return maintenance(wait);
       if (response.status === 200 && state.state === 'degraded') return maintenance(wait);
       if (response.status !== 404 && !(response.status === 200 &&
