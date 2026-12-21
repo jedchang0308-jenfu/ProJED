@@ -32,6 +32,18 @@ export function acceptedMigrationLedgers(
       checksum:'fd5f8401993f58d165ab73abdf6904bdf256248e6e97bba15e1a3311ef073fb9',
     })])]);
   }
+  // Only the pinned inbox extension is compatible with the 66-row recovery image.
+  if (full.length === 66 && profile.length === 66
+      && full[65]?.version === '0064_board_scope_and_invite_rotation_v1'
+      && (policy === 'strict' || policy === 'origin-switch-disabled')
+      && full.every(({version,checksum},i) => /^[a-f0-9]{64}$/u.test(checksum)
+        && profile[i]?.version === version && profile[i]?.path === `db/migrations/${version}.sql`
+        && config.binding.migrationSha256[profile[i]!.path] === checksum)) {
+    return Object.freeze([full, Object.freeze([...full, Object.freeze({
+      version:'0065_recipient_inbox_v1',
+      checksum:'b576299723ce44be3ce0b3a12ef28ae7bd418dc3ef003e717dc13309c187a052',
+    })])]);
+  }
   // Stage this binary with AI disabled before the forward schema expansion.
   // It remains the rollback binary afterwards; a pre-AI immutable image is not
   // a supported rollback target for the expanded ledger.

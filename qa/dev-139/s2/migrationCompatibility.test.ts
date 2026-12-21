@@ -27,7 +27,7 @@ test('the current runtime accepts only its supported complete ledgers', () => {
     migrationSha256: Object.fromEntries(currentProfile.migrations.map(({ path }, index) => [path, currentExpected[index]!.checksum])) } };
   for (const policy of [undefined, 'strict', 'origin-switch-disabled'] as const) {
     const accepted = acceptedMigrationLedgers(currentExpected, currentConfig, policy);
-    assert.deepEqual(accepted.map(value => value.length), currentExpected.length === 65 ? [65,66] : [currentExpected.length]);
+    assert.deepEqual(accepted.map(value => value.length), currentExpected.length === 65 ? [65,66] : currentExpected.length === 66 ? [66,67] : [currentExpected.length]);
     assert.equal(migrationLedgerMatches(currentExpected, accepted), true);
     assert.equal(migrationLedgerMatches(currentExpected.slice(0, -1), accepted), false);
     assert.equal(migrationLedgerMatches(currentExpected.slice(0, 53), accepted), false);
@@ -146,6 +146,22 @@ test('board recovery accepts only the pinned additive extension of the full 65-e
     migrationSha256:Object.fromEntries(source.map(({path},i)=>[path,rows[i]!.checksum]))}};
   const next = {version:'0064_board_scope_and_invite_rotation_v1',
     checksum:'fd5f8401993f58d165ab73abdf6904bdf256248e6e97bba15e1a3311ef073fb9'};
+  const ordered = [...rows,next].sort((a,b)=>a.version.localeCompare(b.version));
+  const accepted = acceptedMigrationLedgers(rows,runtime).map(list=>[...list].sort((a,b)=>a.version.localeCompare(b.version)));
+  assert.equal(migrationLedgerMatches(ordered,accepted),true);
+  assert.equal(migrationLedgerMatches([...ordered.slice(0,-1), {...next,checksum:'0'.repeat(64)}],accepted),false);
+  assert.equal(migrationLedgerMatches([...ordered,next],accepted),false);
+  assert.equal(migrationLedgerMatches(ordered.slice(1),accepted),false);
+  assert.equal(acceptedMigrationLedgers([{...rows[0]!,checksum:'0'.repeat(64)},...rows.slice(1)],runtime).length,1);
+});
+
+test('inbox recovery accepts only the pinned additive extension of the full 66-entry source', () => {
+  const source = currentProfile.migrations.slice(0,66);
+  const rows = source.map(({version,path}) => ({version,checksum:sha256(readFileSync(path))}));
+  const runtime = {...config, profile:{...currentProfile,migrations:source}, binding:{...config.binding,
+    migrationSha256:Object.fromEntries(source.map(({path},i)=>[path,rows[i]!.checksum]))}};
+  const next = {version:'0065_recipient_inbox_v1',
+    checksum:'b576299723ce44be3ce0b3a12ef28ae7bd418dc3ef003e717dc13309c187a052'};
   const ordered = [...rows,next].sort((a,b)=>a.version.localeCompare(b.version));
   const accepted = acceptedMigrationLedgers(rows,runtime).map(list=>[...list].sort((a,b)=>a.version.localeCompare(b.version)));
   assert.equal(migrationLedgerMatches(ordered,accepted),true);
