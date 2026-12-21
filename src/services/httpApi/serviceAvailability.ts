@@ -51,13 +51,17 @@ export function installServiceStatus() {
       if (response.status !== 404 && !(response.status === 200 &&
           ((state.state === 'ready' && state.scope === 'all') || (state.state === 'scheduled' && Number.isFinite(Date.parse(state.startsAt)))))) throw Error('unknown status');
       if (writesPaused()) {
+        // A legacy 404 or a new schedule does not confirm that writes resumed.
+        if (state?.state !== 'ready' || state.scope !== 'all') throw Error('recovery unconfirmed');
         const { httpApiClient } = await import('./backend');
         const actor = httpApiClient.getExpectedActor();
-        if (actor) {
-          const result = await httpApiClient.request<{data:{localUserId:string;authContextId:string}}>('/api/v1/session', { expectedActor: actor, signal });
-          if (result.data?.localUserId !== actor.accountId || result.data.authContextId !== actor.contextId) throw Error('identity changed');
-        }
+        if (!actor) throw Error('identity unconfirmed');
+        const result = await httpApiClient.request<{data:{localUserId:string;authContextId:string}}>('/api/v1/session', { expectedActor: actor, signal });
+        if (result.data?.localUserId !== actor.accountId || result.data.authContextId !== actor.contextId) throw Error('identity changed');
         if (generation !== version) return;
+        if (httpApiClient.getExpectedActor() !== actor || Date.parse(state.expiresAt) <= Date.now()) {
+          throw Error('recovery expired');
+        }
         setWritesPaused(false);
       }
       display(state?.state === 'scheduled' ? '預計維護時間 ' + new Date(state.startsAt).toLocaleString() : '');
