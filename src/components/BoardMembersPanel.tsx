@@ -142,6 +142,9 @@ const ScopedBoardShareDialog: React.FC<BoardShareDialogProps> = ({ open, onOpenC
   const currentAccess = useMemberStore(state => state.currentBoardAccess);
   const canInviteExternal = currentAccess?.canInviteExternal ??
     (currentAccess?.workspaceRole === 'owner' || currentAccess?.boardRole === 'owner');
+  const colleagues = useMemberStore(state=>state.workspaceMembers)
+  const optionsId = React.useId()
+  const [message,setMessage] = React.useState('');
   const [externalInvite, setExternalInvite] = React.useState(false);
   const activeBoard = useBoardStore(state => {
     const workspace = state.workspaces.find(item => item.id === state.activeWorkspaceId);
@@ -211,6 +214,7 @@ const ScopedBoardShareDialog: React.FC<BoardShareDialogProps> = ({ open, onOpenC
     if (!open) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || inviteLoading) return;
+      setMessage('');
       setInviteEmail('');
       setExternalInvite(false);
       onOpenChange(false);
@@ -221,6 +225,7 @@ const ScopedBoardShareDialog: React.FC<BoardShareDialogProps> = ({ open, onOpenC
 
   const closeDialog = () => {
     if (inviteLoading) return;
+    setMessage('');
     setInviteEmail('');
     setExternalInvite(false);
     onOpenChange(false);
@@ -245,12 +250,13 @@ const ScopedBoardShareDialog: React.FC<BoardShareDialogProps> = ({ open, onOpenC
           return void toast.error('此信箱已有待處理邀請。變更角色或邀請類別前，請先撤回原邀請。');
         }
         if (previous.external && !canInviteExternal) return void toast.error('請由看板擁有者重新產生外部邀請。');
-        if (!window.confirm(`確定為 ${email}（${ROLE_LABELS[previous.defaultRole]}）重新產生連結？舊連結將立即失效，原期限與審核狀態不變。`)) return;
+        if (!window.confirm(`確定為 ${email}（${ROLE_LABELS[previous.defaultRole]}）重新產生連結？舊連結將立即失效，原信件內容、期限與審核狀態不變。`)) return;
       }
       setInviteLoading(true);
       const token = generateBoardInviteToken();
       const createdInvite = await boardInviteService.create(activeWorkspaceId, activeBoardId, {
         email,
+        ...(!previous && dataBackend === 'http' && message.trim() ? {message:message.trim()} : {}),
         tokenHash: await hashBoardInviteToken(token),
         defaultRole: previous?.defaultRole ?? inviteRole,
         ...(dataBackend === 'http' && (previous ? previous.external : externalInvite) ? { external: true } : {}),
@@ -263,6 +269,7 @@ const ScopedBoardShareDialog: React.FC<BoardShareDialogProps> = ({ open, onOpenC
       setLatestInviteId(createdInvite.id);
       // The create response is authoritative even if the list refresh is slow or fails.
       setPendingInvites(rows => [createdInvite, ...rows.filter(row => row.id !== createdInvite.id)]);
+      if (!previous) setMessage('');
       setInviteEmail('');
       setActiveTab('requests');
       setNotificationPending(!!createdInvite.externalNotificationPending);
@@ -394,10 +401,16 @@ const ScopedBoardShareDialog: React.FC<BoardShareDialogProps> = ({ open, onOpenC
               邀請外部協作者（需 OrgMaster 管理員核准）
             </label>
           )}
+          {dataBackend === 'http' && <label className="mb-3 block text-sm text-slate-700">
+            <span className="flex justify-between"><span>邀請內容（選填）</span><span className="text-xs text-slate-500">{message.length} / 500</span></span>
+            <textarea className="mt-1 w-full resize-y rounded-md border border-slate-300 px-3 py-2" rows={2}
+              aria-label="邀請內容" maxLength={500} placeholder="告訴對方為什麼邀請他加入…"
+              disabled={!canManageBoardMembers || inviteLoading} value={message} onChange={e=>setMessage(e.target.value)}/>
+          </label>}
           <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_132px_auto]">
             <input
               ref={inputRef}
-              type="email"
+              type="email" list={optionsId}
               value={inviteEmail}
               disabled={!canManageBoardMembers || inviteLoading}
               onChange={(event) => setInviteEmail(event.target.value)}
@@ -408,13 +421,17 @@ const ScopedBoardShareDialog: React.FC<BoardShareDialogProps> = ({ open, onOpenC
                 }
               }}
               className="h-11 min-w-0 rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-800 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:bg-slate-100 disabled:text-slate-400"
-              placeholder="受邀者的電子郵件地址"
+              placeholder="輸入姓名或完整電子信箱"
               autoComplete="off"
               autoCapitalize="none"
               spellCheck={false}
               aria-label="電子郵件地址或名稱"
               data-board-share-invite-email="true"
             />
+            <datalist id={optionsId}>
+              {colleagues.filter(m=>m.workspaceId===activeWorkspaceId && m.status==='active' && m.profile?.email && !boardMembers.some(b=>b.userId===m.userId)).map(m=>
+                <option key={m.userId} value={m.profile!.email!}>{m.profile?.displayName}</option>)}
+            </datalist>
             <select
               value={inviteRole}
               disabled={!canManageBoardMembers || inviteLoading}
@@ -433,7 +450,7 @@ const ScopedBoardShareDialog: React.FC<BoardShareDialogProps> = ({ open, onOpenC
               className="inline-flex h-11 items-center justify-center rounded-md bg-blue-600 px-4 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300"
               data-board-share-submit
             >
-              {inviteLoading ? '處理中…' : '建立邀請'}
+              {inviteLoading ? '處理中…' : '送出邀請'}
             </button>
           </div>
 
@@ -443,22 +460,18 @@ const ScopedBoardShareDialog: React.FC<BoardShareDialogProps> = ({ open, onOpenC
             </div>
           ) : null}
 
-          <div className="mt-4 flex flex-col gap-3 rounded-md border border-slate-200 bg-slate-50 px-3 py-3 sm:flex-row sm:items-center">
+          {latestInvite && <div className="mt-4 flex flex-col gap-3 rounded-md border border-slate-200 bg-slate-50 px-3 py-3 sm:flex-row sm:items-center">
             <div className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-md bg-white text-slate-500 sm:inline-flex">
               <Link2 size={18} />
             </div>
             <div className="min-w-0 flex-1">
               <div role="status" className="text-sm font-semibold text-slate-800">
-                {latestInvite ? '邀請連結已建立' : '建立邀請後即可複製專屬連結'}
+                邀請已建立
               </div>
-              <div className="mt-0.5 text-xs leading-5 text-slate-500">
-                {latestInvite
-                  ? `請將連結傳給 ${latestInvite.email}，對方須用此信箱登入。角色為${ROLE_LABELS[latestInvite.defaultRole]}。`
-                  : '輸入受邀者的信箱並建立邀請，再將連結傳給對方。'}
-              </div>
+              <div className="text-xs text-slate-600">{latestInvite.email} 可在「設定 → 系統通知」查看邀請，也可分享連結。</div>
               {latestInvite && notificationPending && (
                 <p role="alert" className="mt-1 text-xs leading-5 text-amber-800">
-                  邀請已建立。審核通知尚未送達，受邀者開啟連結時會再次送出。
+                  邀請已建立。審核通知尚未送達，受邀者接受邀請時會再次送出。
                 </p>
               )}
               {latestInviteLink && isLocalBoardInviteUrl(latestInviteLink) && (
@@ -496,7 +509,7 @@ const ScopedBoardShareDialog: React.FC<BoardShareDialogProps> = ({ open, onOpenC
                 撤回
               </button>}
             </div>
-          </div>
+          </div>}
 
           <div className="mt-5 border-b border-slate-200">
             <div className="flex gap-4">

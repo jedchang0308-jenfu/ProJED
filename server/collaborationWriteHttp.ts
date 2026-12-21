@@ -33,7 +33,7 @@ type Operation =
   | { kind: 'board-transfer-preview' | 'board-transfer'; workspaceRef: string; boardRef: string }
   | { kind: 'member-upsert' | 'member-delete'; workspaceRef: string; boardRef: string; itemRef: string }
   | { kind: 'invite-revoke'; workspaceRef: string; boardRef: string; itemRef: string }
-  | { kind: 'invite-accept' | 'invite-status' };
+  | { kind: 'invite-accept' | 'invite-status' | 'invite-letter' | 'inbox' | 'inbox-accept' | 'inbox-status' | 'inbox-decline' };
 
 function hasControlCharacter(value: string): boolean {
   return Array.from(value).some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127);
@@ -55,6 +55,13 @@ function segment(value: string): string | null {
 function operationFor(rawUrl: string | undefined, method: string | undefined): Operation | null {
   if (!rawUrl || rawUrl.length > 8 * 1024 || rawUrl.includes('?') || rawUrl.includes('#') || rawUrl.includes('\\')) return null;
   if (rawUrl === '/api/v1/workspaces' && method === 'POST') return { kind: 'workspace-create' };
+  if (method === 'POST') {
+    if (rawUrl === '/api/v1/invites:letter') return { kind: 'invite-letter' };
+    if (rawUrl === '/api/v1/invites:inbox') return { kind: 'inbox' };
+    if (rawUrl === '/api/v1/invites:join') return { kind: 'inbox-accept' };
+    if (rawUrl === '/api/v1/invites:lookup') return { kind: 'inbox-status' };
+    if (rawUrl === '/api/v1/invites:decline') return { kind: 'inbox-decline' };
+  }
   if (rawUrl === '/api/v1/invites:status' && method === 'POST') return { kind: 'invite-status' };
   if (rawUrl === '/api/v1/invites:accept' && method === 'POST') return { kind: 'invite-accept' };
   const parts = rawUrl.split('/');
@@ -154,12 +161,19 @@ export function createCollaborationWriteHttpDispatcher(
       const actor = await resolveActor(request);
       assertExpectedActor(request, actor);
       const body = request.method === 'DELETE' ? {} : await readJsonBody(request);
-      if ((operation.kind === 'invite-accept' || operation.kind === 'invite-status') && config.env === 'managed' && !actor.principalKind) {
+      const inbox = operation.kind.startsWith('inbox');
+      const inboxId = inbox && operation.kind !== 'inbox' ? body.id : undefined;
+      if (inbox && (Object.keys(body).length !== (operation.kind === 'inbox' ? 0 : 1)
+        || (operation.kind !== 'inbox' && typeof inboxId !== 'string'))) {
+        throw new KernelError('DOMAIN_DATA_INVALID', 'Invalid inbox request', 400);
+      }
+      const id = typeof inboxId === 'string' ? inboxId : undefined;
+      if ((inbox || operation.kind === 'invite-letter' || operation.kind === 'invite-accept' || operation.kind === 'invite-status') && config.env === 'managed' && !actor.principalKind) {
         throw new KernelError('IDENTITY_INVALID', 'Recipient identity is unavailable', 403);
       }
-      if (operation.kind === 'invite-accept' && (actor.principalKind || publishExternal)) {
+      if ((operation.kind === 'invite-accept' || operation.kind === 'inbox-accept') && (actor.principalKind || publishExternal)) {
         const invite = await runActorTransaction(database, config, actor,
-          port => repository.externalInvitationForRecipient(port, body.token, actor));
+          port => repository.externalInvitationForRecipient(port, body.token, actor, id));
         if (invite) {
           if (!publishExternal || !actor.googleSubject) {
             throw new KernelError('IDENTITY_STATE_UNAVAILABLE', 'External qualification service is unavailable', 503);
@@ -224,8 +238,15 @@ export function createCollaborationWriteHttpDispatcher(
               notification = { action: 'withdraw', requestId: operation.itemRef };
             }
             return null;
+          case 'inbox': return repository.inbox(port);
+          case 'inbox-decline':
+            if (await repository.decline(port, id!)) notification = {action:'withdraw', requestId:id!};
+            return null;
+          case 'inbox-status':
+          case 'invite-letter': return repository.inviteStatus(port, body.token, id, true);
           case 'invite-status': return repository.inviteStatus(port, body.token);
-          case 'invite-accept': return repository.acceptInvite(port, body.token, actor);
+          case 'inbox-accept':
+          case 'invite-accept': return repository.acceptInvite(port, body.token, actor, id);
         }
       });
       if (notification) {

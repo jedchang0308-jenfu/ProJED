@@ -224,6 +224,7 @@ export interface BoardInvite {
 }
 
 export interface BoardInviteCreateInput {
+  message?: string;
   rotate?: { id: string; version: number };
   external?: boolean;
   email: string;

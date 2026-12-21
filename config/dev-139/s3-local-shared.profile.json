@@ -286,6 +286,14 @@
     {
       "version": "0064_board_scope_and_invite_rotation_v1",
       "path": "db/migrations/0064_board_scope_and_invite_rotation_v1.sql"
+    },
+    {
+      "version": "0065_recipient_inbox_v1",
+      "path": "db/migrations/0065_recipient_inbox_v1.sql"
+    },
+    {
+      "version": "0066_invitation_letter_v1",
+      "path": "db/migrations/0066_invitation_letter_v1.sql"
     }
   ],
   "objectAllowlist": [

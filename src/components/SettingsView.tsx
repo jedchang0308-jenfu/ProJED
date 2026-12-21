@@ -10,6 +10,7 @@ import {
   Smartphone,
   UserRound,
 } from 'lucide-react';
+import { InvitationContext } from './useReceivedInvites';
 import useBoardStore from '../store/useBoardStore';
 import { useRecordDraftGuard } from '../hooks/useRecordDraftGuard';
 import AccountProfileSettings from './AccountProfileSettings';
@@ -51,6 +52,9 @@ const SYSTEM_NOTICES = [
 
 const SettingsView: React.FC<SettingsViewProps> = ({ initialSection = 'backup' }) => {
   const [activeSection, setActiveSection] = useState<SettingsSection>(initialSection);
+  const inbox = React.useContext(InvitationContext);
+  const refreshInbox=inbox?.reload;
+  useEffect(()=>{ if(activeSection==='notifications') void refreshInbox?.(); },[activeSection,refreshInbox]);
   const [selectedNotice, setSelectedNotice] = useState<(typeof SYSTEM_NOTICES)[number] | null>(null);
   const closeNoticeDetails = useCallback(() => setSelectedNotice(null), []);
 
@@ -125,7 +129,7 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialSection = 'backup' }
                 }`}>
                   <Icon size={16} />
                 </span>
-                <span className="w-full min-w-0 break-words text-[11px] font-bold leading-4 sm:w-auto sm:text-sm">{section.label}</span>
+                <span className="w-full min-w-0 break-words text-[11px] font-bold leading-4 sm:w-auto sm:text-sm">{section.label}{section.id==='notifications' && inbox && inbox.count>0 && <span className="ml-1 rounded-full bg-teal-700 px-1.5 py-0.5 text-xs text-white">{inbox.count}</span>}</span>
               </button>
             );
           })}
@@ -152,8 +156,9 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialSection = 'backup' }
           <section className="border border-slate-200 bg-white" data-system-notifications="true" aria-label="系統通知">
             <div className="border-b border-slate-200 px-4 py-3">
               <h3 className="text-base font-bold text-slate-900">系統通知</h3>
-              <p className="mt-0.5 text-xs text-slate-500">系統公告會保留在這裡，方便日後查看。</p>
+              <p className="mt-0.5 text-xs text-slate-500">點開邀請即可查看信件並回覆。</p>
             </div>
+            {inbox?.content}
             <ul className="divide-y divide-slate-100">
               {SYSTEM_NOTICES.map((notice) => (
                 <li key={notice.id}>
