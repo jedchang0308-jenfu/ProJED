@@ -72,9 +72,12 @@ export function renderProjedCloudRun(input) {
   const entryStage = hasEntryStage ? input.entryStage : 'legacy';
   if (entryStage !== 'legacy' && entryStage !== 'direct') invalid();
   if(input.aiConnection!==undefined&&(!['enabled','disabled'].includes(input.aiConnection)||entryStage!=='direct'))invalid();
-  if(input.migrationStage!==undefined&&!['pre-ai','current'].includes(input.migrationStage))invalid();
+  if(input.migrationStage!==undefined&&!['pre-ai','pre-board-scope','current'].includes(input.migrationStage))invalid();
   if(input.migrationStage==='pre-ai'&&input.aiConnection==='enabled')invalid();
-  const migrationPaths=input.migrationStage==='pre-ai'?S3_MIGRATION_PATHS.slice(0,61):S3_MIGRATION_PATHS;
+  const migrationPaths=input.migrationStage==='pre-ai'?S3_MIGRATION_PATHS.slice(0,61)
+    :input.migrationStage==='pre-board-scope'?S3_MIGRATION_PATHS.slice(0,65):S3_MIGRATION_PATHS;
+  if(input.migrationStage==='pre-board-scope' && (input.deploymentScope!=='candidate'
+     || input.binding?.profileSha256!=='c0786f1aad997b27248fc19c65b8f07b04cdccebc23a50ef102bbf1e9b6649c9'))invalid();
   const entryOrigins = entryStage === 'legacy' ? LEGACY_ENTRY_ORIGINS
     : { main: CLOUD_RUN_TARGET.publicOrigin, quick: LEGACY_ENTRY_TARGET.upstream };
   // Both transports use the same Session composition. Configuration is not

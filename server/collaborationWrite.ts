@@ -72,6 +72,7 @@ export interface BoardTransferPreview {
   };
 }
 export interface BoardInviteCreate {
+  rotate?: { id: string; version: number };
   external?: boolean;
   email: string;
   tokenHash: string;
@@ -124,7 +125,7 @@ function milliseconds(value: string | null): number | undefined {
 }
 
 function mapInvite(row: {
-  id: string; legacy_workspace_id: string; legacy_board_id: string; email: string;
+  link_version: number; external: boolean; id: string; legacy_workspace_id: string; legacy_board_id: string; email: string;
   invited_by: string | null; status: DomainBoardInvite['status']; default_role: CollaborationRole;
   expires_at_ms: string; accepted_at_ms: string | null; revoked_at_ms: string | null;
   created_at_ms: string; updated_at_ms: string;
@@ -135,7 +136,7 @@ function mapInvite(row: {
     id: row.id,
     workspaceId: row.legacy_workspace_id,
     boardId: row.legacy_board_id,
-    email: row.email,
+    email: row.email, linkVersion: row.link_version, external: row.external,
     ...(row.invited_by ? { invitedBy: row.invited_by } : {}),
     status: row.status,
     defaultRole: row.default_role,
@@ -487,7 +488,7 @@ export class CollaborationWriteRepository {
     boardRef: string,
     input: BoardInviteCreate,
   ): Promise<DomainBoardInvite> {
-    if (!isRecord(input) || Object.keys(input).some(key => !['email', 'tokenHash', 'expiresAt', 'defaultRole', 'external'].includes(key))
+    if (!isRecord(input) || Object.keys(input).some(key => !['email', 'tokenHash', 'expiresAt', 'defaultRole', 'external', 'rotate'].includes(key))
         || (input.external !== undefined && typeof input.external !== 'boolean')) {
       invalid('invite input is invalid');
     }
@@ -512,6 +513,23 @@ export class CollaborationWriteRepository {
     if (!HASH_RE.test(input.tokenHash)) invalid('tokenHash is invalid');
     if (!Number.isSafeInteger(input.expiresAt) || input.expiresAt <= Date.now()
         || input.expiresAt > Date.now() + MAX_INVITE_AGE_MS) invalid('expiresAt is invalid');
+    if (input.rotate !== undefined) {
+      const rotation = input.rotate;
+      if (!isRecord(rotation) || !UUID_RE.test(rotation.id) || !Number.isSafeInteger(rotation.version)
+          || rotation.version < 0 || rotation.version >= 2147483647) invalid('Invalid link version');
+      const changed = await port.query(`
+        UPDATE projed_core.board_invites
+           SET token_hash=$1, link_version=link_version+1, updated_at=clock_timestamp()
+         WHERE id=$2::uuid AND tenant_id=$3::uuid AND project_id=$4::uuid AND email=$5
+           AND default_role=$6 AND status='pending' AND expires_at>clock_timestamp()
+           AND (external_inviter_principal_id IS NOT NULL)=$7 AND link_version=$8
+           AND floor(extract(epoch FROM expires_at)*1000)::bigint=$9 AND token_hash<>$1
+      `, [input.tokenHash, rotation.id, board.tenantId, board.id, normalizedEmail, defaultRole,
+          input.external === true, rotation.version, input.expiresAt]);
+      if (changed.rowCount !== 1) invalid('Invitation changed or expired', 409);
+      await bumpRevision(port, board.tenantId, board.id);
+      return this.getInvite(port, rotation.id);
+    }
     const existing = await port.query(`
       SELECT id FROM projed_core.board_invites
        WHERE tenant_id = $1::uuid AND project_id = $2::uuid AND email = $3 AND status = 'pending'
@@ -1045,12 +1063,12 @@ export class CollaborationWriteRepository {
 
   private async getInvite(port: ActorQueryPort, inviteId: string): Promise<DomainBoardInvite> {
     const result = await port.query<{
-      id: string; legacy_workspace_id: string; legacy_board_id: string; email: string;
+      link_version: number; external: boolean; id: string; legacy_workspace_id: string; legacy_board_id: string; email: string;
       invited_by: string | null; status: DomainBoardInvite['status']; default_role: CollaborationRole;
       expires_at_ms: string; accepted_at_ms: string | null; revoked_at_ms: string | null;
       created_at_ms: string; updated_at_ms: string;
     }>(`
-      SELECT invite.id::text AS id, invite.legacy_workspace_id, invite.legacy_board_id,
+      SELECT invite.link_version, invite.external_inviter_principal_id IS NOT NULL AS external, invite.id::text AS id, invite.legacy_workspace_id, invite.legacy_board_id,
              invite.email, invite.invited_by::text AS invited_by, invite.status, invite.default_role,
              floor(extract(epoch FROM invite.expires_at) * 1000)::bigint::text AS expires_at_ms,
              CASE WHEN invite.accepted_at IS NULL THEN NULL

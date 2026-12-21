@@ -4,6 +4,8 @@ import { resolveBoard } from './domainRead.js';
 import { KernelError } from './errors.js';
 
 export interface DomainBoardInvite {
+  linkVersion?: number;
+  external?: boolean;
   id: string;
   workspaceId: string;
   boardId: string;
@@ -35,7 +37,7 @@ function timestamp(value: string | null): number | undefined {
 }
 
 function invite(row: {
-  id: string; legacy_workspace_id: string; legacy_board_id: string; email: string;
+  link_version: number; external: boolean; id: string; legacy_workspace_id: string; legacy_board_id: string; email: string;
   invited_by: string | null; status: DomainBoardInvite['status']; default_role: CollaborationRole;
   expires_at_ms: string; accepted_at_ms: string | null; revoked_at_ms: string | null;
   created_at_ms: string; updated_at_ms: string;
@@ -46,7 +48,7 @@ function invite(row: {
     id: row.id,
     workspaceId: row.legacy_workspace_id,
     boardId: row.legacy_board_id,
-    email: row.email,
+    email: row.email, linkVersion: row.link_version, external: row.external,
     ...(row.invited_by ? { invitedBy: row.invited_by } : {}),
     status: row.status,
     defaultRole: row.default_role,
@@ -67,12 +69,12 @@ export class CollaborationReadRepository {
     const board = await resolveBoard(port, workspaceRef, boardRef);
     await port.authorizeBoardMutation(board.tenantId, board.id, 'manage-members');
     const result = await port.query<{
-      id: string; legacy_workspace_id: string; legacy_board_id: string; email: string;
+      link_version: number; external: boolean; id: string; legacy_workspace_id: string; legacy_board_id: string; email: string;
       invited_by: string | null; status: DomainBoardInvite['status']; default_role: CollaborationRole;
       expires_at_ms: string; accepted_at_ms: string | null; revoked_at_ms: string | null;
       created_at_ms: string; updated_at_ms: string;
     }>(`
-      SELECT invite.id::text AS id, invite.legacy_workspace_id, invite.legacy_board_id,
+      SELECT invite.link_version, invite.external_inviter_principal_id IS NOT NULL AS external, invite.id::text AS id, invite.legacy_workspace_id, invite.legacy_board_id,
              invite.email, invite.invited_by::text AS invited_by, invite.status, invite.default_role,
              floor(extract(epoch FROM invite.expires_at) * 1000)::bigint::text AS expires_at_ms,
              CASE WHEN invite.accepted_at IS NULL THEN NULL

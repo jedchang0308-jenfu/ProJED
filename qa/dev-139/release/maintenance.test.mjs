@@ -315,3 +315,18 @@ test('renderer accepts only an explicit complete pre-AI prefix with AI disabled'
   assert.throws(()=>renderProjedCloudRun({...input,aiConnection:'enabled'}));
   assert.throws(()=>renderProjedCloudRun({...input,migrationStage:'current'}));
 });
+
+test('65-row installed worker requires complete predecessor profile and cannot replace a current pair',()=>{
+  const f=fixture();
+  const binding=JSON.parse(f.web.template.containers[0].env.find(e=>e.name==='PROJED_RUNTIME_BINDING_JSON').value);
+  binding.migrationSha256=Object.fromEntries(Object.entries(binding.migrationSha256).slice(0,65));
+  binding.profileSha256='c0786f1aad997b27248fc19c65b8f07b04cdccebc23a50ef102bbf1e9b6649c9';
+  const input={deploymentScope:'candidate',entryStage:'direct',migrationStage:'pre-board-scope',
+    sourceRevision:f.base.sourceRevision,releaseId:f.base.releaseId,binding,runtimeImage:f.base.webImage,
+    analysisImage:f.base.analysisImage,jobsImage:image('-jobs','6'),audioBucket:MANAGED_MEETING_AUDIO_BUCKET};
+  assert.ok(renderProjedCloudRun(input).jobs.analysis);
+  assert.throws(()=>renderProjedCloudRun({...input,migrationStage:'current'}));
+  assert.throws(()=>renderProjedCloudRun({...input,binding:{...binding,profileSha256:'0'.repeat(64)}}));
+  delete binding.migrationSha256[S3_MIGRATION_PATHS[64]];
+  assert.throws(()=>renderProjedCloudRun(input));
+});

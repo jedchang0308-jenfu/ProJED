@@ -70,6 +70,7 @@ export const S3_MIGRATION_PATHS = Object.freeze([
   'db/migrations/0061_session_control_empty_context_v1.sql',
   'db/migrations/0062_ai_effect_receipts_v1.sql',
   'db/migrations/0063_ai_session_continuity_compat_v1.sql',
+  'db/migrations/0064_board_scope_and_invite_rotation_v1.sql',
 ]);
 
 export function matchesMigrationList(entries, paths) {

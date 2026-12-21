@@ -204,11 +204,11 @@ export function createCollaborationWriteHttpDispatcher(
             return repository.updateRolePermissions(port, operation.workspaceRef, operation.boardRef, body.permissions);
           }
           case 'invite-create': {
-            if (body.external === true && !publishExternal) {
+            if (body.external === true && !body.rotate && !publishExternal) {
               throw new KernelError('IDENTITY_STATE_UNAVAILABLE', 'External qualification service is unavailable', 503);
             }
             const invite = await repository.createInvite(port, operation.workspaceRef, operation.boardRef, body as unknown as BoardInviteCreate);
-            if (body.external === true) {
+            if (body.external === true && !body.rotate) {
               const board = await resolveBoard(port, operation.workspaceRef, operation.boardRef);
               const application: ExternalInvitation = {
                 requestId: invite.id, invitationId: invite.id, inviterPrincipalId: actor.principalId,

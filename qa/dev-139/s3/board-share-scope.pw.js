@@ -142,7 +142,7 @@ async (page) => {
   await page.getByText('連結已失效，OrgMaster 尚未收到撤回通知。可再次按撤回重送。', { exact: true }).waitFor();
   record('withdraw-pending-removes-copyable-link', await dialog.getByRole('button', { name: '複製連結', exact: true }).isDisabled());
   await dialog.getByRole('button', { name: '撤回', exact: true }).click();
-  await dialog.getByText('目前沒有待處理的加入要求。', { exact: true }).waitFor();
+  await dialog.getByText('目前沒有待處理的邀請。', { exact: true }).waitFor();
   record('withdraw-retry-uses-original-invitation', writes.filter(write => write.method === 'DELETE').length === 2
     && writes.filter(write => write.method === 'DELETE').every(write => write.path.endsWith('/22222222-2222-4222-8222-222222222222')));
   await dialog.getByRole('button', { name: '關閉分享看板' }).click();
@@ -150,14 +150,14 @@ async (page) => {
   failList = true;
   await openShare();
   await dialog.getByText('無法讀取邀請清單，請重試。', { exact: true }).waitFor();
-  record('failed-list-is-not-presented-as-no-pending-requests', await dialog.getByText('目前沒有待處理的加入要求。', { exact: true }).count() === 0);
-  record('failed-list-does-not-claim-zero-count', (await dialog.getByRole('button', { name: /加入要求/ }).innerText()).includes('—'));
+  record('failed-list-is-not-presented-as-no-pending-requests', await dialog.getByText('目前沒有待處理的邀請。', { exact: true }).count() === 0);
+  record('failed-list-does-not-claim-zero-count', (await dialog.getByRole('button', { name: /待處理邀請/ }).innerText()).includes('—'));
   await page.setViewportSize({ width: 390, height: 844 });
   record('mobile-share-stays-within-viewport', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.screenshot({ path: 'output/playwright/dev-139-board-share-scope/unavailable-mobile.png', fullPage: false });
   failList = false;
   await dialog.getByRole('button', { name: '重試', exact: true }).click();
-  await dialog.getByText('目前沒有待處理的加入要求。', { exact: true }).waitFor();
+  await dialog.getByText('目前沒有待處理的邀請。', { exact: true }).waitFor();
   record('same-scope-list-recovery', await dialog.getByText('無法讀取邀請清單，請重試。', { exact: true }).count() === 0);
   record('origin-switch-config-is-read-only-and-bounded', originSwitchConfigReads.length >= 1
     && originSwitchConfigReads.length <= 2

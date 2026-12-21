@@ -16,3 +16,4 @@ vendor/ai-app-v1/local-workload.mjs text eol=lf
 
 db/migrations/0063_ai_session_continuity_compat_v1.sql text eol=lf
 scripts/local-host/session-policy-ai-v2.sql text eol=lf
+db/migrations/0064_board_scope_and_invite_rotation_v1.sql text eol=lf
