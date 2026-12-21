@@ -82,7 +82,7 @@ async (page) => {
       checks.push(`${task.id}-normal-details-open-and-readonly`);
     }
     step = 'navigate normal settings';
-    await page.locator('[data-app-more-menu] summary').click();
+    await page.locator('.jf-account').click();
     await page.locator('[data-app-more-settings]').click();
     await page.locator('[data-settings-section-tab="permissions"]').click();
     const panel = page.locator('[data-board-permission-settings]');

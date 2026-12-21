@@ -20,6 +20,12 @@ const checks = [
     ],
   },
   {
+    path: 'src/components/account-menu.tsx',
+    label: 'account settings entry',
+    snippets: ['data-app-more-settings="true"', '設定'],
+    forbiddenSnippets: [],
+  },
+  {
     path: 'src/components/AppMoreMenu.tsx',
     label: 'overflow menu workspace actions',
     snippets: [
@@ -49,10 +55,9 @@ const checks = [
     label: 'overflow menu records and settings entries',
     snippets: [
       'data-app-more-records="true"',
-      'data-app-more-settings="true"',
       'data-sidebar-records-button="true"',
       '紀錄庫',
-      '設定',
+      'settings={onOpenSettings}',
     ],
     forbiddenSnippets: [
       "label: '紀錄庫(開發中)'",

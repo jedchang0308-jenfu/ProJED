@@ -149,13 +149,13 @@ async (page) => {
   const openSettings = async target => {
     // SettingsView is lazy: after reload its root can still be absent even
     // though the persisted view already makes this menu action "return to board".
-    const menu = target.locator('[data-app-more-menu="true"]');
+    const menu = target.locator('.jf-account');
     await menu.waitFor({ state: 'visible' });
-    await menu.locator('summary').click();
+    await menu.click();
     const settingsAction = target.locator('[data-app-more-settings="true"]');
     await settingsAction.waitFor({ state: 'visible' });
     if (await settingsAction.getAttribute('aria-current') === 'page') {
-      await menu.locator('summary').click();
+      await menu.click();
     } else {
       await settingsAction.click();
     }

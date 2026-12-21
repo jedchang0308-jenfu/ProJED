@@ -69,7 +69,7 @@ async (page) => {
   };
 
   const openSettings = async () => {
-    await ensureMoreMenuOpen();
+    await page.locator('.jf-account').click();
     await page.locator('[data-app-more-settings="true"]').click();
     await page.locator('[data-settings-return-button="true"]').waitFor({ state: 'visible', timeout: 5000 });
   };
@@ -91,12 +91,14 @@ async (page) => {
       settingsBadgeText: Array.from(document.querySelectorAll('[data-sidebar-board-row="true"]')).map(row => row.textContent || '').filter(text => text.includes('設定中')).length,
     }));
     await ensureMoreMenuOpen();
+    const recordsActiveTitle = await page.locator('[data-app-more-records]').getAttribute('title');
+    await page.locator('[data-app-more-menu] > summary').press('Escape');
+    await page.locator('.jf-account').click();
     const menuMetrics = await page.evaluate(() => ({
       settingsActiveTitle: document.querySelector('[data-app-more-settings="true"]')?.getAttribute('title') || '',
-      recordsActiveTitle: document.querySelector('[data-app-more-records="true"]')?.getAttribute('title') || '',
     }));
-    await page.locator('[data-app-more-menu] > summary').press('Escape');
-    return { ...pageMetrics, ...menuMetrics };
+    await page.keyboard.press('Escape');
+    return { ...pageMetrics, ...menuMetrics, recordsActiveTitle };
   };
 
   const assertNoVisibleErrors = async () => {
@@ -147,7 +149,7 @@ async (page) => {
       await openSettings();
       let metrics = await layoutMetrics();
       assert(metrics.settingsActiveTitle === '回到看板', 'active Settings menu entry should advertise return behavior', metrics);
-      await ensureMoreMenuOpen();
+      await page.locator('.jf-account').click();
       await page.locator('[data-app-more-settings="true"]').click();
       await waitForBoard();
 
