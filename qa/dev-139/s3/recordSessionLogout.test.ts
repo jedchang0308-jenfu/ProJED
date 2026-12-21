@@ -6,7 +6,7 @@ import path from 'node:path';
 
 async function authFixture(http: boolean, failLogout = false) {
   const output = await build({ stdin: { contents: `
-    export {default as auth} from './src/store/useAuthStore';
+    export {default as auth, expireSession} from './src/store/useAuthStore';
     export * from './src/services/recordSessionProtection';
     export {saveEmergencyMeetingDraftSnapshot as save} from './src/services/meetingDraftRecoveryService';
     export const fixtureId=${JSON.stringify(randomUUID())};`, resolveDir: process.cwd(), loader: 'ts' },
@@ -25,6 +25,18 @@ async function authFixture(http: boolean, failLogout = false) {
   } }] });
   return import(`data:text/javascript;base64,${Buffer.from(output.outputFiles[0]!.text).toString('base64')}`);
 }
+
+test('expiry only returns the matching session to ProJet login without explicit logout', async () => {
+  const f = await authFixture(true);
+  const user = { uid: 'current', authContextId: 'new' };
+  f.auth.setState({ user, loading: false });
+  f.expireSession({ accountId: 'current', contextId: 'old' });
+  assert.equal(f.auth.getState().user, user);
+  f.expireSession({ accountId: 'current', contextId: 'new' });
+  assert.equal(f.auth.getState().user, null);
+  assert.match(f.auth.getState().error, /重新登入/);
+  assert.equal(f.isRecordSessionLogout('current'), false);
+});
 
 test('legacy/local-test logout and same-account login do not block original recovery writes', async () => {
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
