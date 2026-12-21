@@ -37,6 +37,7 @@ export function OriginSwitchGuideView({ guide, accountLabel, platform, targetLab
   const label = guide.scope.entry === 'main' ? 'ProJet 主程式' : 'ProJet-快記';
   const goBack = () => { guide.defer(); onReturn(); };
   return <section className="origin-guide" aria-label={`${label}更換網址與安裝說明`} data-origin-guide-stage={state.stage}>
+    {guide.scope.entry === 'main' && <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" />}
     <div className="og-product"><span className="og-mark" aria-hidden="true">P</span><span>{label}</span></div>
     {state.stage === 'intro' ? <>
       <h1>{guide.scope.entry === 'main' ? 'ProJet' : 'ProJet-快記'} 要換新網址了</h1>

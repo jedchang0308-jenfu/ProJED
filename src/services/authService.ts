@@ -11,7 +11,7 @@ import {
 } from 'firebase/auth';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import type { FirestoreUser } from '../types';
-import { isHttpBackend, isLocalTestBackend, isSupabaseBackend } from './dataBackend';
+import { isHttpBackend, isLocalTestBackend, isSupabaseBackend } from './backendMode';
 import { httpSessionService } from './httpApi/backend';
 import { HttpApiError } from './httpApi/httpApiClient';
 import { shouldStartFreshLogin } from './httpApi/loginRecovery';
