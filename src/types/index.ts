@@ -206,6 +206,8 @@ export interface BoardMember {
 }
 
 export interface BoardInvite {
+  linkVersion?: number;
+  external?: boolean;
   externalNotificationPending?: boolean;
   id: string;
   workspaceId: string;
@@ -222,6 +224,7 @@ export interface BoardInvite {
 }
 
 export interface BoardInviteCreateInput {
+  rotate?: { id: string; version: number };
   external?: boolean;
   email: string;
   tokenHash: string;

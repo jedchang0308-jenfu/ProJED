@@ -282,6 +282,10 @@
     {
       "version": "0063_ai_session_continuity_compat_v1",
       "path": "db/migrations/0063_ai_session_continuity_compat_v1.sql"
+    },
+    {
+      "version": "0064_board_scope_and_invite_rotation_v1",
+      "path": "db/migrations/0064_board_scope_and_invite_rotation_v1.sql"
     }
   ],
   "objectAllowlist": [
@@ -480,6 +484,9 @@
     "projed_core.session_permission_loss_v1",
     "projed_core.accepted_invite_revision_v1",
     "projed_core.revocable_resource_sessions_v1",
+    "projed_core.prunable_sessions_v1",
+    "projed_core.prune_deleted_board_v1",
+    "projed_core.guard_invite_rotation_v1",
     "projed_core.revoke_reduced_permissions_v1",
     "projed_core.session_board_transfer_v1",
     "projed_contract.v_user_directory_v1",

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
-import { verifyPairedEvidence } from './lib/dev144-paired-proof.mjs';
+import { verifyPairedEvidence, verifyInstalledBaseline } from './lib/dev144-paired-proof.mjs';
 import { MANAGED_DATABASE } from '../shared/dev139ManagedDatabase.mjs';
 import { MANAGED_MEETING_AUDIO_BUCKET } from '../shared/dev139MeetingAudio.mjs';
 import { CLOUD_RUN_TARGET } from './lib/dev139-cloud-run-plan.mjs';
@@ -30,8 +30,8 @@ function artifact(pinPath, evidencePath) {
 }
 
 export function verifiedBaseline(web, worker) {
-  const binding = verifyPairedEvidence(worker);
-  const webBinding = verifyPairedEvidence(web);
+  const binding = verifyInstalledBaseline(worker);
+  const webBinding = verifyInstalledBaseline(web);
   for (const evidence of [web, worker]) {
     check(/^[a-f0-9]{40}$/.test(evidence.sourceRevision) && evidence.provider.status === 'SUCCESS' && evidence.buildProof.every(proof =>
       proof.sourceRevision === evidence.sourceRevision && proof.releaseId === evidence.buildProof[0].releaseId

@@ -55,7 +55,7 @@ export async function applySourceMigrations(client, migrations, ownerRole) {
         // DEV144's original 62-row isolated ledger predates main's two continuity
         // migrations. Only that complete, checksum-exact branch is a bridge;
         // neither partial principal expansion nor arbitrary gaps are resumable.
-        const legacy=migrations.filter(item=>!['0060_local_persistent_session_policy_v1','0061_remembered_device_continuity_v1','0063_ai_session_continuity_compat_v1'].includes(item.version));
+        const legacy=migrations.slice(0,65).filter(item=>!['0060_local_persistent_session_policy_v1','0061_remembered_device_continuity_v1','0063_ai_session_continuity_compat_v1'].includes(item.version));
         const oldAi=legacy.length===62&&legacy[59]?.version==='0060_ai_connections_v1'
           &&legacy[60]?.version==='0061_session_control_empty_context_v1'&&legacy[61]?.version==='0062_ai_effect_receipts_v1'
           &&same(ledger,legacy);

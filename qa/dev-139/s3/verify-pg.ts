@@ -1503,8 +1503,21 @@ try {
     defaultRole: 'admin',
   });
   assert.equal((await collaborationB.listPendingInvites('ws-b', 'board-shared'))[0]?.id, httpInvite.id);
+  const rotate = (token: string) => collaborationB.createInvite('ws-b', 'board-shared', {
+    email: httpInvite.email, tokenHash: createHash('sha256').update(token).digest('hex'),
+    expiresAt: httpInvite.expiresAt, defaultRole: httpInvite.defaultRole,
+    rotate: { id: httpInvite.id, version: 0 },
+  });
+  const rotatedToken = httpInviteToken + '-replacement';
+  const replacement = await rotate(rotatedToken);
+  assert.equal(replacement.id, httpInvite.id);
+  assert.equal(replacement.linkVersion, 1);
+  assert.equal(replacement.expiresAt, httpInvite.expiresAt);
+  await assert.rejects(rotate(rotatedToken + '-stale'));
+  await assert.rejects(collaborationE.acceptInvite({token: httpInviteToken,
+    userId: actorE.localUserId, email: 'e@example.invalid', displayName: 'E'}));
   const httpAccepted = await collaborationE.acceptInvite({
-    token: httpInviteToken,
+    token: rotatedToken,
     userId: actorA.localUserId,
     email: 'forged@example.invalid',
     displayName: 'Forged',

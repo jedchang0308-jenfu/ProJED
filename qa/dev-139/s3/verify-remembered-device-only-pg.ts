@@ -1,3 +1,4 @@
+import { CollaborationWriteRepository } from '../../../server/collaborationWrite.js';
 import assert from 'node:assert/strict';
 import { randomBytes,randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -88,6 +89,22 @@ try{
  assert.equal(renewedQuick.entry,'quick');assert.equal(renewedQuick.contextId,quick.contextId);
  assert.equal(renewedQuick.localUserId,quick.localUserId);assert.ok(renewedQuick.expiresAtMs>quick.expiresAtMs);
  checks.push('quick-source-expired-renewal-original-account-and-actor');
+ const boards = new CollaborationWriteRepository();
+ const created = await runActorTransaction(database,config,actor(main),port =>
+   boards.createBoard(port,'ws-a',{title:'Prune only this board'}));
+ const other = await enroll('main',false);
+ const scopes = async (s:typeof main) => runActorTransaction(database,config,actor(s),async port =>
+   (await port.query<{ids:string[]}>(`SELECT ARRAY(SELECT jsonb_object_keys(
+      current_setting('projed.session_permissions')::jsonb->'boards')) AS ids`)).rows[0]!.ids.sort());
+ const before = await scopes(main);
+ const otherBefore = await scopes(other);
+ const id = (await admin.query('SELECT id FROM projed_core.projects WHERE legacy_board_id=$1',[created.id])).rows[0].id;
+ assert.ok(before.includes(id) && otherBefore.includes(id));
+ await runActorTransaction(database,config,actor(main),port=>boards.deleteBoard(port,'ws-a',created.id));
+ assert.deepEqual(await scopes(main),before.filter(key=>key!==id));
+ assert.deepEqual(await scopes(other),otherBefore.filter(key=>key!==id));
+ assert.ok((await scopes(quick)).length>0);
+ checks.push('board-delete-prunes-created-and-login-snapshots-without-logout');
  await assert.rejects(store.renewSession(legacy,Date.now()));checks.push('legacy-cannot-renew');
  // Hold the real renewal transaction immediately after its app lock. No
  // production hook or SQL function is changed; only this fixture lease pauses.

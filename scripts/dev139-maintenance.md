@@ -46,3 +46,6 @@ gcloud.cmd auth print-access-token --quiet | node scripts/plan-dev139-maintenanc
 
 ## 看板刪除與邀請重發的相容前版
 先驗證 65 筆主線加上唯一 0064_board_scope_and_invite_rotation_v1 雜湊的相容映像。舊版讀寫不依賴新欄位。維護時保留此配對作回復，禁止把只認原 65 筆的舊映像指回已完成遷移的資料庫。沿用正式停止作業、零連線、配對與讀回檢查。未完成 66 筆精確核對前不得開放重發。
+
+## 0064 看板與邀請
+現版要求 66 筆。pre-board-scope 只用於原 65 筆背景作業的讀回比對，舊 profile、原始 Git blob、映像檔案筆數和雜湊都須相符。新候選仍執行全量驗證。既有 AI 關閉限定的 61 筆前版驗證由 61 升至 66。維護期間沿專用 migration Job 的 managed migrate 執行 0064，核對完整 ledger 及工作結果，失敗保留首敗並按實際 ledger 決定回復版本。保持撤權觸發器及外部核准資格，禁止清除或回寫舊遷移。

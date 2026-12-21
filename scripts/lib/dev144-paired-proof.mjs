@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createManagedBinding } from './dev139-managed-binding.mjs';
@@ -41,7 +42,24 @@ async function inspectImage({target,sourceRevision,releaseId,binding,expected}) 
     installedFileCount:Object.keys(expected).length,binding}));
 }
 
+// A predecessor may be used for readback only. Recompute all 65 hashes
+// against the immutable predecessor Git tree before accepting either proof.
+export function verifyInstalledBaseline(evidence) {
+  const binding=evidence.buildProof[0].binding;
+  if(Object.keys(binding.migrationSha256).length!==65)return verifyPairedEvidence(evidence);
+  const paths=S3_MIGRATION_PATHS.slice(0,65);
+  assert.equal(binding.profileSha256,'c0786f1aad997b27248fc19c65b8f07b04cdccebc23a50ef102bbf1e9b6649c9');
+  assert.match(evidence.sourceRevision,/^[0-9a-f]{40}$/);
+  const read=path=>execFileSync('git',['show',evidence.sourceRevision+':'+path]);
+  const digest=path=>createHash('sha256').update(read(path)).digest('hex');
+  assert.equal(digest('config/dev-139/s3-managed.profile.json'),binding.profileSha256);
+  for(const path of paths)assert.equal(digest(path),binding.migrationSha256[path]);
+  return verifyPair(evidence,paths);
+}
 export function verifyPairedEvidence(evidence) {
+  return verifyPair(evidence,S3_MIGRATION_PATHS);
+}
+function verifyPair(evidence,paths) {
   const proofs=evidence.buildProof;
   assert.deepEqual(proofs.map(x=>x.target).sort(),['asr-job','runtime']);
   const images=evidence.provider.buildImages;
@@ -54,11 +72,11 @@ export function verifyPairedEvidence(evidence) {
     const uri=repo+'@'+rows[0].digest;
     assert.equal(uri,proof.target==='runtime'?evidence.imageDigest:evidence.projectedPair.job);
     assert.equal(proof.previous,'VERIFIED_AND_RETAINED');
-    assert.equal(proof.installedFileCount,S3_MIGRATION_PATHS.length+1);
+    assert.equal(proof.installedFileCount,paths.length+1);
     assert.equal(proof.tree,proofs[0].tree);
     assert.match(proof.tree,/^[a-f0-9]{64}$/);
     assert.deepEqual(proof.binding,proofs[0].binding);
-    assert.deepEqual(Object.keys(proof.binding.migrationSha256),S3_MIGRATION_PATHS);
+    assert.deepEqual(Object.keys(proof.binding.migrationSha256),paths);
     assert.equal(proof.binding.staticFixtureSha256,proof.staticFixtureSha256);
   }
   return proofs[0].binding;

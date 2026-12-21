@@ -107,7 +107,8 @@ function buildPair(input) {
   const worker = base.analysisBaseline ?? { sourceRevision: base.sourceRevision, releaseId: base.releaseId, binding: oldBinding };
   guard(equal(worker.binding, { ...oldBinding, staticFixtureSha256: worker.binding.staticFixtureSha256 }), 'analysis binding drift');
   const originalJob = renderProjedCloudRun({ deploymentScope: 'candidate', entryStage,
-    ...(Object.keys(oldBinding.migrationSha256).length===61?{migrationStage:'pre-ai'}:{}),
+    ...(Object.keys(oldBinding.migrationSha256).length===61?{migrationStage:'pre-ai'}:
+      Object.keys(oldBinding.migrationSha256).length===65?{migrationStage:'pre-board-scope'}:{}),
     sourceRevision: worker.sourceRevision, releaseId: worker.releaseId, binding: worker.binding,
     runtimeImage: base.webImage, analysisImage: base.analysisImage, audioBucket: MANAGED_MEETING_AUDIO_BUCKET,
     jobsImage: c.repository + '/projed-prod-jobs@sha256:' + '0'.repeat(64) }).jobs.analysis;

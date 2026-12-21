@@ -154,7 +154,8 @@ const ScopedBoardShareDialog: React.FC<BoardShareDialogProps> = ({ open, onOpenC
   const [pendingInvitesLoading, setPendingInvitesLoading] = React.useState(false);
   const [pendingInvitesError, setPendingInvitesError] = React.useState(false);
   const [inviteLoading, setInviteLoading] = React.useState(false);
-  const [recentInviteLinks, setRecentInviteLinks] = React.useState<Record<string, string>>({});
+  const [recentInviteLinks, setRecentInviteLinks] = React.useState<Record<string, { url: string; version: number | undefined }>>({});
+  const [inviteReadAt, setInviteReadAt] = React.useState(0);
   const [notificationPending, setNotificationPending] = React.useState(false);
   const [latestInviteId, setLatestInviteId] = React.useState<string | null>(null);
   const inputRef = React.useRef<HTMLInputElement | null>(null);
@@ -168,7 +169,7 @@ const ScopedBoardShareDialog: React.FC<BoardShareDialogProps> = ({ open, onOpenC
   const latestInvite = latestInviteId
     ? pendingInvites.find(invite => invite.id === latestInviteId) ?? null
     : null;
-  const latestInviteLink = latestInviteId ? recentInviteLinks[latestInviteId] : undefined;
+  const latestInviteLink = latestInviteId ? recentInviteLinks[latestInviteId]?.url : undefined;
   const inviteDisabledReason = !canManageBoardMembers
     ? '你沒有管理看板成員的權限。'
     : '';
@@ -184,7 +185,12 @@ const ScopedBoardShareDialog: React.FC<BoardShareDialogProps> = ({ open, onOpenC
     try {
       const invites = await boardInviteService.listPending(activeWorkspaceId, activeBoardId);
       if (!scopeMounted.current || revision !== pendingRead.current) return;
+      setInviteReadAt(Date.now());
       setPendingInvites(invites);
+      setRecentInviteLinks(current => Object.fromEntries(invites.flatMap(row => {
+        const saved = current[row.id];
+        return saved && saved.version === row.linkVersion ? [[row.id, saved]] : [];
+      })));
     } catch (error) {
       if (!scopeMounted.current || revision !== pendingRead.current) return;
       console.warn('[BoardShareDialog] failed to load pending invites:', error);
@@ -220,8 +226,8 @@ const ScopedBoardShareDialog: React.FC<BoardShareDialogProps> = ({ open, onOpenC
     onOpenChange(false);
   };
 
-  const handleInvite = async () => {
-    const email = inviteEmail.trim().toLowerCase();
+  const handleInvite = async (existing?: BoardInvite) => {
+    const email = existing?.email ?? inviteEmail.trim().toLowerCase();
     if (!activeWorkspaceId || !activeBoardId || !canManageBoardMembers || inviteLoading) return;
     if (!EMAIL_RE.test(email)) {
       toast.error('請輸入有效的電子郵件地址。');
@@ -229,18 +235,31 @@ const ScopedBoardShareDialog: React.FC<BoardShareDialogProps> = ({ open, onOpenC
     }
 
     try {
+      const previous = existing ?? (dataBackend === 'http'
+        ? pendingInvites.find(row => row.email.trim().toLowerCase() === email) : undefined);
+      if (previous) {
+        setActiveTab('requests');
+        if (previous.expiresAt <= Date.now()) return void toast.error('邀請已過期，請撤回後重新建立。');
+        if (previous.linkVersion === undefined || (!existing && (previous.defaultRole !== inviteRole
+            || !!previous.external !== externalInvite))) {
+          return void toast.error('此信箱已有待處理邀請。變更角色或邀請類別前，請先撤回原邀請。');
+        }
+        if (previous.external && !canInviteExternal) return void toast.error('請由看板擁有者重新產生外部邀請。');
+        if (!window.confirm(`確定為 ${email}（${ROLE_LABELS[previous.defaultRole]}）重新產生連結？舊連結將立即失效，原期限與審核狀態不變。`)) return;
+      }
       setInviteLoading(true);
       const token = generateBoardInviteToken();
       const createdInvite = await boardInviteService.create(activeWorkspaceId, activeBoardId, {
         email,
         tokenHash: await hashBoardInviteToken(token),
-        defaultRole: inviteRole,
-        ...(dataBackend === 'http' && externalInvite ? { external: true } : {}),
-        expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000,
+        defaultRole: previous?.defaultRole ?? inviteRole,
+        ...(dataBackend === 'http' && (previous ? previous.external : externalInvite) ? { external: true } : {}),
+        ...(previous ? { rotate: { id: previous.id, version: previous.linkVersion! } } : {}),
+        expiresAt: previous?.expiresAt ?? Date.now() + 7 * 24 * 60 * 60 * 1000,
       });
       if (!scopeMounted.current) return;
       const inviteUrl = buildBoardInviteUrl(token);
-      setRecentInviteLinks(current => ({ ...current, [createdInvite.id]: inviteUrl }));
+      setRecentInviteLinks(current => ({ ...current, [createdInvite.id]: { url: inviteUrl, version: createdInvite.linkVersion } }));
       setLatestInviteId(createdInvite.id);
       // The create response is authoritative even if the list refresh is slow or fails.
       setPendingInvites(rows => [createdInvite, ...rows.filter(row => row.id !== createdInvite.id)]);
@@ -251,14 +270,20 @@ const ScopedBoardShareDialog: React.FC<BoardShareDialogProps> = ({ open, onOpenC
     } catch (error) {
       if (!scopeMounted.current) return;
       const message = error instanceof Error ? error.message : '';
-      toast.error(message || '無法建立看板邀請。');
+      if (dataBackend === 'http') {
+        setActiveTab('requests');
+        await loadPendingInvites();
+        toast.error(message.includes('DOMAIN_DATA_INVALID')
+          ? '邀請資料有衝突或已變更，請確認待處理邀請及有效期限。'
+          : '未能確認邀請結果，請先查看待處理邀請。');
+      } else toast.error(message || '無法建立看板邀請。');
     } finally {
       if (scopeMounted.current) setInviteLoading(false);
     }
   };
 
   const handleCopyInviteLink = async (invite: BoardInvite) => {
-    const link = recentInviteLinks[invite.id];
+    const link = recentInviteLinks[invite.id]?.url;
     if (!link) {
       toast.warning('此邀請的安全連結只會在建立當次顯示。請撤回後重新分享。');
       return;
@@ -404,7 +429,7 @@ const ScopedBoardShareDialog: React.FC<BoardShareDialogProps> = ({ open, onOpenC
             <button
               type="button"
               disabled={!canManageBoardMembers || inviteLoading || !inviteEmail.trim()}
-              onClick={handleInvite}
+              onClick={() => void handleInvite()}
               className="inline-flex h-11 items-center justify-center rounded-md bg-blue-600 px-4 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300"
               data-board-share-submit
             >
@@ -495,7 +520,7 @@ const ScopedBoardShareDialog: React.FC<BoardShareDialogProps> = ({ open, onOpenC
                     : 'border-transparent text-slate-500 hover:text-slate-800'
                 }`}
               >
-                加入要求 <span className="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-xs">{pendingInvitesLoading || pendingInvitesError ? '—' : pendingInvites.length}</span>
+                待處理邀請 <span className="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-xs">{pendingInvitesLoading || pendingInvitesError ? '—' : pendingInvites.length}</span>
               </button>
             </div>
           </div>
@@ -520,9 +545,11 @@ const ScopedBoardShareDialog: React.FC<BoardShareDialogProps> = ({ open, onOpenC
             ) : (
               <PendingInviteRows
                 invites={pendingInvites}
+                readAt={inviteReadAt}
                 inviteLoading={inviteLoading}
                 canManage={canManageBoardMembers}
                 recentInviteLinks={recentInviteLinks}
+                onRotate={handleInvite}
                 onCopy={handleCopyInviteLink}
                 onRevoke={handleRevokeInvite}
               />
@@ -594,16 +621,18 @@ const MemberRows: React.FC<{
 
 const PendingInviteRows: React.FC<{
   invites: BoardInvite[];
+  readAt: number;
   inviteLoading: boolean;
   canManage: boolean;
-  recentInviteLinks: Record<string, string>;
+  recentInviteLinks: Record<string, { url: string; version: number | undefined }>;
+  onRotate: (invite: BoardInvite) => void;
   onCopy: (invite: BoardInvite) => void;
   onRevoke: (invite: BoardInvite) => void;
-}> = ({ invites, inviteLoading, canManage, recentInviteLinks, onCopy, onRevoke }) => {
+}> = ({ invites, readAt, inviteLoading, canManage, recentInviteLinks, onRotate, onCopy, onRevoke }) => {
   if (invites.length === 0) {
     return (
       <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-4 text-sm text-slate-500" data-board-share-requests>
-        目前沒有待處理的加入要求。
+        目前沒有待處理的邀請。
       </div>
     );
   }
@@ -624,7 +653,11 @@ const PendingInviteRows: React.FC<{
               </div>
               {!hasLink ? (
                 <div className="mt-0.5 text-xs text-slate-400">
-                  安全連結只在建立當次顯示；需要連結時請撤回後重新分享。
+                  {invite.expiresAt <= readAt ? '已過期，請撤回後重新建立。'
+                    : invite.linkVersion === undefined ? '需要連結時請撤回後重新分享。' :
+                    <button type="button" disabled={!canManage || inviteLoading}
+                      className="font-semibold text-indigo-700 disabled:opacity-40"
+                      onClick={() => onRotate(invite)}>重新產生連結</button>}
                 </div>
               ) : null}
             </div>
