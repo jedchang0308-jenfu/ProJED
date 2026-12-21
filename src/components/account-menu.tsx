@@ -79,7 +79,22 @@ export function AccountMenu({ name, profile, settings, signOut, busy, exitLabel 
     <button type="button" data-app-more-account="true" ref={trigger} className="jf-account" title={name}
       aria-label={name + '，帳號選單'} aria-expanded={!!view} aria-haspopup="dialog"
       onClick={() => setView(view ? null : '帳號')}>
-      {avatar}{!compact && <span className="jf-name">{name}</span>}
+      <svg className="jf-walker" viewBox="0 0 28 36" aria-hidden="true"
+        fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
+        <g className="jf-lead">
+          <path d="M-13 24 Q-5 29 4 21" strokeWidth="1.6" />
+          <circle r="1.9" fill="#19cda6" stroke="none" />
+        </g>
+        <circle cx="16.5" cy="5.2" r="4.1" fill="currentColor" stroke="none" />
+        <g strokeWidth="4.3">
+          <path className="jf-stride" d="M13 20L10 28 4 32" />
+          <path className="jf-stride" d="M13 20L19 26 21 33" />
+        </g>
+        <path d="M15 13L13 20" strokeWidth="8" />
+        <path className="jf-hand" d="M14 12L9 14 4 21" strokeWidth="3.4" />
+        <path d="M16 13L20 18 25 16" strokeWidth="3.4" />
+      </svg>
+      {!compact && <span className="jf-name">{name}</span>}
     </button>
     {view && createPortal(
       <div className="jf-pop" ref={panel} role="dialog" aria-label={view} onClick={e => {
