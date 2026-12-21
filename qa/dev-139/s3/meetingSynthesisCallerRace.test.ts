@@ -313,6 +313,10 @@ test('a late save failure cannot unlock or replace a newer draft save', async ()
     const firstWrite = deferred<unknown>();
     fixture.recordService.upsert = () => firstWrite.promise;
     const firstSave = store.getState().saveDraft();
+    let duplicates = 0;
+    fixture.recordService.upsert = async () => { duplicates++; return null; };
+    assert.equal(await store.getState().saveDraft(), null);
+    assert.equal(duplicates, 0);
     store.getState().updateDraft({ content: 'second version' });
     const secondWrite = deferred<unknown>();
     fixture.recordService.upsert = () => secondWrite.promise;

@@ -145,6 +145,7 @@ export const createRecordScopeKey = (workspaceId: string, boardId: string): stri
 let recordListRequestSequence = 0;
 let meetingSynthesisRequestSequence = 0;
 let recordMutationSequence = 0;
+let pendingDraftSave: { draft: RecordDraft; status: RecordDraft['status'] } | undefined;
 
 const activeBoardIdForMeeting = () => useBoardStore.getState().activeBoardId;
 
@@ -1432,7 +1433,6 @@ const useRecordStore = create<RecordStoreState & RecordStoreActions>((set, get) 
   },
 
   saveDraft: async (options = {}) => {
-    if (get().saving) return null;
     const {
       draft: currentDraft,
     } = get();
@@ -1486,6 +1486,9 @@ const useRecordStore = create<RecordStoreState & RecordStoreActions>((set, get) 
       : undefined;
     const previousInput = previousRecord ? toRecordInput(previousRecord) : null;
 
+    if (get().saving && pendingDraftSave?.draft === currentDraft && pendingDraftSave.status === draft.status) return null;
+    const pending = { draft: currentDraft, status: draft.status };
+    pendingDraftSave = pending;
     const request = ++recordMutationSequence;
     const editorSession = get().draftEditorSession;
     const isCurrentScope = recordScopeGuard(activeWorkspaceId, activeBoardId);
@@ -1570,6 +1573,7 @@ const useRecordStore = create<RecordStoreState & RecordStoreActions>((set, get) 
       });
       return null;
     } finally {
+      if (pendingDraftSave === pending) pendingDraftSave = undefined;
       if (request === recordMutationSequence && get().saving) set({ saving: false });
     }
   },

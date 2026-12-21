@@ -48,8 +48,8 @@ export function installServiceStatus() {
           && Date.parse(state.updatedAt) <= Date.now() && Date.parse(state.expiresAt) > Date.now())) throw Error('invalid status');
       if (response.status === 503 && state.state === 'maintenance' && state.code === 'SERVICE_MAINTENANCE') return maintenance(wait);
       if (response.status === 200 && state.state === 'degraded') return maintenance(wait);
-      if (response.status !== 404 && !(response.ok && state.scope === 'all' &&
-          (state.state === 'ready' || (state.state === 'scheduled' && Number.isFinite(Date.parse(state.startsAt)))))) throw Error('unknown status');
+      if (response.status !== 404 && !(response.status === 200 &&
+          ((state.state === 'ready' && state.scope === 'all') || (state.state === 'scheduled' && Number.isFinite(Date.parse(state.startsAt)))))) throw Error('unknown status');
       if (writesPaused()) {
         const { httpApiClient } = await import('./backend');
         const actor = httpApiClient.getExpectedActor();
