@@ -172,6 +172,13 @@ test('actual maintenance command listens only on test loopback, returns no-store
   runInNewContext(app.command[2], { require: restricted, process: { env: { PORT: '8080' } } });
   t.after(() => server.close());
   await once(server, 'listening');
+  const { probeHolding } = await import('../../../scripts/lib/dev139-maintenance.mjs');
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  assert.equal(await probeHolding(origin), true);
+  const legacy = () => new Response('ProJED maintenance', { status: 503, headers: { 'cache-control': 'no-store', 'retry-after': '60' } });
+  assert.equal(await probeHolding(origin, legacy), true);
+  assert.equal(await probeHolding(origin, url => url.endsWith('/') ? legacy() : Response.json({code:'OTHER'}, {
+    status:503, headers:{'cache-control':'no-store','retry-after':'60'} })), false);
   for (const [path, method, status] of [['/_projed_hold', 'GET', 200], ['/', 'GET', 503],
     ['/health/ready', 'GET', 503], ['/api/v1/meeting', 'POST', 503], ['/_projed_hold', 'POST', 503]]) {
     await new Promise((resolve, reject) => {

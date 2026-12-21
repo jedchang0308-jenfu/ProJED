@@ -5,7 +5,7 @@ import { verifyPairedEvidence, verifyInstalledBaseline } from './lib/dev144-pair
 import { MANAGED_DATABASE } from '../shared/dev139ManagedDatabase.mjs';
 import { MANAGED_MEETING_AUDIO_BUCKET } from '../shared/dev139MeetingAudio.mjs';
 import { CLOUD_RUN_TARGET } from './lib/dev139-cloud-run-plan.mjs';
-import { planMaintenance, job, migration, scheduler, service } from './lib/dev139-maintenance.mjs';
+import { probeHolding, planMaintenance, job, migration, scheduler, service } from './lib/dev139-maintenance.mjs';
 
 function check(condition) {
   if (!condition) throw new Error('Incomplete or changing provider evidence');
@@ -154,10 +154,7 @@ if (import.meta.main) {
       check(response.status === 200);
       return response.json();
     };
-    const probe = async origin => {
-      const r = await fetch(origin + '/', { redirect: 'error', signal: AbortSignal.timeout(10000), cache: 'no-store' });
-      return r.status === 503 && await r.text() === 'ProJED maintenance';
-    };
+    const probe = probeHolding;
     const input = await collectMaintenance(action, approved, get, probe);
     if (counts) {
       const receipt = json(counts);

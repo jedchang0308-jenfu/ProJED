@@ -333,3 +333,19 @@ test('Google account selection only opens the broker login with a validated same
     assert.throws(() => validateLoginAuthorizationUrl(login.toString() + query, appOrigin), /HTTP_API_INVALID_LOGIN_URL/);
   }
 });
+
+test('legacy or v1 maintenance preserves the bound actor and never retries POST', async () => {
+  for (const body of ['ProJED maintenance', JSON.stringify({code:'SERVICE_MAINTENANCE'})]) {
+    let count = 0;
+    const client = new HttpApiClient(async () => {
+      count++;
+      return new Response(body, {status:503,headers:{'retry-after':'60'}});
+    });
+    const actor = {accountId:'first',contextId:'session'};
+    client.bindExpectedActor(actor);
+    await assert.rejects(createHttpSessionAdapter(client).getSession(), {code:'SERVICE_MAINTENANCE', retryAfterMs:60000});
+    assert.deepEqual(client.getExpectedActor(),actor);
+    await assert.rejects(client.request('/api/v1/quick-tasks',{method:'POST',body:{}}), {code:'SERVICE_MAINTENANCE'});
+    assert.equal(count,2);
+  }
+});

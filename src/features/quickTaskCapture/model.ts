@@ -27,6 +27,8 @@ export type QuickCaptureRecord = {
     expiresAt: number;
   } | null;
   receipt?: QuickCaptureReceipt | null;
+  /** Set before dispatch, including when the sending tab disappears. */
+  receiptPending?: boolean;
   /** Editable local checkpoint, never eligible for the remote outbox worker. */
   localDraft?: { revision: number; projectRef: string };
 };

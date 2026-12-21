@@ -237,7 +237,7 @@ export const updateQuickCapture = async (captureId: string, update: Partial<Quic
   });
 };
 
-export const acquireQuickCaptureLease = async (captureId: string, accountId: string, expectedContext?: { revision: number; projectRef: string }) => {
+export const acquireQuickCaptureLease = async (captureId: string, accountId: string, expectedContext?: { revision: number; projectRef: string; http?: boolean }) => {
   const db = await openDatabase();
   return new Promise<QuickCaptureRecord | null>((resolve, reject) => {
     const tx = db.transaction(expectedContext ? [QUICK_CAPTURE_STORE, QUICK_AUTH_CONTEXT_STORE] : QUICK_CAPTURE_STORE, 'readwrite');
@@ -261,7 +261,8 @@ export const acquireQuickCaptureLease = async (captureId: string, accountId: str
         leaseExpiresAt: Date.now() + QUICK_CAPTURE_LEASE_MS,
         updatedAt: Date.now(),
       };
-      store.put(result);
+      // Caller sees the prior flag. Other tabs and a restarted worker must reconcile first.
+      store.put(expectedContext?.http ? { ...result, receiptPending: true } : result);
     };
     request.onsuccess = () => {
       if (!expectedContext) { acquire(); return; }
@@ -316,6 +317,7 @@ export const finishQuickCaptureLease = async (
       next = {
         ...record,
         state: nextState,
+        ...(record.receiptPending && (state === 'synced' || lastErrorCode === 'NOT_DISPATCHED') ? { receiptPending: false } : {}),
         lastErrorCode: nextErrorCode,
         nextAttemptAt,
         leaseId: null,

@@ -52,3 +52,7 @@ gcloud.cmd auth print-access-token --quiet | node scripts/plan-dev139-maintenanc
 
 ## 站內邀請回復
 先發布 66 筆來源的相容前版，依序只接受 0065_recipient_inbox_v1 (b576299723ce44be3ce0b3a12ef28ae7bd418dc3ef003e717dc13309c187a052)。兩欄可空，原版不執行收件者婉拒。另固定後續 0066_invitation_letter_v1 (b3cc84c27e6e88bf67897ba4c27a293fbbd6a0f666fe54ff0c6479fa50c3da3d)；正式切換前需驗明 68 筆完整帳本，保留原配對回復及零連線檢查。
+
+## JENFU/DEV-025 相容探測
+
+舊根路徑保留原文，另在相同網址核對狀態、原生工作階段 API 與 HTML 導覽，全部要求 503、no-store、Retry-After 60、無 Cookie。只接受全舊格式或完整 v1，拒絕混合格式與任意 503。/_projed_hold 只代表啟動成功。沿原 DEV-139 切流及回復次序，保留容量與排空驗證。

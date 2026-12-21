@@ -30,7 +30,10 @@ export const createQuickUnplacedTask = async (input: {
   signal: AbortSignal;
 }) => {
   if (isHttpBackend) {
-    const result = await httpQuickTaskService.create(input.capture, input.signal);
+    const result = input.capture.receiptPending
+      ? await httpQuickTaskService.readReceipt(input.capture.captureId, input.signal)
+      : await httpQuickTaskService.create(input.capture, input.signal);
+    if (!result) throw Object.assign(new Error('RECEIPT_PENDING'), { code: 'RECEIPT_PENDING' });
     if (result.captureId !== input.capture.captureId || result.ownerId !== input.auth.accountId
       || result.titleHash !== await sha256Hex(input.capture.title)) {
       throw Object.assign(new Error('INVALID_RECEIPT'), { code: 'INVALID_RECEIPT' });
