@@ -39,9 +39,13 @@ export function acceptedMigrationLedgers(
       && full.every(({version,checksum},i) => /^[a-f0-9]{64}$/u.test(checksum)
         && profile[i]?.version === version && profile[i]?.path === `db/migrations/${version}.sql`
         && config.binding.migrationSha256[profile[i]!.path] === checksum)) {
-    return Object.freeze([full, Object.freeze([...full, Object.freeze({
+    const inbox = Object.freeze([...full, Object.freeze({
       version:'0065_recipient_inbox_v1',
       checksum:'b576299723ce44be3ce0b3a12ef28ae7bd418dc3ef003e717dc13309c187a052',
+    })]);
+    return Object.freeze([full, inbox, Object.freeze([...inbox, Object.freeze({
+      version:'0066_invitation_letter_v1',
+      checksum:'b3cc84c27e6e88bf67897ba4c27a293fbbd6a0f666fe54ff0c6479fa50c3da3d',
     })])]);
   }
   // Stage this binary with AI disabled before the forward schema expansion.
