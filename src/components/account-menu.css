@@ -10,11 +10,11 @@
 button.jf-account {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   border: 0;
   background: transparent;
   border-radius: 8px;
-  padding: 0 6px;
+  padding: 0 6px 0 2px;
   height: 44px;
   min-width: 0;
   max-width: 175px;
@@ -79,7 +79,56 @@ button.jf-account {
 @media (max-width: 640px) {
   [data-topbar-action-group] > button.jf-account { max-width: 80px; gap: 5px; padding: 0 2px; }
 }
-@media (max-width: 365px) {
-  [data-topbar-action-group] > button.jf-account .jf-avatar { display: none; }
-  [data-topbar-action-group] > button.jf-account { max-width: 55px; }
+
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) {
+  [data-topbar-action-group] > .jf-agent { margin-right: -8px; }
 }
+@media (max-width: 365px) {
+  [data-topbar-action-group] > button.jf-account { max-width: 76px; gap: 2px; }
+  [data-topbar-action-group] button.jf-account .jf-walker { width: 23px; }
+}
+
+/* Both actions keep their native hit targets. Only the artwork moves. */
+button.jf-account .jf-walker {
+  width: 28px;
+  height: 35px;
+  flex: none;
+  overflow: visible;
+  position: relative;
+  pointer-events: none;
+  color: #173750;
+}
+.jf-stride { transform-origin: 13px 20px; }
+.jf-account:not(.jf-agent[data-status="connected"] + *) .jf-stride:first-child { transform: rotate(-24deg); }
+.jf-account:not(.jf-agent[data-status="connected"] + *) .jf-stride:last-child { transform: rotate(19deg); }
+/* No tether unless this entry has a confirmed live companion. */
+.jf-hand { transform-origin: 14px 12px; transform: rotate(-38deg); }
+.jf-account .jf-lead { display: none; }
+.jf-agent[data-status="connected"] + .jf-account .jf-hand { transform: none; }
+.jf-agent[data-status="connected"] + .jf-account .jf-lead { display: inline; }
+.jf-lead circle { offset-path: path("M-13 24 Q-5 29 4 21"); offset-distance: 50%; }
+.jf-lead { stroke: #008982; opacity: 0; }
+.jf-agent iframe {
+  translate: 5px 4px;
+  rotate: none;
+  scale: .94;
+}
+.jf-agent:is(:hover,:focus-within) + .jf-account .jf-lead,
+.jf-agent + .jf-account:is(:hover,:focus-visible,[aria-expanded=true]) .jf-lead { opacity: 1; }
+@media (max-width: 760px) {
+  button.jf-account .jf-walker { width: 26px; height: 32px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .jf-agent[data-status="connected"] + .jf-account .jf-lead { animation: jf-greet 1.4s ease-out; transition: opacity .25s; }
+  .jf-agent + .jf-account .jf-lead circle { animation: jf-pulse 1.2s linear 2; }
+  .jf-agent:is(:hover,:focus-within) + .jf-account .jf-lead circle,
+  .jf-agent + .jf-account:is(:hover,:focus-visible,[aria-expanded=true]) .jf-lead circle { animation-iteration-count: infinite; }
+  .jf-agent[data-status="connected"] + .jf-account .jf-stride { animation: jf-step .62s ease-in-out 2; }
+  .jf-stride:first-child { --jf-turn: -50deg; }
+  .jf-agent[data-status="connected"]:is(:hover,:focus-within) + .jf-account .jf-stride,
+  .jf-agent[data-status="connected"] + .jf-account:is(:hover,:focus-visible,[aria-expanded=true]) .jf-stride { animation-name: jf-walk; }
+}
+@keyframes jf-step { 50% { transform: rotate(var(--jf-turn, 50deg)) scaleY(.94); } }
+@keyframes jf-walk { 50% { transform: rotate(var(--jf-turn, 50deg)); } }
+@keyframes jf-pulse { from { offset-distance: 0; } to { offset-distance: 100%; } }
+@keyframes jf-greet { 0%, 75% { opacity: 1; } 100% { opacity: 0; } }

@@ -62,8 +62,23 @@ interface MainLayoutProps {
 function AgentSettings() {
   const user = useAuthStore(s => s.user);
   const links = user && agentSettingsUrls();
-  return links ? <span style={{ display: 'inline-flex', position: 'relative', flex: '0 0 40px', height: 40 }}>
-    <iframe src={links.pet} title="AI 代理人狀態" referrerPolicy="origin" width={40} height={40}
+  const petFrame = React.useRef<HTMLIFrameElement>(null)
+  const [connected, setConnected] = React.useState(false)
+  React.useLayoutEffect(() => {
+    const frame = petFrame.current
+    setConnected(false)
+    if (!frame) return
+    const origin = new URL(frame.src).origin
+    function receive(event: MessageEvent) {
+      if (event.origin !== origin || !event.source || event.source !== frame?.contentWindow ||
+          event.data?.type !== 'jenfu.agent.pose.v1' || event.data.appKey !== 'projed') return
+      setConnected(event.data.connected === true)
+    }
+    window.addEventListener('message', receive)
+    return () => window.removeEventListener('message', receive)
+  }, [links?.pet])
+  return links ? <span className="jf-agent" data-status={connected ? "connected" : undefined} style={{ display: 'inline-flex', position: 'relative', flex: '0 0 40px', height: 40 }}>
+    <iframe ref={petFrame} src={links.pet} title="AI 代理人狀態" referrerPolicy="origin" width={40} height={40}
       aria-hidden="true" tabIndex={-1} style={{ border: 0, pointerEvents: 'none' }} />
     <a href={links.manage} target="_blank" rel="noopener noreferrer" aria-label="我的 AI 代理人"
       title="我的 AI 代理人（另開分頁）" style={{ position: 'absolute', inset: 0, borderRadius: 8 }} />
