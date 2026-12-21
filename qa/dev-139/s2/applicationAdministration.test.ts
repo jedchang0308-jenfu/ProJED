@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { PoolClient } from 'pg';
+import { captureSessionPermissions } from '../../../server/sessionPermissions.js';
 import {
   PROJED_ADMINISTRATION_VERSION,PROJED_ADMINISTRATION_PROFILE,PROJED_ADMINISTRATION_SHA256,
   validateApplicationAdministrator,readApplicationAdministrator,
@@ -48,7 +49,7 @@ test('ProJED full-access definition is pinned to its canonical content',() => {
   assert.deepEqual(source.businessCapabilities,['*']);
   assert.equal(validateApplicationAdministrator(grant(),identity).applicationId,'projed');
 });
-test('platform super administrator and other app grants cannot grant ProJED capabilities',() => {
+test('a raw platform label or another app grant cannot replace the effective ProJet projection',() => {
   for (const row of [{...grant(),role_code:'platform_super_admin'},{...grant(),application_id:'ai-pdm'},
     {...grant(),principal_id:'other-person'},{...grant(),employee_id:'other-employee'},
     {...grant(),scope_kind:'workspace'},{...grant(),basis:'inferred'}]) {
@@ -62,4 +63,17 @@ test('old definitions, disabled and expired grants fail closed',() => {
     assert.throws(() => validateApplicationAdministrator(row,identity));
   }
   assert.throws(() => validateApplicationAdministrator(grant(),{...identity,employeeId:null}));
+});
+
+test('effective full access stays bound to the principal before any row policy runs',async () => {
+  const admin=validateApplicationAdministrator(grant(),identity);
+  const actor={principalId:identity.principalId,principalKind:'employee' as const,googleSubject:'verified'};
+  let calls=0;
+  const client={query:async()=>{calls++;return {rows:[]}}} as unknown as PoolClient;
+  for (const invalid of [{...admin,principalId:'other'}, {...admin,expiresAtMs:Date.now()-1}]) {
+    await assert.rejects(captureSessionPermissions(client,actor,invalid,'local'),/not current for this actor/);
+  }
+  assert.equal(calls,0);
+  const full=await captureSessionPermissions(client,actor,admin,'local');
+  assert.deepEqual(full.applicationAdministration,admin);
 });
