@@ -10,7 +10,8 @@
  * 遷移完成後寫入 Firestore users/{uid}.migrationVersion = 2，
  * 確保後續登入不再重複執行（Idempotent 設計）。
  */
-import { isLinkedPortal, watchSignedOut, fromPlatformLaunch } from '../services/platformLogout'
+import { isLinkedPortal, watchSignedOut } from '../services/platformLogout'
+import { fromPlatformLaunch } from '../services/platformLogout'
 import React, { useState, useEffect, useRef } from 'react';
 import { APP_BRAND_NAME } from '../constants/brand';
 import { LocalHostLogin, type LocalHostPerson } from './LocalHostLogin';
@@ -48,7 +49,7 @@ export default function AuthGate({ children }: AuthGateProps) {
     if (!isHttpBackend || !import.meta.env.DEV || import.meta.env.VITE_PROJED_LOCAL_HOST !== 'true'
         || !isLoopback(window.location.hostname)) return;
     const controller = new AbortController();
-    void Promise.resolve().then(() => fetch('/api/local-host/config', { signal: controller.signal })).then(response => response.ok ? response.json() : null)
+    void fetch('/api/local-host/config', { signal:controller.signal }).then(response => response.ok ? response.json() : null)
       .then(config => {
         if (config?.mode === 'standalone' && Array.isArray(config.people)) setLocalPeople(config.people);
         if (config?.mode === 'integrated') setLocalIntegrated(true);
