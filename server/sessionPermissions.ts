@@ -4,6 +4,7 @@ import { EXTERNAL_QUALIFICATION_VERSION } from './externalBoardInvites.js';
 import type { ProducerVerifiedIdentity } from './identityConsumer.js';
 import type { ApplicationAdministratorGrant } from './applicationAdministration.js';
 import { readEmployeeLink } from './employeeLinks.js';
+import { KernelError } from './errors.js';
 
 interface PermissionScope {
   role: string | null;
@@ -20,6 +21,12 @@ interface BoardScope extends PermissionScope {
 export async function captureSessionPermissions(client: PoolClient, identity: Pick<ProducerVerifiedIdentity, 'principalId' | 'principalKind' | 'googleSubject'>,
   administration?: ApplicationAdministratorGrant | null, authority: 'central' | 'local' = 'central') {
   if (administration) {
+    // Bind the effective grant before exposing it to RLS, including Quick,
+    // delegated machine reads and sessions without a workspace membership.
+    if ((administration.actorPrincipalId ?? administration.principalId) !== identity.principalId
+      || !Number.isSafeInteger(administration.expiresAtMs) || administration.expiresAtMs <= Date.now()) {
+      throw new KernelError('IDENTITY_INVALID','Application administration is not current for this actor',401);
+    }
     await client.query("SELECT set_config('projed.session_permissions',$1,true)",[JSON.stringify({
       version:1,workspaces:{},boards:{},visibleWorkspaces:[],applicationAdministration:administration,
     })]);
