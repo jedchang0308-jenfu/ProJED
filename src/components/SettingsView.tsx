@@ -10,8 +10,7 @@ import {
   Smartphone,
   UserRound,
 } from 'lucide-react';
-import useAuthStore from '../store/useAuthStore';
-import { useReceivedInvites } from './useReceivedInvites';
+import { InvitationContext } from './useReceivedInvites';
 import useBoardStore from '../store/useBoardStore';
 import { useRecordDraftGuard } from '../hooks/useRecordDraftGuard';
 import AccountProfileSettings from './AccountProfileSettings';
@@ -51,14 +50,11 @@ const SYSTEM_NOTICES = [
   },
 ] as const;
 
-const SettingsView: React.FC<SettingsViewProps> = (props) => {
-  const u=useAuthStore(state=>state.user);
-  return <ScopedSettings key={JSON.stringify([u?.uid,u && 'authContextId' in u ? u.authContextId : null])} {...props}/>;
-};
-
-const ScopedSettings: React.FC<SettingsViewProps> = ({ initialSection = 'backup' }) => {
+const SettingsView: React.FC<SettingsViewProps> = ({ initialSection = 'backup' }) => {
   const [activeSection, setActiveSection] = useState<SettingsSection>(initialSection);
-  const inbox = useReceivedInvites(activeSection === 'notifications');
+  const inbox = React.useContext(InvitationContext);
+  const refreshInbox=inbox?.reload;
+  useEffect(()=>{ if(activeSection==='notifications') void refreshInbox?.(); },[activeSection,refreshInbox]);
   const [selectedNotice, setSelectedNotice] = useState<(typeof SYSTEM_NOTICES)[number] | null>(null);
   const closeNoticeDetails = useCallback(() => setSelectedNotice(null), []);
 
@@ -133,7 +129,7 @@ const ScopedSettings: React.FC<SettingsViewProps> = ({ initialSection = 'backup'
                 }`}>
                   <Icon size={16} />
                 </span>
-                <span className="w-full min-w-0 break-words text-[11px] font-bold leading-4 sm:w-auto sm:text-sm">{section.label}{section.id==='notifications' && inbox.count>0 && <span className="ml-1 rounded-full bg-teal-700 px-1.5 py-0.5 text-xs text-white">{inbox.count}</span>}</span>
+                <span className="w-full min-w-0 break-words text-[11px] font-bold leading-4 sm:w-auto sm:text-sm">{section.label}{section.id==='notifications' && inbox && inbox.count>0 && <span className="ml-1 rounded-full bg-teal-700 px-1.5 py-0.5 text-xs text-white">{inbox.count}</span>}</span>
               </button>
             );
           })}
@@ -162,7 +158,7 @@ const ScopedSettings: React.FC<SettingsViewProps> = ({ initialSection = 'backup'
               <h3 className="text-base font-bold text-slate-900">系統通知</h3>
               <p className="mt-0.5 text-xs text-slate-500">點開邀請即可查看信件並回覆。</p>
             </div>
-            {inbox.content}
+            {inbox?.content}
             <ul className="divide-y divide-slate-100">
               {SYSTEM_NOTICES.map((notice) => (
                 <li key={notice.id}>

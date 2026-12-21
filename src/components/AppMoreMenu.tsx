@@ -1,3 +1,5 @@
+import { InvitationContext } from './useReceivedInvites'
+import { useContext as useInboxContext } from 'react'
 import { AccountMenu } from './account-menu'
 import { isLinkedPortal, requestPlatformLogout } from '../services/platformLogout'
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -80,6 +82,7 @@ const AppMoreMenu: React.FC<AppMoreMenuProps> = ({
   const [state, setState] = useState<PwaUpdateState>(() => getPwaUpdateState());
   const [operation, setOperation] = useState<CheckOperation>(emptyOperation);
   const [isOpen, setIsOpen] = useState(false);
+  const inbox = useInboxContext(InvitationContext);
   const currentUser = useAuthStore(s => s.user);
   const guardRecordDraft = useRecordDraftGuard();
   const detailsRef = useRef<HTMLDetailsElement>(null);
@@ -454,6 +457,7 @@ const AppMoreMenu: React.FC<AppMoreMenuProps> = ({
         </div>
       ) : null}
     </details>
+    {inbox?.envelope}
     {agent}
     {currentUser && <AccountMenu
       name={currentUser.employeeName || currentUser.displayName || currentUser.email || '使用者'}

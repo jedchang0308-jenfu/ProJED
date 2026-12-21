@@ -33,7 +33,7 @@ type Operation =
   | { kind: 'board-transfer-preview' | 'board-transfer'; workspaceRef: string; boardRef: string }
   | { kind: 'member-upsert' | 'member-delete'; workspaceRef: string; boardRef: string; itemRef: string }
   | { kind: 'invite-revoke'; workspaceRef: string; boardRef: string; itemRef: string }
-  | { kind: 'invite-accept' | 'invite-status' | 'inbox' | 'inbox-accept' | 'inbox-status' | 'inbox-decline' };
+  | { kind: 'invite-accept' | 'invite-status' | 'invite-letter' | 'inbox' | 'inbox-accept' | 'inbox-status' | 'inbox-decline' };
 
 function hasControlCharacter(value: string): boolean {
   return Array.from(value).some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127);
@@ -56,6 +56,7 @@ function operationFor(rawUrl: string | undefined, method: string | undefined): O
   if (!rawUrl || rawUrl.length > 8 * 1024 || rawUrl.includes('?') || rawUrl.includes('#') || rawUrl.includes('\\')) return null;
   if (rawUrl === '/api/v1/workspaces' && method === 'POST') return { kind: 'workspace-create' };
   if (method === 'POST') {
+    if (rawUrl === '/api/v1/invites:letter') return { kind: 'invite-letter' };
     if (rawUrl === '/api/v1/invites:inbox') return { kind: 'inbox' };
     if (rawUrl === '/api/v1/invites:join') return { kind: 'inbox-accept' };
     if (rawUrl === '/api/v1/invites:lookup') return { kind: 'inbox-status' };
@@ -167,7 +168,7 @@ export function createCollaborationWriteHttpDispatcher(
         throw new KernelError('DOMAIN_DATA_INVALID', 'Invalid inbox request', 400);
       }
       const id = typeof inboxId === 'string' ? inboxId : undefined;
-      if ((inbox || operation.kind === 'invite-accept' || operation.kind === 'invite-status') && config.env === 'managed' && !actor.principalKind) {
+      if ((inbox || operation.kind === 'invite-letter' || operation.kind === 'invite-accept' || operation.kind === 'invite-status') && config.env === 'managed' && !actor.principalKind) {
         throw new KernelError('IDENTITY_INVALID', 'Recipient identity is unavailable', 403);
       }
       if ((operation.kind === 'invite-accept' || operation.kind === 'inbox-accept') && (actor.principalKind || publishExternal)) {
@@ -242,7 +243,8 @@ export function createCollaborationWriteHttpDispatcher(
             if (await repository.decline(port, id!)) notification = {action:'withdraw', requestId:id!};
             return null;
           case 'inbox-status':
-          case 'invite-status': return repository.inviteStatus(port, body.token, id);
+          case 'invite-letter': return repository.inviteStatus(port, body.token, id, true);
+          case 'invite-status': return repository.inviteStatus(port, body.token);
           case 'inbox-accept':
           case 'invite-accept': return repository.acceptInvite(port, body.token, actor, id);
         }

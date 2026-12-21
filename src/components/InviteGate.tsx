@@ -112,7 +112,7 @@ function Invitation({ uid, email, token, target, onOpen }: {
         setNotice({ message: '邀請連結不完整，請向邀請人索取完整連結。' });
         return;
       }
-      const { data } = await httpApiClient.request<{ data: Result }>('/api/v1/invites:status', {
+      const { data } = await httpApiClient.request<{ data: Result }>('/api/v1/invites:letter', {
         method: 'POST', body: { token }, signal: AbortSignal.timeout(30000),
       });
       if (!current()) return;

@@ -23,6 +23,7 @@ import { boardInviteService, dataBackend } from './services/dataBackend';
 import { migrateLocalStorageToFirestore } from './utils/migration';
 import AuthGate from './components/AuthGate';
 import InviteGate from './components/InviteGate';
+import { InvitationContext, useReceivedInvites } from './components/useReceivedInvites';
 import MainLayout from './components/MainLayout';
 import { useCalendarStore } from './store/useCalendarStore';
 import dayjs from 'dayjs';
@@ -345,11 +346,21 @@ function AppContent() {
   );
 }
 
+function InvitedWorkspace() {
+  const inbox=useReceivedInvites();
+  return <InvitationContext.Provider value={inbox}>
+    <AppContent />
+    {inbox.dialog}
+  </InvitationContext.Provider>;
+}
+
 function App() {
+  const identity=useAuthStore(s=>s.user);
+  const sessionKey=JSON.stringify([identity?.uid,identity && 'authContextId' in identity?identity.authContextId:null]);
   return (
     <PwaReloadSafetyBridge>
       <AuthGate>
-        {dataBackend === 'http' ? <InviteGate><AppContent /></InviteGate> : <AppContent />}
+        {dataBackend === 'http' ? <InviteGate><InvitedWorkspace key={sessionKey}/></InviteGate> : <AppContent />}
       </AuthGate>
       <AppUpdatePrompt />
       <MeetingDraftRecoveryNotice />

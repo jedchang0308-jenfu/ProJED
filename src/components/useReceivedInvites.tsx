@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { createContext, useCallback, useEffect, useRef, useState } from 'react'
 import { httpApiClient, httpSessionService } from '../services/httpApi/backend'
 import { HttpApiError } from '../services/httpApi/httpApiClient'
 import useAuthStore from '../store/useAuthStore'
@@ -6,13 +6,15 @@ import { afterTaskDetailsSave } from './taskDetailsNavigation'
 import { useRecordDraftGuard } from '../hooks/useRecordDraftGuard'
 
 import { SystemNoticeDetailsDialog } from './SystemNoticeDetailsDialog'
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight, Mail } from 'lucide-react'
 
 type Invitation = {created:string;id:string; sender:string|null; title:string|null; external:boolean; role:string; expires:string}
 type Result = {message?:string|null;status:string; workspaceId:string; boardId:string}
 type Guard = {accountId:string; contextId:string}
 
-export function useReceivedInvites(open:boolean) {
+export const InvitationContext = createContext<ReturnType<typeof useReceivedInvites>|null>(null)
+
+export function useReceivedInvites() {
   const user = useAuthStore(s=>s.user)
   const actor = useRef<Guard|null>(null)
   const [items,setItems] = useState<Invitation[]>([])
@@ -65,7 +67,7 @@ export function useReceivedInvites(open:boolean) {
       window.removeEventListener('focus',reload)
     }
   },[user,reload])
-  useEffect(()=>{if (open) void reload(); else close()},[open,reload,close])
+
   useEffect(()=>{
     if (!selected) return
     let live=true
@@ -133,6 +135,20 @@ export function useReceivedInvites(open:boolean) {
   const rows=items.filter(i=>Number(i.expires)>Date.now())
   const active=selected && rows.some(row=>row.id===selected.id)
   const feedback=notice && <div role="status" className="px-4 py-3 text-sm text-slate-700">{notice}</div>
+  function show(i:Invitation) {
+    setNotice('')
+    setDetailError(false)
+    setLetter(null)
+    select(i)
+  }
+  const count=rows.length
+  const envelope=count>0 && <button type="button" data-inbox-envelope
+    className="relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-teal-800 hover:bg-teal-50 focus-visible:ring-2 focus-visible:ring-teal-700 sm:h-10 sm:w-10"
+    title="開啟看板邀請" aria-label={'開啟看板邀請，共 '+count+' 封'} aria-haspopup="dialog"
+    onClick={()=>show(rows.find(i=>!waiting.includes(i.id))??rows[0]!)}>
+    <Mail size={21} aria-hidden="true"/>
+    <span aria-hidden="true" className="absolute right-0 top-0 rounded-full bg-teal-700 px-1 text-[10px] font-bold leading-4 text-white">{count>9?'9+':count}</span>
+  </button>
   const content=<>{!selected && feedback}
     {error && <button type="button" className="p-4 text-sm text-red-700" onClick={reload}>無法更新邀請，點此重試</button>}
     {destination && <button type="button" className="px-4 pb-3 text-teal-700" onClick={()=>enter(destination)}>更新權限並開啟看板</button>}
@@ -141,7 +157,7 @@ export function useReceivedInvites(open:boolean) {
     {rows.map(i=><li key={i.id}>
       <button type="button" data-invitation-notice aria-haspopup="dialog" disabled={busy}
         className="flex w-full items-center gap-3 border-b border-slate-100 px-4 py-4 text-left text-sm hover:bg-slate-50"
-        onClick={()=>{setNotice(''); select(i)}}>
+        onClick={()=>show(i)}>
         <span className="shrink-0 rounded bg-teal-50 px-2 py-1 text-xs font-bold text-teal-800">邀請</span>
         <span className="min-w-0 flex-1 truncate font-semibold text-slate-800">{i.sender || 'ProJet 使用者'} 邀請您加入{i.title?'「'+i.title+'」':'看板'}</span>
         <time className="shrink-0 text-xs tabular-nums text-slate-500">{new Date(Number(i.created)).toLocaleDateString('zh-TW',{month:'numeric',day:'numeric'})}</time>
@@ -149,8 +165,14 @@ export function useReceivedInvites(open:boolean) {
       </button>
     </li>)}
     </ul>
-    {selected && <SystemNoticeDetailsDialog date={new Date(Number(selected.created)).toLocaleDateString('zh-TW')}
+  </>
+  const dialog=selected && <SystemNoticeDetailsDialog date={new Date(Number(selected.created)).toLocaleDateString('zh-TW')}
       title={selected.title|| (selected.external?'外部協作邀請':'看板邀請')} onClose={close}>
+      {active && count>1 && <div className="mb-3 flex items-center justify-between text-xs text-slate-500">
+        <span>第 {rows.findIndex(i=>i.id===selected.id)+1} 封，共 {count} 封</span>
+        <button type="button" className="min-h-9 font-bold text-teal-700" disabled={busy}
+          onClick={()=>show(rows[(rows.findIndex(i=>i.id===selected.id)+1)%count]!)}>下一封 →</button>
+      </div>}
       {!active || (letter && letter.status!=='pending') ? <p>這封邀請已處理或失效。</p> :
         detailError ? <p>無法讀取邀請，請確認帳號或稍後重試。</p> : !letter ? <p>正在讀取邀請…</p> : <>
         <p className="break-words"><b>{selected.sender || 'ProJet 使用者'}</b> 邀請您以「{selected.role==='admin'?'系統管理員':selected.role==='project_manager'?'專案負責人':selected.role==='viewer'?'檢視者':'成員'}」身分加入看板。</p>
@@ -163,7 +185,6 @@ export function useReceivedInvites(open:boolean) {
           <button type="button" disabled={busy} className="min-h-11 rounded-md bg-teal-700 px-5 font-semibold text-white" onClick={()=>act(selected.id,false)}>{waiting.includes(selected.id)?'核准後加入':'接受邀請'}</button>
         </div>
       </>}
-    </SystemNoticeDetailsDialog>}
-  </>
-  return {count:rows.filter(i=>!waiting.includes(i.id)).length, content}
+    </SystemNoticeDetailsDialog>
+  return {count,content,envelope,dialog,reload}
 }
