@@ -31,7 +31,7 @@ assert.equal(url.host, '127.0.0.1:' + config.binding.databasePort);
 assert.equal(url.pathname, '/' + config.binding.databaseName);
 const admin = new pg.Client({ connectionString: url.href });
 const ledger = config.profile.migrations.map(({ version, path }) => ({ version, checksum: sha256(readFileSync(path)) }));
-assert.equal(ledger.length, 68);
+assert.equal(ledger.length, 70);
 mkdirSync(output, { recursive: true });
 const temporary = resolve(tmpdir(), 'projed-dev139-s3-' + config.binding.databaseName.slice('dev139_s3_'.length));
 const file = resolve(output, 'samples.jsonl');

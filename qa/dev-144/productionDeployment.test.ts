@@ -11,8 +11,9 @@ const config={profile,binding:{migrationSha256:Object.fromEntries(profile.migrat
 test('only the explicitly AI-disabled binary accepts the complete pinned 61-row predecessor',()=>{
   const policy=runtimeMigrationPolicy({campaign:'normal',routes:[]},false);
   const accepted=acceptedMigrationLedgers(expected,config,policy);
-  assert.deepEqual(accepted.map(x=>x.length),[68,61]);
-  for(const n of [61,68])assert.equal(migrationLedgerMatches(expected.slice(0,n),accepted),true);
+  assert.deepEqual(accepted.map(x=>x.length),[69,68,61]);
+  assert.deepEqual(acceptedMigrationLedgers(expected,config,'strict').map(x=>x.length),[69,68]);
+  for(const n of [61,68,69])assert.equal(migrationLedgerMatches(expected.slice(0,n),accepted),true);
   for(const n of [59,60,62,63,64,65,66,67])assert.equal(migrationLedgerMatches(expected.slice(0,n),accepted),false);
   for(const enabled of [true,undefined])assert.equal(migrationLedgerMatches(expected.slice(0,61),acceptedMigrationLedgers(expected,config,runtimeMigrationPolicy(null,enabled))),false);
   const corrupt=structuredClone(expected);corrupt[60].checksum='0'.repeat(64);

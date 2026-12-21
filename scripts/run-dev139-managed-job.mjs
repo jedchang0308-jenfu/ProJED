@@ -37,6 +37,7 @@ const CHILD_CREDENTIAL_ENV = Object.freeze([
 const REQUIRED_ENV_BY_MODE = Object.freeze({
   binding: Object.freeze([]),
   migrate: Object.freeze(['PROJED_MIGRATOR_DATABASE_URL']),
+  notice: Object.freeze(['PROJED_MIGRATOR_DATABASE_URL','PROJED_RELEASE_NOTICE']),
   plan: Object.freeze([
     SOURCE_BUNDLE_ENV,
     'PROJED_MIGRATION_TARGET_DATABASE_URL',
@@ -55,12 +56,12 @@ const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 export function selectManagedJobExecution(argumentsList, environment, nodeExecutable = process.execPath) {
   if (argumentsList.length !== 1 || typeof argumentsList[0] !== 'string') {
-    throw new Error('Exactly one managed Job mode is required: binding, migrate, plan, apply, or reconcile');
+    throw new Error('Exactly one managed Job mode is required: binding, migrate, notice, plan, apply, or reconcile');
   }
   const mode = argumentsList[0];
   const requiredEnvironment = REQUIRED_ENV_BY_MODE[mode];
   if (!requiredEnvironment) {
-    throw new Error('Managed Job mode must be binding, migrate, plan, apply, or reconcile');
+    throw new Error('Managed Job mode must be binding, migrate, notice, plan, apply, or reconcile');
   }
 
   const legacySourceEnvironment = LEGACY_SOURCE_ENV.filter(name => Object.hasOwn(environment, name));
@@ -79,6 +80,11 @@ export function selectManagedJobExecution(argumentsList, environment, nodeExecut
   }
 
   if (mode === 'binding') return Object.freeze({ mode, requiredEnvironment, command: null, args: Object.freeze([]) });
+  if (mode !== 'notice' && Object.hasOwn(environment, 'PROJED_RELEASE_NOTICE')) throw Error('Unexpected release notice');
+  if (mode === 'notice') {
+    return Object.freeze({ mode, requiredEnvironment, command: nodeExecutable,
+      args: Object.freeze(['scripts/migrate-dev-139-s1.mjs', '--profile=managed', '--notice-only']) });
+  }
   if (mode === 'migrate') {
     return Object.freeze({
       mode,

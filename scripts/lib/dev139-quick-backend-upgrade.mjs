@@ -113,6 +113,11 @@ export async function runQuickBackendUpgrade({ context, origin, output, publish,
         return route.fulfill({ status: 503, headers, json: { message: 'ISOLATED_SOURCE_UNAVAILABLE' } });
       }
     } else if (url.origin === origin) {
+      if (url.pathname === '/api/service-status' && !url.search && request.method() === 'GET' && !request.postData()) {
+        if (liveBackend) return route.continue();
+        return route.fulfill({json:{version:1,state:'ready',scope:'all',eventId:'fixture',updatedAt:new Date().toISOString(),
+          expiresAt:new Date(Date.now()+90000).toISOString()}});
+      }
       if (url.pathname === '/api/v1/origin-switch/config' && request.method() === 'GET') {
         originSwitchConfigReads.push({ method: request.method(), body: request.postData() });
         if (liveBackend) return route.continue();

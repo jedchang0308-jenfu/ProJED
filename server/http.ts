@@ -275,7 +275,10 @@ export function createKernelHttpServer(
   }, async (request, response) => {
     const requestId = idFor(request);
     if (shuttingDown) {
-      json(response, 503, { status: 'unavailable', requestId }, requestId);
+      response.setHeader('Retry-After', '60');
+      json(response, 503, { code: 'SERVICE_MAINTENANCE', version: 1, state: 'maintenance', scope: 'all',
+        eventId: 'projet-drain', updatedAt: new Date().toISOString(), expiresAt: new Date(Date.now()+90000).toISOString(),
+        retryAfterSeconds: 60, error: { code: 'SERVICE_MAINTENANCE', retryable: true, requestId } }, requestId);
       return;
     }
     try {
@@ -285,6 +288,18 @@ export function createKernelHttpServer(
       return;
     }
     const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+    if (url.pathname === '/api/service-status' && request.method === 'GET') {
+      const now = Date.now();
+      try {
+        const notice = await database.readReleaseNotice();
+        json(response, 200, notice ? { version: 1, state: 'scheduled', ...notice } :
+          { version: 1, state: 'ready', scope: 'all', eventId: 'projet-serving',
+            updatedAt: new Date(now).toISOString(), expiresAt: new Date(now + 90000).toISOString() }, requestId);
+      } catch {
+        json(response, 503, {error:{code:'STATUS_UNAVAILABLE',retryable:true}},requestId);
+      }
+      return;
+    }
     const ai = await dispatchAi(request,requestId);
     if(ai.matched){json(response,ai.status ?? 500,ai.body,requestId);return;}
     if (url.pathname === '/health/live') {

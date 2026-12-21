@@ -20,8 +20,23 @@ const traffic = (revision, tagged) => [{ type, revision, percent: 100 }, ...(tag
 
 // This entrypoint never imports the app, a driver, or an upstream relay.
 // Keep the startup probe separate from public readiness.
-const responder = `require("node:http").createServer((req,res)=>{
+export const responder = `require("node:http").createServer((req,res)=>{
   const probe=req.url==="/_projed_hold" && req.method==="GET";
+  const path=req.url.split("?")[0];
+  const headers={"Cache-Control":"no-store","Retry-After":"60"};
+  if(path.startsWith("/api/")){
+    const now=Date.now();
+    const code="SERVICE_MAINTENANCE";
+    res.writeHead(503,{...headers,"Content-Type":"application/json"});
+    return res.end(JSON.stringify({code,retryAfterSeconds:60,error:{code,retryable:true,retryAfterMs:60000},
+      ...(path==="/api/service-status" && {version:1,state:"maintenance",scope:"all",eventId:"projet-hold",
+        updatedAt:new Date(now).toISOString(),expiresAt:new Date(now+90000).toISOString()})}));
+  }
+  if(!probe && req.headers.accept?.includes("text/html")){
+    res.writeHead(503, { ...headers, 'content-type': 'text/html; charset=utf-8',
+    'content-security-policy': "default-src 'none'; connect-src 'self'; script-src 'sha256-aaeZ0siDSGOGCJlmBnp0AwRxzWW1/hGdD4jmN+hcUVU='; base-uri 'none'; frame-ancestors 'none'" })
+    return res.end("<!doctype html><html lang=\\"zh-Hant\\"><meta charset=\\"utf-8\\"><meta name=\\"viewport\\" content=\\"width=device-width,initial-scale=1\\"><title>ProJet 維護中</title><main><h1>ProJet 維護中</h1><p>請保留原本的編輯頁面，已送出的內容請勿重複送出。</p><p role=\\"status\\">每 60 秒自動檢查一次。</p><button type=\\"button\\">立即檢查</button><noscript><a href=\\"/\\">回首頁</a></noscript></main><script>const btn=document.querySelector(\\"button\\"),statusText=document.querySelector(\\"[role=status]\\");let timer;async function verify(){ if(document.hidden||btn.disabled)return; clearTimeout(timer); btn.disabled=true; let delay=60000; try{  const r=await fetch(\\"/api/service-status\\",{cache:\\"no-store\\",credentials:\\"omit\\",redirect:\\"error\\",signal:AbortSignal.timeout(8000)});  const seconds=Number(r.headers.get(\\"retry-after\\"));  if(Number.isSafeInteger(seconds)&&seconds>0)delay=seconds*1000;  const data=await r.json();  if(r.ok&&data.version===1&&data.state===\\"ready\\"&&data.scope===\\"all\\"&&data.eventId&&Date.parse(data.updatedAt)<=Date.now()&&Date.parse(data.expiresAt)>Date.now()){   location.replace(location.pathname===\\"/quick-task/\\"?\\"/quick-task/\\":\\"/\\");   return;  } }catch{} statusText.textContent=\\"尚未確認服務恢復，稍後會再檢查。\\"; btn.disabled=false; timer=setTimeout(verify,delay);}btn.onclick=verify;document.addEventListener(\\"visibilitychange\\",()=>{if(!document.hidden)verify()});timer=setTimeout(verify,60000);</script></html>")
+  }
   res.writeHead(probe?200:503,{"Cache-Control":"no-store","Retry-After":"60","Content-Type":"text/plain"});
   res.end("ProJED maintenance");
 }).listen(Number(process.env.PORT),"0.0.0.0")`;
@@ -109,7 +124,8 @@ function buildPair(input) {
   const originalJob = renderProjedCloudRun({ deploymentScope: 'candidate', entryStage,
     ...(Object.keys(oldBinding.migrationSha256).length===61?{migrationStage:'pre-ai'}:
       Object.keys(oldBinding.migrationSha256).length===65?{migrationStage:'pre-board-scope'}:
-      Object.keys(oldBinding.migrationSha256).length===66?{migrationStage:'pre-inbox'}:{}),
+      Object.keys(oldBinding.migrationSha256).length===66?{migrationStage:'pre-inbox'}:
+      Object.keys(oldBinding.migrationSha256).length===68?{migrationStage:'pre-notice'}:{}),
     sourceRevision: worker.sourceRevision, releaseId: worker.releaseId, binding: worker.binding,
     runtimeImage: base.webImage, analysisImage: base.analysisImage, audioBucket: MANAGED_MEETING_AUDIO_BUCKET,
     jobsImage: c.repository + '/projed-prod-jobs@sha256:' + '0'.repeat(64) }).jobs.analysis;
@@ -260,4 +276,31 @@ export function planMaintenance(action, input, now = Date.now()) {
   guard(action === 'restore' && oldParked, 'restore requires parked old worker');
   zeroConnections(input, now);
   return patch(web, { traffic: traffic(original.revision, true) });
+}
+
+export async function probeHolding(origin, read = fetch) {
+  let legacy;
+  for (const [path, accept] of [['/', 'text/plain'], ['/api/service-status', 'application/json'], ['/api/v1/session', 'application/json'], ['/', 'text/html']]) {
+    const response = await read(origin + path, { redirect: 'error', signal: AbortSignal.timeout(10000), cache: 'no-store', headers: { accept } });
+    if (response.status !== 503 || response.headers.has('set-cookie') || response.headers.get('cache-control') !== 'no-store'
+      || response.headers.get('retry-after') !== '60') return false;
+    const body = await response.text();
+    const type = response.headers.get('content-type')?.split(';')[0];
+    const old = type === 'text/plain' && body === 'ProJED maintenance';
+    if (accept === 'text/plain') { if (!old) return false; continue; }
+    legacy ??= old;
+    if (legacy !== old) return false;
+    if (old) continue;
+    if (type !== accept) return false;
+    if (type === 'text/html') {
+      if (!body.includes('<h1>ProJet 維護中</h1>') || !body.includes('60 秒')) return false;
+    } else {
+      let data;
+      try { data = JSON.parse(body); } catch { return false; }
+      if (data?.code !== 'SERVICE_MAINTENANCE' || data.error?.code !== data.code || data.retryAfterSeconds !== 60) return false;
+      if (path === '/api/service-status' && !(data.version === 1 && data.state === 'maintenance' && data.scope === 'all'
+        && data.eventId === 'projet-hold' && Date.parse(data.updatedAt) < Date.parse(data.expiresAt) && Date.parse(data.expiresAt) > Date.now())) return false;
+    }
+  }
+  return true;
 }

@@ -172,6 +172,13 @@ test('actual maintenance command listens only on test loopback, returns no-store
   runInNewContext(app.command[2], { require: restricted, process: { env: { PORT: '8080' } } });
   t.after(() => server.close());
   await once(server, 'listening');
+  const { probeHolding } = await import('../../../scripts/lib/dev139-maintenance.mjs');
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  assert.equal(await probeHolding(origin), true);
+  const legacy = () => new Response('ProJED maintenance', { status: 503, headers: { 'cache-control': 'no-store', 'retry-after': '60' } });
+  assert.equal(await probeHolding(origin, legacy), true);
+  assert.equal(await probeHolding(origin, url => url.endsWith('/') ? legacy() : Response.json({code:'OTHER'}, {
+    status:503, headers:{'cache-control':'no-store','retry-after':'60'} })), false);
   for (const [path, method, status] of [['/_projed_hold', 'GET', 200], ['/', 'GET', 503],
     ['/health/ready', 'GET', 503], ['/api/v1/meeting', 'POST', 503], ['/_projed_hold', 'POST', 503]]) {
     await new Promise((resolve, reject) => {
@@ -331,17 +338,40 @@ test('65-row installed worker requires complete predecessor profile and cannot r
   assert.throws(()=>renderProjedCloudRun(input));
 });
 
-test('66-row installed worker requires complete predecessor profile and cannot replace a current pair',()=>{
+for (const [count,stage,hash] of [
+  [66,'pre-inbox','77fa27856821bc4592a8360753ce7cc161b4fedfa7e87c297a458748abdd4369'],
+  [68,'pre-notice','289b28676fcbcab9ea2b1e77be03e9323cd4e1c3b5ba052fbcdced3a255ae30a'],
+]) test(count+'-row installed worker requires complete predecessor profile and cannot replace a current pair',()=>{
   const f=fixture();
   const binding=JSON.parse(f.web.template.containers[0].env.find(e=>e.name==='PROJED_RUNTIME_BINDING_JSON').value);
-  binding.migrationSha256=Object.fromEntries(Object.entries(binding.migrationSha256).slice(0,66));
-  binding.profileSha256='77fa27856821bc4592a8360753ce7cc161b4fedfa7e87c297a458748abdd4369';
-  const input={deploymentScope:'candidate',entryStage:'direct',migrationStage:'pre-inbox',
+  binding.migrationSha256=Object.fromEntries(Object.entries(binding.migrationSha256).slice(0,count));
+  binding.profileSha256=hash;
+  const input={deploymentScope:'candidate',entryStage:'direct',migrationStage:stage,
     sourceRevision:f.base.sourceRevision,releaseId:f.base.releaseId,binding,runtimeImage:f.base.webImage,
     analysisImage:f.base.analysisImage,jobsImage:image('-jobs','6'),audioBucket:MANAGED_MEETING_AUDIO_BUCKET};
   assert.ok(renderProjedCloudRun(input).jobs.analysis);
   assert.throws(()=>renderProjedCloudRun({...input,migrationStage:'current'}));
   assert.throws(()=>renderProjedCloudRun({...input,binding:{...binding,profileSha256:'0'.repeat(64)}}));
-  delete binding.migrationSha256[S3_MIGRATION_PATHS[65]];
+  delete binding.migrationSha256[S3_MIGRATION_PATHS[count-1]];
   assert.throws(()=>renderProjedCloudRun(input));
+});
+
+test('release notice owner validates before writing and refuses stale generations', async () => {
+  const { changeNotice } = await import('../../../scripts/lib/release-notice-owner.mjs');
+  const release = 'a'.repeat(64);
+  const schedule = { action:'schedule', generation:0, eventId:'9aec7363-62c8-4b04-bca8-bcf31a2436e0',
+    scope:'writes', startsAt:'2030-01-01T03:00:00Z', expiresAt:'2030-01-01T03:10:00Z' };
+  let calls = 0;
+  const client = { async query(sql, args) {
+    calls++;
+    assert.match(sql,/generation = \$4/);
+    assert.equal(args[1],release);
+    return { rowCount:0 };
+  } };
+  for (const invalid of [{scope:'other'},{generation:-1},{action:'replace'},{eventId:release},{startsAt:'2030-02-30T03:00:00Z'}]) {
+    await assert.rejects(changeNotice(client,release,{...schedule,...invalid}),/INPUT_INVALID/);
+  }
+  assert.equal(calls,0);
+  await assert.rejects(changeNotice(client,release,schedule),/NOTICE_CONFLICT/);
+  assert.equal(calls,1);
 });

@@ -23,6 +23,7 @@ import { installQuickReloadSafety } from '../features/quickTaskCapture/reloadSaf
 import { installQuickInstallGuide } from '../features/quickTaskCapture/install';
 import { getWorkbenchUrl } from '../features/quickTaskCapture/origins';
 import { installAppIconRefresh } from '../services/appIconService';
+import { installServiceStatus } from '../services/httpApi/serviceAvailability';
 import { isHttpBackend } from '../services/backendMode';
 import { installQuickDraftEditor } from '../features/quickTaskCapture/editor';
 import { captureOriginSwitchLocator } from '../features/originSwitch/locator';
@@ -30,6 +31,7 @@ import { setupPwaInstallPromptListener } from '../services/pwaInstallService';
 
 try { captureOriginSwitchLocator('quick', window.location, window.history, sessionStorage); } catch { /* Locator is never authority. */ }
 setupPwaInstallPromptListener();
+if (isHttpBackend) installServiceStatus();
 installAppIconRefresh('quick-task');
 
 const titleInput = document.querySelector<HTMLInputElement>('#quick-task-title');
@@ -761,9 +763,11 @@ const showNextRecovery = async (interactionRevision: number) => {
 const renderRecoveryFailure = (record: QuickCaptureRecord) => {
   const writePaused = isQuickCaptureWritePaused(record);
   const needsWorkspace = Boolean(record.lastErrorCode?.includes('WORKSPACE')) || record.lastErrorCode === '23503';
-  const needsErrorVerification = record.lastErrorCode === 'P0001';
+  const needsErrorVerification = record.receiptPending || record.lastErrorCode === 'P0001';
   const canRetry = writePaused || record.lastErrorCode === 'AUTO_RETRY_EXHAUSTED' || needsWorkspace || needsErrorVerification;
-  const explanation = record.state === 'failed_auth' ? '請重新登入原帳號後同步。'
+  const explanation = record.receiptPending && record.state !== 'failed_auth'
+    ? '建立結果待確認，請以原帳號查詢。追蹤碼 ' + record.captureId.slice(-12)
+    : record.state === 'failed_auth' ? '請重新登入原帳號後同步。'
     : writePaused ? '來源服務已暫停寫入；待辦仍保留在本機。服務恢復後，請以原帳號重試。'
       : needsWorkspace ? '請先到主程式完成帳號與工作台設定，再回來重試。'
       : needsErrorVerification ? '請以原帳號重新確認同步結果；原任務仍保留在本機。'

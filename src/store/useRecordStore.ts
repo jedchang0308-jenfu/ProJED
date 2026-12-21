@@ -145,6 +145,7 @@ export const createRecordScopeKey = (workspaceId: string, boardId: string): stri
 let recordListRequestSequence = 0;
 let meetingSynthesisRequestSequence = 0;
 let recordMutationSequence = 0;
+let pendingDraftSave: { draft: RecordDraft; status: RecordDraft['status'] } | undefined;
 
 const activeBoardIdForMeeting = () => useBoardStore.getState().activeBoardId;
 
@@ -1485,6 +1486,9 @@ const useRecordStore = create<RecordStoreState & RecordStoreActions>((set, get) 
       : undefined;
     const previousInput = previousRecord ? toRecordInput(previousRecord) : null;
 
+    if (get().saving && pendingDraftSave?.draft === currentDraft && pendingDraftSave.status === draft.status) return null;
+    const pending = { draft: currentDraft, status: draft.status };
+    pendingDraftSave = pending;
     const request = ++recordMutationSequence;
     const editorSession = get().draftEditorSession;
     const isCurrentScope = recordScopeGuard(activeWorkspaceId, activeBoardId);
@@ -1562,11 +1566,14 @@ const useRecordStore = create<RecordStoreState & RecordStoreActions>((set, get) 
       if (!isCurrentSave()) return null;
       set({
         saving: false,
-        error: error instanceof Error ? error.message : String(error),
+        error: error instanceof Error && error.message === 'SAVE_PENDING'
+          ? '儲存結果待確認，請保留目前輸入。再次儲存會先查詢原結果。'
+          : error instanceof Error ? error.message : String(error),
         lastSaveFeedback: null,
       });
       return null;
     } finally {
+      if (pendingDraftSave === pending) pendingDraftSave = undefined;
       if (request === recordMutationSequence && get().saving) set({ saving: false });
     }
   },

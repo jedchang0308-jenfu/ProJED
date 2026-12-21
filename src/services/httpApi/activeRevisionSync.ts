@@ -31,7 +31,11 @@ export function installActiveRevisionSync(
   };
   const visibility = () => {
     if (!visible()) stop();
-    else if (page.hasFocus()) resume();
+    else if (page.hasFocus()) {
+      resumedFromVisibility = true;
+      queueMicrotask(() => { resumedFromVisibility = false; });
+      resume();
+    }
   };
   const disconnect = () => {
     offline = true;
@@ -42,7 +46,14 @@ export function installActiveRevisionSync(
     stop();
     if (page.hasFocus()) resume();
   };
-  events.addEventListener('focus', resume);
+  // A cookie may have changed in another window even if the live timer hasn't fired.
+  let resumedFromVisibility = false;
+  const focus = () => {
+    if (resumedFromVisibility) return;
+    stop();
+    resume();
+  };
+  events.addEventListener('focus', focus);
   const activity = ['pointerdown', 'keydown', 'wheel', 'touchmove'] as const;
   for (const name of activity) events.addEventListener(name, resume, { passive: true, capture: true });
   events.addEventListener('blur', stop);
@@ -53,7 +64,7 @@ export function installActiveRevisionSync(
   const dispose = () => {
     stop();
     for (const name of activity) events.removeEventListener(name, resume, { capture: true });
-    events.removeEventListener('focus', resume);
+    events.removeEventListener('focus', focus);
     events.removeEventListener('blur', stop);
     events.removeEventListener('online', reconnect);
     events.removeEventListener('offline', disconnect);

@@ -9,7 +9,7 @@ export function createQuickUpgradeApiProxy(target) {
     && !endpoint.username && !endpoint.password && endpoint.pathname === '/' && !endpoint.search && !endpoint.hash,
   'Quick upgrade relay requires an exact loopback kernel origin');
   return async (request, response) => {
-    const route = { '/api/v1/session': 'GET', '/api/v1/quick-tasks': 'POST' }[request.url];
+    const route = { '/api/service-status': 'GET', '/api/v1/session': 'GET', '/api/v1/quick-tasks': 'POST' }[request.url];
     if (!request.url?.startsWith('/api/')) return false;
     const fail = status => {
       request.resume();

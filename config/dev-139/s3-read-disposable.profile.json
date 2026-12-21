@@ -294,6 +294,14 @@
     {
       "version": "0066_invitation_letter_v1",
       "path": "db/migrations/0066_invitation_letter_v1.sql"
+    },
+    {
+      "version": "0067_release_notice_v1",
+      "path": "db/migrations/0067_release_notice_v1.sql"
+    },
+    {
+      "version": "0068_meeting_asr_budget_lookup_v1",
+      "path": "db/migrations/0068_meeting_asr_budget_lookup_v1.sql"
     }
   ],
   "objectAllowlist": [
@@ -519,7 +527,8 @@
     "projed_core.ai_connection_revocations",
     "projed_core.ai_sessions_connection_v1",
     "projed_core.ai_operations",
-    "projed_core.ai_effect_receipts"
+    "projed_core.ai_effect_receipts",
+    "projed_core.release_notice_v1"
   ],
   "staticFixturePath": "qa/dev-139/s1/static",
   "runtime": {

@@ -183,7 +183,8 @@ export function createHttpSessionAdapter(client: HttpApiClient): ProJetSessionAd
         appliedRead = read;
         // An unavailable probe cannot establish a change of account. Protected
         // requests still authenticate and check their bound actor on the server.
-        if (!(error instanceof HttpApiError) || (error.status > 0 && error.status < 500 && error.status !== 429)) {
+        if (error instanceof HttpApiError && ((error.status === 401 && ['IDENTITY_INVALID', 'ACTOR_INVALID'].includes(error.code))
+          || error.status === 403 || (error.status === 409 && ['ACTOR_CHANGED', 'IDENTITY_MAPPING_CONFLICT'].includes(error.code)))) {
           if (!signal?.aborted) client.clearExpectedActor();
         }
         throw error;

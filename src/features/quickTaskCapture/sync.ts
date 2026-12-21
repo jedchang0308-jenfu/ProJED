@@ -1,3 +1,5 @@
+import { isHttpBackend } from '../../services/backendMode';
+import { writesPaused } from '../../services/httpApi/serviceAvailability';
 import {
   acquireQuickCaptureLease,
   finishQuickCaptureLease,
@@ -43,12 +45,12 @@ export const flushQuickTaskOutbox = async (
   const records = await listQuickCaptures(auth.accountId);
   for (const record of records) {
     if (record.state === 'synced' || record.state === 'failed_permanent') continue;
-    if (!await allowed()) return false;
+    if (!await allowed() || (isHttpBackend && writesPaused() && !record.receiptPending)) return false;
     const leased = await acquireQuickCaptureLease(record.captureId, auth.accountId,
-      { revision: auth.contextRevision!, projectRef: auth.contextProjectRef! });
+      { revision: auth.contextRevision!, projectRef: auth.contextProjectRef!, http: isHttpBackend });
     if (!leased || leased.accountId !== auth.accountId) continue;
     if (!await allowed()) {
-      await finishQuickCaptureLease(leased.captureId, leased.leaseId!, 'failed_auth', 'ACCOUNT_SWITCHED');
+      await finishQuickCaptureLease(leased.captureId, leased.leaseId!, 'failed_auth', leased.receiptPending ? 'ACCOUNT_SWITCHED' : 'NOT_DISPATCHED');
       return false;
     }
     const controller = new AbortController();
@@ -60,12 +62,13 @@ export const flushQuickTaskOutbox = async (
     } catch (error) {
       const state = classifyQuickSyncError(error);
       const writePaused = isQuickSourceWritePaused(error);
-      const retryAfter = parseRetryAfter(error && typeof error === 'object' && 'retryAfter' in error ? (error as { retryAfter?: unknown }).retryAfter : null);
+      const unavailable = !leased.receiptPending && error instanceof Error && error.message === 'SERVICE_MAINTENANCE';
+      const retryAfter = unavailable ? 60000 : parseRetryAfter(error && typeof error === 'object' && 'retryAfter' in error ? (error as { retryAfter?: unknown }).retryAfter : null);
       await finishQuickCaptureLease(
         leased.captureId,
         leased.leaseId!,
         state,
-        writePaused ? QUICK_SOURCE_WRITE_PAUSED
+        unavailable ? 'NOT_DISPATCHED' : writePaused ? QUICK_SOURCE_WRITE_PAUSED
           : error && typeof error === 'object' && 'code' in error ? String((error as { code?: unknown }).code) : 'SYNC_FAILED',
         retryAfter,
       );

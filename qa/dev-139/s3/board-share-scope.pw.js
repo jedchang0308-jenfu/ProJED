@@ -51,6 +51,11 @@ async (page) => {
       originSwitchConfigReads.push({ method, body: route.request().postData() });
       await json(null); return;
     }
+    if (path === '/api/service-status' && method === 'GET' && !route.request().postData()) {
+      await route.fulfill({json:{version:1,state:'ready',scope:'all',eventId:'fixture',updatedAt:new Date().toISOString(),
+        expiresAt:new Date(Date.now()+90000).toISOString()}}); return;
+    }
+    if (path === '/api/v1/invites:inbox' && method === 'POST' && route.request().postData() === '{}') { await json([]); return; }
     if (path === '/api/v1/session') { await json({ localUserId: 'owner', email: 'owner@example.invalid', displayName: 'Owner', createdAt: 1, expiresAt: Date.now() + 3600000, authContextId: 'owner-context', entry: 'main' }); return; }
     if (path === '/api/v1/workspaces') { await json([{ id: 'ws', title: 'Fixture workspace', ownerId: 'owner', sessionCapabilities: ['read_workspace'], boards: ['a', 'b'].map(id => ({ id, title: `Fixture Board ${id.toUpperCase()}`, dependencies: [], sessionCapabilities: ['read_board','manage_board_members'] })) }]); return; }
     if (path.endsWith('/access')) { await json({ workspaceId: 'ws', boardId, workspaceRole: 'owner', boardRole: 'owner', capabilities: ['read_board','manage_board_members'], canConfigureRolePermissions: true, canInviteExternal: true }); return; }
@@ -97,13 +102,13 @@ async (page) => {
   stage = 'create-external-invitation';
   await openShare();
   await dialog.getByRole('checkbox', { name: '邀請外部協作者（需 OrgMaster 管理員核准）' }).check();
-  await dialog.getByRole('textbox', { name: '電子郵件地址或名稱' }).fill('recipient-a@example.invalid');
+  await dialog.getByLabel('電子郵件地址或名稱', { exact:true }).fill('recipient-a@example.invalid');
   await dialog.getByRole('combobox', { name: '邀請角色' }).selectOption('viewer');
   await dialog.locator('[data-board-share-submit]').click();
   await dialog.getByText('recipient-a@example.invalid', { exact: true }).waitFor();
   record('normal-owner-external-create-wire', writes[0]?.path === '/api/v1/workspaces/ws/boards/a/invites'
     && writes[0]?.input.external === true && writes[0]?.input.defaultRole === 'viewer' && /^[a-f0-9]{64}$/.test(writes[0]?.input.tokenHash));
-  record('durable-create-does-not-claim-notification-delivery', await page.getByText('邀請已建立。審核通知尚未送達，受邀者開啟連結時會再次送出。', { exact: true }).isVisible());
+  record('durable-create-does-not-claim-notification-delivery', await page.getByText('邀請已建立。審核通知尚未送達，受邀者接受邀請時會再次送出。', { exact: true }).isVisible());
   await dialog.getByRole('button', { name: '分享連結', exact: true }).click();
   await dialog.getByRole('button', { name: '複製連結', exact: true }).click();
   record('cancelled-share-keeps-original-link', writes.length === 1 && await page.evaluate(() =>
@@ -127,9 +132,9 @@ async (page) => {
   await dialog.getByText('Fixture Board B', { exact: true }).waitFor();
   await page.waitForFunction(() => !document.querySelector('[data-board-share-invite-email]')?.disabled);
   record('new-board-never-shows-old-invitation', await dialog.getByText('recipient-a@example.invalid', { exact: true }).count() === 0);
-  record('new-board-cannot-copy-old-link', await dialog.getByRole('button', { name: '複製連結', exact: true }).isDisabled());
+  record('new-board-cannot-copy-old-link', await dialog.getByRole('button', { name: '複製連結', exact: true, disabled: false }).count() === 0);
   await dialog.getByRole('checkbox', { name: '邀請外部協作者（需 OrgMaster 管理員核准）' }).check();
-  await dialog.getByRole('textbox', { name: '電子郵件地址或名稱' }).fill('recipient-b@example.invalid');
+  await dialog.getByLabel('電子郵件地址或名稱', { exact:true }).fill('recipient-b@example.invalid');
   await dialog.locator('[data-board-share-submit]').click();
   await dialog.getByText('recipient-b@example.invalid', { exact: true }).waitFor();
   const oldList = page.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/workspaces/ws/boards/b/invites' && response.request().method() === 'GET');
@@ -140,7 +145,7 @@ async (page) => {
   stage = 'withdraw-and-retry-original-invitation';
   await dialog.getByRole('button', { name: '撤回', exact: true }).click();
   await page.getByText('連結已失效，OrgMaster 尚未收到撤回通知。可再次按撤回重送。', { exact: true }).waitFor();
-  record('withdraw-pending-removes-copyable-link', await dialog.getByRole('button', { name: '複製連結', exact: true }).isDisabled());
+  record('withdraw-pending-removes-copyable-link', await dialog.getByRole('button', { name: '複製連結', exact: true, disabled: false }).count() === 0);
   await dialog.getByRole('button', { name: '撤回', exact: true }).click();
   await dialog.getByText('目前沒有待處理的邀請。', { exact: true }).waitFor();
   record('withdraw-retry-uses-original-invitation', writes.filter(write => write.method === 'DELETE').length === 2

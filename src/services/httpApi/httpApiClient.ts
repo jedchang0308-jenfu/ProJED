@@ -1,3 +1,4 @@
+import { writesPaused, noticeMaintenance } from './serviceAvailability';
 import { trackWait } from '../../utils/trackWait';
 
 export type HttpApiFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
@@ -159,6 +160,19 @@ async function readBoundedAudio(response: Response, mime: string): Promise<Blob>
 }
 
 async function parseJson(response: Response): Promise<unknown> {
+  if (response.status === 503) {
+    const body = await response.clone().text();
+    let maintenance = body === 'ProJED maintenance';
+    if (!maintenance) {
+      try { maintenance = JSON.parse(body)?.code === 'SERVICE_MAINTENANCE'; } catch { /* unknown gateway failure */ }
+    }
+    if (maintenance) {
+      const seconds = Number(response.headers.get('retry-after'));
+      const retry = Number.isSafeInteger(seconds) && seconds > 0 ? seconds * 1000 : 60000;
+      noticeMaintenance(retry);
+      throw new HttpApiError('SERVICE_MAINTENANCE', 503, null, true, retry);
+    }
+  }
   const contentType = response.headers.get('content-type') ?? '';
   if (!contentType.toLowerCase().includes('application/json')) {
     throw invalidResponse(response);
@@ -340,6 +354,7 @@ export class HttpApiClient {
     });
     let response: Response;
     try {
+      if (writesPaused()) throw new HttpApiError('SERVICE_MAINTENANCE', 503, null, true, 60000);
       response = await this.fetcher(url, {
         method: 'PUT',
         headers,
@@ -451,6 +466,9 @@ export class HttpApiClient {
       const fetchResponse = async () => {
         assertBinding();
         options.signal?.throwIfAborted();
+        if (method !== 'GET' && writesPaused() && !url.startsWith('/api/v1/session/logout')) {
+          throw new HttpApiError('SERVICE_MAINTENANCE', 503, null, true, 60000);
+        }
         try {
           return await this.fetcher(url, {
             method, headers, body, signal: options.signal,
