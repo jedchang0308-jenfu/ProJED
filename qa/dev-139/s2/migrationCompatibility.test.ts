@@ -21,16 +21,27 @@ const config: RuntimeConfig = {
 const campaign = { campaign: 'fixture', routes: [] };
 const clone = () => expected.map(value => ({ ...value }));
 
+test('ASR budget lookup adds only the run primary key constraint before the existing authorization checks', () => {
+  const original = readFileSync('db/migrations/0035_meeting_cloud_speech_reservation_v1.sql', 'utf8').replaceAll('\r','');
+  const body = original.slice(original.indexOf('CREATE FUNCTION projed_core.meeting_asr_prepare_budget_scope_v1')).split('$$;')[0]!;
+  const next = readFileSync('db/migrations/0068_meeting_asr_budget_lookup_v1.sql', 'utf8').replaceAll('\r','');
+  assert.ok(next.includes("WHERE run.id=CASE WHEN current_setting('projed.meeting_asr_run_id',true)"));
+  assert.ok(next.includes("THEN current_setting('projed.meeting_asr_run_id',true)::uuid END"));
+  assert.equal(next.slice(next.indexOf('CREATE OR REPLACE')).trim().replace('CREATE OR REPLACE','CREATE')
+    .replace(/WHERE run\.id=CASE[^;]+?END\s+AND /u, 'WHERE '), body + '$$;');
+});
+
 test('the current runtime accepts only its supported complete ledgers', () => {
   const currentExpected = currentProfile.migrations.map(({ version, path }) => ({ version, checksum: sha256(readFileSync(path)) }));
   const currentConfig = { ...config, profile: currentProfile, binding: { ...config.binding,
     migrationSha256: Object.fromEntries(currentProfile.migrations.map(({ path }, index) => [path, currentExpected[index]!.checksum])) } };
   for (const policy of [undefined, 'strict', 'origin-switch-disabled'] as const) {
     const accepted = acceptedMigrationLedgers(currentExpected, currentConfig, policy);
-    assert.equal(currentExpected.at(-1)?.version, '0067_release_notice_v1');
-    assert.deepEqual(accepted.map(value => value.length), [69,68]);
+    assert.equal(currentExpected.at(-1)?.version, '0068_meeting_asr_budget_lookup_v1');
+    assert.deepEqual(accepted.map(value => value.length), [70,68]);
     assert.equal(migrationLedgerMatches(currentExpected, accepted), true);
-    const prior = currentExpected.slice(0, -1);
+    assert.equal(migrationLedgerMatches(currentExpected.slice(0,-1), accepted), false);
+    const prior = currentExpected.slice(0,68);
     assert.equal(migrationLedgerMatches(prior, accepted), true);
     assert.equal(migrationLedgerMatches(prior.slice(0,-1), accepted), false);
     const drift = structuredClone(prior);
