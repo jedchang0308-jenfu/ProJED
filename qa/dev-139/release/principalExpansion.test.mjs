@@ -53,7 +53,7 @@ test('partial principal expansion is neither an approved target nor a resumable 
 
 test('empty, resumable and replay plans preserve the atomic group even after a new suffix', async () => {
   const source = [...sourceMigrations(), { version: '0062_test', sql: 'SELECT 1', checksum: '0'.repeat(64) }];
-  for (const count of [0, 55, 59, 60, 61, 62]) {
+  for (const count of [0, 55, 59, 60, 61, 62, 68, 69, 70]) {
     const ledger = source.slice(0, count);
     const writes = [];
     let inTransaction;
@@ -72,6 +72,7 @@ test('empty, resumable and replay plans preserve the atomic group even after a n
     assert.deepEqual(writes.flat(), source.slice(count).map((_, i) => i + count + 1));
     const groups=[];if(count<=55)groups.push([56,57,58,59]);
     const continuity=[60,61,62,63,64,65].filter(n=>n>count);if(continuity.length>1)groups.push(continuity);
+    if (count <= 68) groups.push([69,70]);
     assert.deepEqual(writes.filter(batch=>batch.length>1),groups);
   }
 });

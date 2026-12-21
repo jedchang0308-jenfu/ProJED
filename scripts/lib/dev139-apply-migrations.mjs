@@ -30,6 +30,10 @@ export async function applySourceMigrations(client, migrations, ownerRole) {
     &&migrations[62]?.version==='0061_session_control_empty_context_v1'
     &&migrations[63]?.version==='0062_ai_effect_receipts_v1'
     &&migrations[64]?.version==='0063_ai_session_continuity_compat_v1';
+  // The recovery image accepts the complete 68- and 70-row snapshots only.
+  // A failed ASR function replacement must roll back the notice table too.
+  const noticeAndBudget=migrations[68]?.version==='0067_release_notice_v1'
+    &&migrations[69]?.version==='0068_meeting_asr_budget_lookup_v1';
   const byVersion=new Map(migrations.map(item=>[item.version,item]));
   let originalLedger;
   const same=(rows,expected)=>rows.length===expected.length&&new Set(rows.map(row=>row.version)).size===rows.length
@@ -37,11 +41,12 @@ export async function applySourceMigrations(client, migrations, ownerRole) {
   for (let index = 0; index < migrations.length;) {
     // A failed expansion remains the original 55 schema. Never leave a
     // partially enabled administrator policy/fence or alter old ledger rows.
-    const end = index === expansionStart ? expansionEnd : index===59&&continuityUnion?65:index+1;
+    const end = index === expansionStart ? expansionEnd : index===59&&continuityUnion?65:
+      index===68&&noticeAndBudget?70:index+1;
     await client.query('BEGIN');
     try {
       await client.query('SET LOCAL ROLE projed_owner_disposable');
-      if (index === expansionStart || index===59&&continuityUnion) {
+      if (index === expansionStart || index===59&&continuityUnion || index===68&&noticeAndBudget) {
         await client.query("SET LOCAL lock_timeout='5s'");
         await client.query("SET LOCAL statement_timeout='30s'");
         await client.query("SELECT pg_advisory_xact_lock(hashtextextended('projed:runtime-transaction:v1',0))");
