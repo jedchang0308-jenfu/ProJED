@@ -33,7 +33,9 @@ export async function verifyChange<T>(client: HttpApiClient, target: string, bod
         sessionStorage.removeItem(key);
         return saved;
       } catch (error) {
-        if (error instanceof HttpApiError && (error.code === 'SERVICE_MAINTENANCE' ||
+        // DEV-147 owns explicit mismatches: retain the editor draft and its request ID.
+        // Its retry reads the canonical task before another edit can be submitted.
+        if (error instanceof HttpApiError && (error.code === 'TASK_SAVE_MISMATCH' || error.code === 'SERVICE_MAINTENANCE' ||
             (error.status >= 400 && error.status < 500 && error.status !== 408 && error.code !== 'ACTOR_CHANGED'))) {
           sessionStorage.removeItem(key);
           throw error;

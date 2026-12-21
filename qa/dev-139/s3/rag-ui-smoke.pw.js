@@ -80,12 +80,19 @@ async (page) => {
     assert(pageErrors.length === 0, 'unexpected browser errors ' + JSON.stringify(pageErrors));
     await page.screenshot({ path: 'output/playwright/dev-139-rag-ui/unavailable-mobile.png', fullPage: false });
     const login = page.getByRole('button', { name: '目前帳號登入', exact: true });
-    const waitForRejectedRead = (status, code) => page.waitForResponse(async reply => {
-      const path = new URL(reply.url()).pathname;
-      if (!(path === '/api/v1/scope-revisions' || path === '/api/v1/workspaces' || path.startsWith('/api/v1/workspaces/'))
-        || reply.request().method() !== 'GET' || reply.status() !== status) return false;
-      return (await reply.json()).error?.code === code;
+    // The app may close the session and discard the response body before CDP
+    // reads it. Capture the real GET once before returning it to that page.
+    const rejections = new Map();
+    await page.route(url => url.origin === baseUrl && /^\/api\/v1\/(scope-revisions$|workspaces(?:\/|$))/.test(url.pathname), async route => {
+      if (route.request().method() !== 'GET') return route.continue();
+      const response = await route.fetch({maxRedirects: 0, maxRetries: 0});
+      if ([401, 409].includes(response.status())) {
+        rejections.set(route.request(), (await response.json()).error?.code);
+      }
+      await route.fulfill({response});
     });
+    const waitForRejectedRead = (status, code) => page.waitForResponse(reply =>
+      reply.status() === status && rejections.get(reply.request()) === code);
     step = 'switch the cookie while the original private panel remains open';
     const switched = waitForRejectedRead(409, 'ACTOR_CHANGED');
     await page.context().addCookies([{ name: '__session', value: 'qa-browser-collaborator', url: `${baseUrl}/` }]);
