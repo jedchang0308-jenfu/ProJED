@@ -9,12 +9,6 @@
   <meta name="referrer" content="no-referrer" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <title>ProJet 破界 | 匯流想法，噴向目標</title>
-  <!-- Google Fonts -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link
-    href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@300;400;500;600;700&display=swap"
-    rel="stylesheet">
   <!-- Google Identity Services (OAuth 授權) + GAPI (Calendar API 呼叫) -->
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script src="https://apis.google.com/js/api.js" async defer></script>
@@ -22,6 +16,7 @@
 
 <body>
   <div id="root"><span role="status" aria-label="載入中" class="projet-boot projet-wait"></span></div>
+  <script type="module" src="/src/store/useAuthStore.ts"></script>
   <script type="module" src="/src/main.tsx"></script>
 </body>
 
