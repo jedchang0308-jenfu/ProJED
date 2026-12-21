@@ -1,5 +1,5 @@
 import { AccountMenu } from './account-menu'
-import { requestPlatformLogout } from '../services/platformLogout'
+import { isLinkedPortal, requestPlatformLogout } from '../services/platformLogout'
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from '../store/useToastStore';
 import { MoreVertical } from 'lucide-react';
@@ -460,7 +460,21 @@ const AppMoreMenu: React.FC<AppMoreMenuProps> = ({
       profile={<p>{currentUser.email || currentUser.displayName || '使用者'}</p>}
       settings={onOpenSettings}
       settingsTitle={isSettingsScopeView ? '回到看板' : '設定'}
-      signOut={() => afterTaskDetailsSave(() => void guardRecordDraft(async () => { if (!requestPlatformLogout()) await useAuthStore.getState().signOut() }, {
+      logoutOptions={isLinkedPortal()}
+      signOut={global => afterTaskDetailsSave(() => void guardRecordDraft(async () => {
+        const current = useAuthStore.getState().user
+        if (!current || current.uid !== currentUser.uid || ('authContextId' in currentUser &&
+            (!('authContextId' in current) || current.authContextId !== currentUser.authContextId))) {
+          window.alert('帳號已變更，請重新確認。')
+          return
+        }
+        if (global) {
+          await requestPlatformLogout(current.uid, 'authContextId' in current && typeof current.authContextId === 'string' ? current.authContextId : '')
+          return
+        }
+        await useAuthStore.getState().signOut()
+        if (useAuthStore.getState().user) window.alert('登出尚未完成，請重新整理後再試。')
+      }, {
                 clearsLocalRecovery: true,
                 title: '登出前保存紀錄？',
                 message: '登出會清除此帳號的本機復原草稿。你可以先正式存成草稿、明確不儲存，或取消登出繼續編輯；既有已保存紀錄不會刪除。',

@@ -1,6 +1,6 @@
 import { watchAgentStatus, agentSettingsUrls } from '../services/platformLogout'
 import { fromPlatformLaunch } from '../services/platformLogout'
-import { requestPlatformLogout } from '../services/platformLogout'
+import { isLinkedPortal, requestPlatformLogout } from '../services/platformLogout'
 import './quick-task.css';
 import '../wait.css';
 import '../viewport';
@@ -215,8 +215,22 @@ const setAuthStatus = (text: string, showLogin: boolean, showLogout = false) => 
     logoutButton.type = 'button';
     logoutButton.textContent = '登出';
     logoutButton.setAttribute('aria-label', '登出');
+    if (isHttpBackend && isLinkedPortal() && authSnapshot?.accessToken.startsWith('http:')) {
+      const actor = authSnapshot;
+      const all = document.createElement('button');
+      all.type = 'button';
+      all.textContent = '登出所有裝置…';
+      all.addEventListener('click', () => {
+        if (authSnapshot === actor) void requestPlatformLogout(actor.accountId, actor.accessToken.slice(5));
+      });
+      logoutButton.addEventListener('click', event => {
+        event.stopImmediatePropagation();
+        logoutButton.textContent = '登出此裝置的 ProJet';
+        logoutButton.removeAttribute('aria-label');
+        logoutButton.after(all);
+      }, { once: true });
+    }
     logoutButton.addEventListener('click', () => {
-      if (requestPlatformLogout()) return;
       draftEditor.hide();
       clearRetryTimer();
       authSnapshot = null;

@@ -61,8 +61,11 @@ export default function AuthGate({ children }: AuthGateProps) {
   const [isInApp] = useState(detectInAppBrowser);
   const isInviteLinkFlow = new URLSearchParams(window.location.search).has(BOARD_INVITE_TOKEN_PARAM);
   const externalInvite = isHttpBackend && isInApp && isInviteLinkFlow;
+  // A portal referrer remains on the document after explicit sign-out.
+  const hadSession = React.useRef(false);
   useEffect(() => {
-    if (isHttpBackend && !externalInvite && !loading && !user && !error && !sessionCheckUnavailable && !signingIn && fromPlatformLaunch())
+    if (user) hadSession.current = true;
+    if (!hadSession.current && isHttpBackend && !externalInvite && !loading && !user && !error && !sessionCheckUnavailable && !signingIn && fromPlatformLaunch())
       void signInWithGoogle(false, false);
   }, [externalInvite, loading, user, error, sessionCheckUnavailable, signingIn, signInWithGoogle]);
   useEffect(() => {

@@ -8,7 +8,8 @@ type AccountProps = {
   name: string
   profile: ReactNode
   settings: ReactNode | (() => void)
-  signOut: () => void
+  signOut: (global?: boolean) => void
+  logoutOptions?: boolean
   busy?: boolean
   exitLabel?: string
   sidebar?: boolean
@@ -26,10 +27,10 @@ function icon(index: number) {
   return <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={paths[index]} /></svg>
 }
 
-export function AccountMenu({ name, profile, settings, signOut, busy, exitLabel = '登出', sidebar, compact, settingsTitle }: AccountProps) {
+export function AccountMenu({ name, profile, settings, signOut, logoutOptions, busy, exitLabel = '登出', sidebar, compact, settingsTitle }: AccountProps) {
   const trigger = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
-  const [view, setView] = useState<'帳號' | '個人檔案' | '設定' | null>(null)
+  const [view, setView] = useState<'帳號' | '個人檔案' | '設定' | '登出' | null>(null)
 
   function close() {
     setView(null)
@@ -109,10 +110,13 @@ export function AccountMenu({ name, profile, settings, signOut, busy, exitLabel 
             else setView('設定')
           }}>{icon(1)}設定</button>
           <hr />
-          <button type="button" data-app-more-sign-out="true" disabled={busy} onClick={() => { close(); signOut() }}>{icon(2)}{busy ? '處理中…' : exitLabel}</button>
+          <button type="button" data-app-more-sign-out="true" disabled={busy} onClick={() => { if (logoutOptions) setView('登出'); else { close(); signOut() } }}>{icon(2)}{busy ? '處理中…' : exitLabel}</button>
         </> : <>
           <button type="button" onClick={() => setView('帳號')}>← {view}</button>
-          {view === '個人檔案' ? profile : typeof settings !== 'function' && settings}
+          {view === '登出' ? <>
+            <button type="button" disabled={busy} onClick={() => { close(); signOut(false) }}>登出此裝置的 ProJet</button>
+            <button type="button" disabled={busy} onClick={() => { close(); signOut(true) }}>登出所有裝置…</button>
+          </> : view === '個人檔案' ? profile : typeof settings !== 'function' && settings}
         </>}
       </div>, document.body)}
   </>
