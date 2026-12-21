@@ -6,6 +6,8 @@ import type {
   KnowledgeRecordInput,
   RecordTaskLink,
 } from '../../types';
+import { verifyChange } from './pendingChange';
+import { canonicalizeJsonValue } from '../../utils/taskNotePersistence';
 import { HttpApiClient } from './httpApiClient';
 
 export interface ProJetRecordActivityAdapter {
@@ -202,10 +204,23 @@ export function createHttpRecordActivityAdapter(client: HttpApiClient): ProJetRe
       const path = input.id === undefined
         ? boardPath(workspaceRef, boardRef, 'records')
         : boardPath(workspaceRef, boardRef, `records/${ref(input.id, 'RECORD_REF')}`);
-      const response = await client.request<unknown>(path, {
-        method: input.id === undefined ? 'POST' : 'PUT', body: recordBody(input), signal,
+      const body = recordBody(input);
+      const send = async () => parseHttpKnowledgeRecord(data(await client.request<unknown>(path, {
+        method: input.id === undefined ? 'POST' : 'PUT', body, signal,
+      }), 'RECORD_UPSERT'));
+      if (!input.id) return send();
+      return verifyChange(client, path, body, send, async () => {
+        const response = await client.request<unknown>(boardPath(workspaceRef, boardRef, 'records'), {signal: AbortSignal.timeout(15000)});
+        const row = items(response, 'RECORDS').map(parseHttpKnowledgeRecord).find(record => record.id === input.id);
+        if (!row || row.workspaceId !== workspaceRef || row.boardId !== boardRef ||
+            row.updatedBy !== client.getExpectedActor()?.accountId) throw Error('unconfirmed owner');
+        const signature = (value: KnowledgeRecordInput) => JSON.stringify(canonicalizeJsonValue(recordBody({
+          ...value, metadata: value.metadata ?? {}, taskLinks: value.taskLinks.map(({nodeId,role}) => ({nodeId,role}))
+            .sort((a,b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
+        })));
+        if (signature(row) !== signature(input)) throw Error('unconfirmed current version');
+        return row;
       });
-      return parseHttpKnowledgeRecord(data(response, 'RECORD_UPSERT'));
     },
     async archiveRecord(workspaceRef, boardRef, recordRef, signal) {
       await client.request<unknown>(boardPath(workspaceRef, boardRef, `records/${ref(recordRef, 'RECORD_REF')}`), {

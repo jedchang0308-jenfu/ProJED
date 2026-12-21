@@ -352,3 +352,23 @@ test('66-row installed worker requires complete predecessor profile and cannot r
   delete binding.migrationSha256[S3_MIGRATION_PATHS[65]];
   assert.throws(()=>renderProjedCloudRun(input));
 });
+
+test('release notice owner validates before writing and refuses stale generations', async () => {
+  const { changeNotice } = await import('../../../scripts/lib/release-notice-owner.mjs');
+  const release = 'a'.repeat(64);
+  const schedule = { action:'schedule', generation:0, eventId:'9aec7363-62c8-4b04-bca8-bcf31a2436e0',
+    scope:'writes', startsAt:'2030-01-01T03:00:00Z', expiresAt:'2030-01-01T03:10:00Z' };
+  let calls = 0;
+  const client = { async query(sql, args) {
+    calls++;
+    assert.match(sql,/generation = \$4/);
+    assert.equal(args[1],release);
+    return { rowCount:0 };
+  } };
+  for (const invalid of [{scope:'other'},{generation:-1},{action:'replace'},{eventId:release},{startsAt:'2030-02-30T03:00:00Z'}]) {
+    await assert.rejects(changeNotice(client,release,{...schedule,...invalid}),/INPUT_INVALID/);
+  }
+  assert.equal(calls,0);
+  await assert.rejects(changeNotice(client,release,schedule),/NOTICE_CONFLICT/);
+  assert.equal(calls,1);
+});

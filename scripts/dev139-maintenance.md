@@ -56,3 +56,9 @@ gcloud.cmd auth print-access-token --quiet | node scripts/plan-dev139-maintenanc
 ## JENFU/DEV-025 相容探測
 
 舊根路徑保留原文，另在相同網址核對狀態、原生工作階段 API 與 HTML 導覽，全部要求 503、no-store、Retry-After 60、無 Cookie。只接受全舊格式或完整 v1，拒絕混合格式與任意 503。/_projed_hold 只代表啟動成功。沿原 DEV-139 切流及回復次序，保留容量與排空驗證。
+
+### JENFU/DEV-025 預告交接
+
+開發 migration 0067_release_notice_v1.sql 建立本站單筆公告。runtime 只能讀公開欄位。scripts/lib/release-notice-owner.mjs 由核實來源及目標的 owner 以原 migrator 連線使用，在同一受控發布取得 noticeGeneration 後，使用 changeNotice 發布、延期或取消。releaseDigest 必須綁定本次不可變發布識別，禁止接收瀏覽器輸入。eventId 另用公開 UUID，延期與取消保留相同識別。競爭或不明結果先由 owner 讀回核對，不以新版本號盲重送。有效期最多 24 小時。過期只撤除提示，維護仍由流量與實際服務判斷。
+
+目前未接通正式 migration manifest、排程或執行器。需先按本站既有模式完成相容 migration、發布工具綁定與回復驗證，先部署可讀公告的版本後才可預告下一次發布。舊 schema 缺表時沿用原服務狀態。

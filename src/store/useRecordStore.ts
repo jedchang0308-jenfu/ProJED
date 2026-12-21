@@ -1432,6 +1432,7 @@ const useRecordStore = create<RecordStoreState & RecordStoreActions>((set, get) 
   },
 
   saveDraft: async (options = {}) => {
+    if (get().saving) return null;
     const {
       draft: currentDraft,
     } = get();
@@ -1562,7 +1563,9 @@ const useRecordStore = create<RecordStoreState & RecordStoreActions>((set, get) 
       if (!isCurrentSave()) return null;
       set({
         saving: false,
-        error: error instanceof Error ? error.message : String(error),
+        error: error instanceof Error && error.message === 'SAVE_PENDING'
+          ? '儲存結果待確認，請保留目前輸入。再次儲存會先查詢原結果。'
+          : error instanceof Error ? error.message : String(error),
         lastSaveFeedback: null,
       });
       return null;

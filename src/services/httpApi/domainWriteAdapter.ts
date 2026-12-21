@@ -1,3 +1,4 @@
+import { verifyChange } from './pendingChange';
 import { canonicalizeJsonValue } from '../../utils/taskNotePersistence';
 import type { Dependency, TaskNode, TaskTag, TaskNoteCompareAndSetResult, TaskNotePersistenceSnapshot } from '../../types';
 import type { BoardTaskOrderCommand, BoardTaskOrderResult } from '../../features/taskCreation/boardTaskOrder';
@@ -136,6 +137,20 @@ function sameValue(a: unknown, b: unknown) {
 }
 
 export function createHttpDomainWriteAdapter(client: HttpApiClient): ProJetDomainWriteAdapter {
+  const saveTask = (workspace: string, board: string, id: string, body: Record<string, unknown>,
+    method: 'POST' | 'PATCH', signal?: AbortSignal) => {
+    const tasks = boardPath(workspace, board, 'tasks');
+    const target = tasks + '/' + ref(id, 'TASK_REF');
+    return verifyChange(client, target, [method, body], () =>
+      client.request(method === 'POST' ? tasks : target, { method, body, signal }, (payload, requestId) =>
+        confirmTask((payload as { data?: unknown } | null)?.data, workspace, board, id, body, requestId)),
+    async () => {
+      const rows = data(await client.request(tasks, {signal: AbortSignal.timeout(15000)}), 'TASKS');
+      if (!Array.isArray(rows)) throw Error('invalid tasks');
+      const row = rows.find(task => task?.id === id || task?.storageId === id);
+      return confirmTask(row, workspace, board, id, body, null);
+    });
+  };
   return {
     async commitDependencySchedule(workspaceRef, boardRef, command, readOnly = false, signal) {
       const result = data(await client.request<unknown>(boardPath(workspaceRef, boardRef,
@@ -176,18 +191,11 @@ export function createHttpDomainWriteAdapter(client: HttpApiClient): ProJetDomai
     },
     async createTask(workspaceRef, boardRef, task, signal) {
       const body = taskCreateBody(task);
-      return client.request(boardPath(workspaceRef, boardRef, 'tasks'), {
-        method: 'POST', body, signal,
-      }, (payload, requestId) => confirmTask((payload as { data?: unknown } | null)?.data,
-        workspaceRef, boardRef, task.id, body, requestId));
+      return saveTask(workspaceRef, boardRef, task.id, body, 'POST', signal);
     },
     async updateTask(workspaceRef, boardRef, taskRef, updates, signal) {
       const body = taskUpdateBody(updates);
-      return client.request(boardPath(workspaceRef, boardRef, 'tasks/' + ref(taskRef, 'TASK_REF')),
-        { method: 'PATCH', body, signal }, (payload, requestId) => {
-          const row = (payload as { data?: unknown } | null)?.data;
-          return confirmTask(row, workspaceRef, boardRef, taskRef, body, requestId);
-        });
+      return saveTask(workspaceRef, boardRef, taskRef, body, 'PATCH', signal);
     },
     async batchUpdateTasks(workspaceRef, boardRef, updates, signal) {
       const intents = updates.map(update => ({ id: update.id, data: taskUpdateBody(update.data) }));

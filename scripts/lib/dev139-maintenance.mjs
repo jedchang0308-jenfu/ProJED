@@ -20,7 +20,7 @@ const traffic = (revision, tagged) => [{ type, revision, percent: 100 }, ...(tag
 
 // This entrypoint never imports the app, a driver, or an upstream relay.
 // Keep the startup probe separate from public readiness.
-const responder = `require("node:http").createServer((req,res)=>{
+export const responder = `require("node:http").createServer((req,res)=>{
   const probe=req.url==="/_projed_hold" && req.method==="GET";
   const path=req.url.split("?")[0];
   const headers={"Cache-Control":"no-store","Retry-After":"60"};
@@ -33,8 +33,9 @@ const responder = `require("node:http").createServer((req,res)=>{
         updatedAt:new Date(now).toISOString(),expiresAt:new Date(now+90000).toISOString()})}));
   }
   if(!probe && req.headers.accept?.includes("text/html")){
-    res.writeHead(503,{...headers,"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":"default-src 'none'"});
-    return res.end('<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ProJet 維護中</title><main><h1>ProJet 維護中</h1><p>請保留工作頁面與未送出的內容，60 秒後再試。</p><a href="/">返回 ProJet</a></main></html>');
+    res.writeHead(503, { ...headers, 'content-type': 'text/html; charset=utf-8',
+    'content-security-policy': "default-src 'none'; connect-src 'self'; script-src 'sha256-aaeZ0siDSGOGCJlmBnp0AwRxzWW1/hGdD4jmN+hcUVU='; base-uri 'none'; frame-ancestors 'none'" })
+    return res.end("<!doctype html><html lang=\\"zh-Hant\\"><meta charset=\\"utf-8\\"><meta name=\\"viewport\\" content=\\"width=device-width,initial-scale=1\\"><title>ProJet 維護中</title><main><h1>ProJet 維護中</h1><p>請保留原本的編輯頁面，已送出的內容請勿重複送出。</p><p role=\\"status\\">每 60 秒自動檢查一次。</p><button type=\\"button\\">立即檢查</button><noscript><a href=\\"/\\">回首頁</a></noscript></main><script>const btn=document.querySelector(\\"button\\"),statusText=document.querySelector(\\"[role=status]\\");let timer;async function verify(){ if(document.hidden||btn.disabled)return; clearTimeout(timer); btn.disabled=true; let delay=60000; try{  const r=await fetch(\\"/api/service-status\\",{cache:\\"no-store\\",credentials:\\"omit\\",redirect:\\"error\\",signal:AbortSignal.timeout(8000)});  const seconds=Number(r.headers.get(\\"retry-after\\"));  if(Number.isSafeInteger(seconds)&&seconds>0)delay=seconds*1000;  const data=await r.json();  if(r.ok&&data.version===1&&data.state===\\"ready\\"&&data.scope===\\"all\\"&&data.eventId&&Date.parse(data.updatedAt)<=Date.now()&&Date.parse(data.expiresAt)>Date.now()){   location.replace(location.pathname===\\"/quick-task/\\"?\\"/quick-task/\\":\\"/\\");   return;  } }catch{} statusText.textContent=\\"尚未確認服務恢復，稍後會再檢查。\\"; btn.disabled=false; timer=setTimeout(verify,delay);}btn.onclick=verify;document.addEventListener(\\"visibilitychange\\",()=>{if(!document.hidden)verify()});timer=setTimeout(verify,60000);</script></html>")
   }
   res.writeHead(probe?200:503,{"Cache-Control":"no-store","Retry-After":"60","Content-Type":"text/plain"});
   res.end("ProJED maintenance");

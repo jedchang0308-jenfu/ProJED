@@ -290,8 +290,14 @@ export function createKernelHttpServer(
     const url = new URL(request.url ?? '/', 'http://127.0.0.1');
     if (url.pathname === '/api/service-status' && request.method === 'GET') {
       const now = Date.now();
-      json(response, 200, { version: 1, state: 'ready', scope: 'all', eventId: 'projet-serving',
-        updatedAt: new Date(now).toISOString(), expiresAt: new Date(now + 90000).toISOString() }, requestId);
+      try {
+        const notice = await database.readReleaseNotice();
+        json(response, 200, notice ? { version: 1, state: 'scheduled', ...notice } :
+          { version: 1, state: 'ready', scope: 'all', eventId: 'projet-serving',
+            updatedAt: new Date(now).toISOString(), expiresAt: new Date(now + 90000).toISOString() }, requestId);
+      } catch {
+        json(response, 503, {error:{code:'STATUS_UNAVAILABLE',retryable:true}},requestId);
+      }
       return;
     }
     const ai = await dispatchAi(request,requestId);
