@@ -23,18 +23,33 @@ export function fromPlatformLaunch() {
   } catch { return false }
 }
 
-export function requestPlatformLogout() {
+export async function requestPlatformLogout(accountId: string, contextId: string) {
   const portal = pairedPortal()
-  if (!portal) return false
-  // Keep the confirmation and its post-logout destination outside the app.
+  if (!portal || !contextId || !accountId) {
+    window.alert('無法確認目前帳號，請重新整理後再試。')
+    return
+  }
   const confirmation = window.open('about:blank', '_blank')
   if (!confirmation) {
     window.alert('尚未登出。請允許 ProJet 開啟新視窗後，再按一次登出。')
-    return true
+    return
   }
   confirmation.opener = null
-  confirmation.location.replace(portal + '/?action=logout')
-  return true
+  try {
+    const response = await fetch('/api/v1/session', {
+      credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(12000),
+      headers: { 'x-projed-logout-target': 'v1', 'x-projed-expected-account-id': accountId,
+        'x-projed-expected-context-id': contextId },
+    })
+    if (!response.ok) throw new Error('SESSION_UNAVAILABLE')
+    const { target } = await response.json()
+    if (typeof target !== 'string' || !/^[a-f0-9]{32}\.[a-f0-9]{64}$/.test(target) || confirmation.closed)
+      throw new Error('TARGET_UNAVAILABLE')
+    confirmation.location.replace(portal + '/logout/projed#' + target)
+  } catch {
+    confirmation.close()
+    window.alert('尚未登出。無法確認目前帳號，請重新整理或選擇登出此裝置的 ProJet。')
+  }
 }
 
 export function watchSignedOut(path: string, onSignedOut: () => void) {

@@ -15,7 +15,7 @@ function fixture(fetch: () => Promise<{ status: number }>) {
       replace: (url: string) => navigation.push(url), assign: (url: string) => navigation.push(url) },
     setInterval, clearInterval, open: () => null, alert: () => {},
   });
-  const portal = runInNewContext(source + '\nportal', { window, document: new EventTarget(), fetch, AbortController });
+  const portal = runInNewContext(source + '\nportal', { window, document: new EventTarget(), fetch, AbortController, AbortSignal });
   return { window, navigation, portal };
 }
 
@@ -40,17 +40,30 @@ test('focus checks stay in ProJet and only expire a live watch on 401', async ()
   assert.deepEqual(navigation, []);
 });
 
-test('logout confirmation opens separately or warns when blocked', () => {
-  const { window, navigation, portal } = fixture(async () => ({ status: 200 }));
+test('logout confirmation checks the bound actor, opens separately or warns when blocked', async () => {
+  const target = 'a'.repeat(32) + '.' + 'b'.repeat(64);
+  const { window, navigation, portal } = fixture(async () => ({ status: 200, ok: true, json: async () => ({ target }) }));
   let alerts = 0;
   window.alert = () => { alerts++; };
-  assert.equal(portal.requestPlatformLogout(), true);
+  await portal.requestPlatformLogout('user-a', 'context-a');
   assert.equal(alerts, 1);
   let destination = '';
   const popup = { opener: window, location: { replace: (url: string) => { destination = url; } } };
   Object.assign(window, { open: () => popup });
-  assert.equal(portal.requestPlatformLogout(), true);
+  await portal.requestPlatformLogout('user-a', 'context-a');
   assert.equal(popup.opener, null);
-  assert.equal(destination, 'https://jenfu-platform-prod-9536592944.asia-east1.run.app/?action=logout');
+  assert.equal(destination, 'https://jenfu-platform-prod-9536592944.asia-east1.run.app/logout/projed#' + target);
   assert.deepEqual(navigation, []);
+});
+
+test('changed account, older server and errors do not fall back to company logout', async () => {
+  for (const status of [200, 401, 409, 503]) {
+    let closed = false;
+    let navigated = false;
+    const { window, portal } = fixture(async () => ({ status, ok: status === 200, json: async () => ({}) }));
+    Object.assign(window, { open: () => ({ close: () => { closed = true; }, location: { replace: () => { navigated = true; } } }) });
+    await portal.requestPlatformLogout('user-a', 'context-a');
+    assert.equal(closed, true);
+    assert.equal(navigated, false);
+  }
 });

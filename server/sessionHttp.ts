@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 
 import { runActorTransaction, type ActorQueryPort,type ServerActorV1 } from './actorTransaction.js';
@@ -166,6 +167,15 @@ export function createSessionHttpDispatcher(
       if (isRead) {
         if (request.headers['x-projed-expected-account-id'] !== undefined || request.headers['x-projed-expected-context-id'] !== undefined) {
           assertExpectedActor(request, actor);
+        }
+        if (request.headers['x-projed-logout-target'] === 'v1') {
+          assertExpectedActor(request, actor);
+          if (!actor.principalId) throw new KernelError('ACTOR_INVALID', 'Session identity required', 401);
+          // Per-request comparison only. Neither the account nor a credential travels in the URL.
+          const salt = randomBytes(16).toString('hex');
+          const digest = createHash('sha256').update(salt + ':' + actor.principalId).digest('hex');
+          return { matched: true, status: 200, headers: { 'cache-control': 'no-store' },
+            body: { target: salt + '.' + digest } };
         }
         if (request.headers['x-jenfu-agent-status'] === 'v1') {
           if (!(actor.principalKind === 'personal' && actor.employeeId === null ||
