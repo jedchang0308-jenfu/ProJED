@@ -12,10 +12,11 @@ import {
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import type { FirestoreUser } from '../types';
 import { isHttpBackend, isLocalTestBackend, isSupabaseBackend } from './backendMode';
-import { httpSessionService } from './httpApi/backend';
+import { httpSessionService } from './httpApi/session';
 import { HttpApiError } from './httpApi/httpApiClient';
 import { shouldStartFreshLogin } from './httpApi/loginRecovery';
 import { isSupabaseConfigured, supabase } from './supabase/client';
+import { fromPlatformLaunch } from './platformLogout';
 import { BOARD_INVITE_TOKEN_PARAM } from '../utils/boardInviteToken';
 import { emitProfileUpdated } from '../utils/profileEvents';
 import { saveLocalTestProfileOverride } from './localTestProfileService';
@@ -327,6 +328,9 @@ const signInWithLocalSupabasePassword = async (): Promise<FirestoreUser> => {
 };
 
 export const authService = {
+  shouldStartPortalLogin: () => typeof document !== 'undefined'
+    && !(new URLSearchParams(window.location.search).has(BOARD_INVITE_TOKEN_PARAM) && isEmbeddedAuthBlocked())
+    && fromPlatformLaunch(),
   signInWithGoogle: async (signal?: AbortSignal, rememberDevice = false, accountSelection = false): Promise<FirestoreUser | null> => {
     if (isLocalTestAuth()) {
       return signInWithLocalTestUser();

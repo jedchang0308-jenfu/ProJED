@@ -11,7 +11,6 @@
  * 確保後續登入不再重複執行（Idempotent 設計）。
  */
 import { isLinkedPortal, watchSignedOut } from '../services/platformLogout'
-import { fromPlatformLaunch } from '../services/platformLogout'
 import React, { useState, useEffect, useRef } from 'react';
 import { APP_BRAND_NAME } from '../constants/brand';
 import { LocalHostLogin, type LocalHostPerson } from './LocalHostLogin';
@@ -24,20 +23,16 @@ import {
   LOCAL_TEST_ACCOUNTS,
   LOCAL_TEST_SELECTED_ACCOUNT_KEY,
 } from '../services/authService';
-import { isHttpBackend, isLocalTestBackend, isSupabaseBackend } from '../services/dataBackend';
+import { isHttpBackend, isLocalTestBackend, isSupabaseBackend } from '../services/backendMode';
 import { seedLocalTestEnvironment } from '../utils/localTestEnvironment';
 import { BOARD_INVITE_TOKEN_PARAM } from '../utils/boardInviteToken';
 import { refreshPwaReloadSafety, setPwaReloadReadiness } from '../services/pwaReloadSafety';
 import { getQuickCaptureUrl } from '../features/quickTaskCapture/origins';
-import { httpSessionService } from '../services/httpApi/backend';
+import { httpSessionService } from '../services/httpApi/session';
 import { isLoopback } from '../services/httpApi/sessionAdapter';
 import { installForegroundSessionRenewal } from '../services/httpApi/foregroundSession';
 
 // 偵測是否為 App 內建瀏覽器 (Line, FB, IG 等)
-const detectInAppBrowser = (): boolean => {
-  return isEmbeddedAuthBlocked();
-};
-
 interface AuthGateProps {
   children: React.ReactNode;
 }
@@ -58,13 +53,9 @@ export default function AuthGate({ children }: AuthGateProps) {
     return () => controller.abort();
   }, []);
   const { user, loading, signingIn, error, sessionCheckUnavailable, signInWithGoogle } = useAuthStore();
-  const [isInApp] = useState(detectInAppBrowser);
+  const [isInApp] = useState(isEmbeddedAuthBlocked);
   const isInviteLinkFlow = new URLSearchParams(window.location.search).has(BOARD_INVITE_TOKEN_PARAM);
   const externalInvite = isHttpBackend && isInApp && isInviteLinkFlow;
-  useEffect(() => {
-    if (isHttpBackend && !externalInvite && !loading && !user && !error && !sessionCheckUnavailable && !signingIn && fromPlatformLaunch())
-      void signInWithGoogle(false, false);
-  }, [externalInvite, loading, user, error, sessionCheckUnavailable, signingIn, signInWithGoogle]);
   useEffect(() => {
     if (isLinkedPortal() && !!user && isHttpBackend) {
       return watchSignedOut('/api/v1/session')

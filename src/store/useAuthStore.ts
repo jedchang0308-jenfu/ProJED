@@ -5,7 +5,7 @@ import { clearMeetingDraftRecoveryForUser } from '../services/meetingDraftRecove
 import { markRecordSessionLogout, cancelRecordSessionLogout } from '../services/recordSessionProtection';
 import type { AuthStore } from '../types';
 import { HttpApiError } from '../services/httpApi/httpApiClient';
-import { httpApiClient } from '../services/httpApi/backend';
+import { httpApiClient } from '../services/httpApi/session';
 
 let authGeneration = 0;
 let loginController: AbortController | undefined;
@@ -100,6 +100,8 @@ authService.handleRedirectResult()
     if (authGeneration !== 0) return;
     if (user || isHttpBackend) {
       useAuthStore.setState({ user, loading: false, error: null });
+      if (!user && isHttpBackend && authGeneration === 0 && authService.shouldStartPortalLogin())
+        void useAuthStore.getState().signInWithGoogle(false, false);
     }
   })
   .catch((error: any) => {
