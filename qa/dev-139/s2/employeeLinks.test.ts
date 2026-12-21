@@ -112,3 +112,13 @@ test('invitation lifetime requires both an explicitly qualified actor and the sa
     assert.equal(await hasEmployeeSession(port,base),false);
   }
 });
+
+test('employee name belongs to the active employee and is Chinese', async () => {
+  for (const [employee_id, employee_name, expected] of [
+    [row.employee_id, '王小明', '王小明'], ['other', '王小明', undefined], [row.employee_id, 'Jed', undefined],
+  ]) {
+    const responses = [[{available:true, has_name:true}], [row], [{employee_id, employee_name}]];
+    const port = {query: async () => ({rows:responses.shift()})} as unknown as PoolClient;
+    assert.equal((await readEmployeeLink(port, identity))?.employeeName, expected);
+  }
+});

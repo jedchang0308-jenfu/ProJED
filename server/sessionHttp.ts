@@ -106,7 +106,17 @@ export async function readOrUpdateSessionProfile(port:ActorQueryPort,actor:Serve
                  floor(extract(epoch FROM created_at) * 1000)::bigint::text AS created_at_ms
         `, [displayName]);
     if (result.rows.length !== 1) throw new KernelError('ACTOR_INVALID', 'Session profile is unavailable', 401);
-    return profileData(result.rows[0]!, actor, expiresAtMs, rememberedDevice);
+    const profile = profileData(result.rows[0]!, actor, expiresAtMs, rememberedDevice);
+    if (!actor.sessionTokenHash || !actor.googleSubject) return profile;
+    const names = await port.query<{employee_name: string | null}>(`
+      SELECT permission_snapshot #>> '{employeeLink,employeeName}' AS employee_name
+        FROM projed_core.app_sessions
+       WHERE token_hash=$1 AND context_id=$2::uuid AND local_user_id=$3::uuid AND revoked_at_ms IS NULL
+         AND permission_snapshot #>> '{employeeLink,principalId}'=$4
+         AND permission_snapshot #>> '{employeeLink,googleSubject}'=$5
+    `, [actor.sessionTokenHash,actor.contextId,actor.localUserId,actor.principalId,actor.googleSubject]);
+    const employeeName = names.rows[0]?.employee_name;
+    return employeeName ? { ...profile, employeeName } : profile;
 }
 
 export function createSessionHttpDispatcher(

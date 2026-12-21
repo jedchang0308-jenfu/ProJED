@@ -18,6 +18,7 @@ import { useMemberStore } from './store/useMemberStore';
 import { useTaskFilterStore } from './store/useTaskFilterStore';
 import useRecordStore, { createRecordScopeKey } from './store/useRecordStore';
 import { useDataSync } from './hooks/useDataSync';
+import { visibleFilterBoard } from './features/taskFilters/visibleFilterBoard';
 import { boardInviteService, dataBackend } from './services/dataBackend';
 import { migrateLocalStorageToFirestore } from './utils/migration';
 import AuthGate from './components/AuthGate';
@@ -82,6 +83,7 @@ const formatBoardInviteAcceptError = (inviteError: unknown): string => {
 function AppContent() {
   const currentView = useBoardStore(s => s.currentView);
   const workspaces = useBoardStore(s => s.workspaces);
+  const loadedAccount = useBoardStore(s => s.workspaceLoadStatus === 'ready' ? s.workspaceLoadAccountId : null);
   const activeWorkspaceId = useBoardStore(s => s.activeWorkspaceId);
   const activeBoardId = useBoardStore(s => s.activeBoardId);
   const user = useAuthStore(s => s.user);
@@ -123,6 +125,10 @@ function AppContent() {
     recordsLoaded: Boolean(recordsScopeKey && recordListLoad.status === 'ready' && recordListLoad.scopeKey === recordsScopeKey),
   });
 
+  // Stored navigation may reference a deleted board or the previous account.
+  const filterBoardId = dataBackend !== 'http' ? activeBoardId :
+    visibleFilterBoard(userId, loadedAccount, workspaces, activeWorkspaceId, activeBoardId);
+
   // Display preferences remain account-scoped. Task conditions activate on the
   // exact account × board scope and clear immediately on logout/switch.
   useLayoutEffect(() => {
@@ -131,12 +137,12 @@ function AppContent() {
       return;
     }
     useBoardStore.getState().hydrateTaskDisplayPrefs();
-    if (!activeBoardId) {
+    if (!filterBoardId) {
       useTaskFilterStore.getState().clearScope();
       return;
     }
-    void useTaskFilterStore.getState().activateScope(userId, activeBoardId);
-  }, [activeBoardId, userId]);
+    void useTaskFilterStore.getState().activateScope(userId, filterBoardId);
+  }, [filterBoardId, userId]);
 
   useEffect(() => {
     const retryVisibleScope = () => {

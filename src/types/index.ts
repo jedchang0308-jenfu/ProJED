@@ -688,6 +688,7 @@ export interface Workspace {
 }
 
 export interface FirestoreUser {
+  employeeName?: string;
   uid: string;
   email: string | null;
   displayName: string | null;

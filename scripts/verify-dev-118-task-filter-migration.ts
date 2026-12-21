@@ -590,6 +590,59 @@ await check('people and tag all-to-selected actions stay disabled until selected
   assert.match(workbench, /tagOptionsStatus=\{selectedOptionStatus\}/);
 });
 
+
+import { visibleFilterBoard } from '../src/features/taskFilters/visibleFilterBoard';
+import { getAccountScopedStorageKey } from '../src/utils/accountScopedStorage';
+import { BOARD_TASK_FILTER_DISPLAY_STORAGE_KEY, BOARD_TASK_FILTER_STORAGE_KEY, BOARD_TASK_FILTER_MIGRATION_MARKER_KEY, migrateLegacyBoardTaskFilterPrefs } from '../src/features/taskFilters/storage';
+import { initializeWorkbenchFilters, readWorkbenchFilters, saveWorkbenchBoardFilters, saveWorkbenchSelection } from '../src/features/taskWorkbench/filterPreferences';
+import { TASK_WORKBENCH_FILTER_PREFS_KEY } from '../src/features/taskWorkbench/preferences';
+
+await check('loading, foreign account, removed board and wrong workspace cannot start HTTP hydration', () => {
+  const boards = [{id:'w', boards:[{id:'b'} as import('../src/types').Board]}];
+  for (const [owner,workspace,board] of [[null,'w','b'],['another','w','b'],['me','w','gone'],['me','other','b']] as const) {
+    assert.equal(visibleFilterBoard('me',owner,boards,workspace,board),null);
+  }
+  assert.equal(visibleFilterBoard('me','me',boards,'w','b'),'b');
+  const app=readFileSync(resolve('src/App.tsx'),'utf8');
+  assert.match(app,/visibleFilterBoard\(userId, loadedAccount, workspaces, activeWorkspaceId, activeBoardId\)/);
+  assert.match(app,/activateScope\(userId, filterBoardId\)/);
+});
+
+await check('failed display migration keeps source and cannot mark success, successful readback stays private', () => {
+  browserStorage.clear();
+  const display=getAccountScopedStorageKey(BOARD_TASK_FILTER_DISPLAY_STORAGE_KEY,'a')!;
+  const marker=getAccountScopedStorageKey(BOARD_TASK_FILTER_MIGRATION_MARKER_KEY,'a')!;
+  browserStorage.setItem(BOARD_TASK_FILTER_STORAGE_KEY,JSON.stringify({showTags:false}));
+  browserStorage.failWriteKey=display;
+  assert.equal(migrateLegacyBoardTaskFilterPrefs('a'),false);
+  assert.ok(browserStorage.getItem(BOARD_TASK_FILTER_STORAGE_KEY));
+  assert.equal(browserStorage.getItem(marker),null);
+  browserStorage.failWriteKey=null;
+  assert.equal(migrateLegacyBoardTaskFilterPrefs('a'),true);
+  assert.equal(JSON.parse(browserStorage.getItem(display)!).displaySettings.showTags,false);
+  assert.equal(JSON.parse(browserStorage.getItem(marker)!).version,6);
+  assert.equal(browserStorage.getItem(BOARD_TASK_FILTER_STORAGE_KEY),null);
+  assert.equal(browserStorage.getItem(getAccountScopedStorageKey(BOARD_TASK_FILTER_DISPLAY_STORAGE_KEY,'b')!),null);
+});
+
+await check('workbench retains board choice through migration and isolates filters per board and account', async () => {
+  browserStorage.clear();
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:browserStorage});
+  Object.defineProperty(globalThis,'navigator',{configurable:true,value:{locks:{request:(_key:string,fn:()=>unknown)=>fn()}}});
+  browserStorage.setItem(getAccountScopedStorageKey(TASK_WORKBENCH_FILTER_PREFS_KEY,'a')!,JSON.stringify({version:6,selectedBoardId:'one',filtersByBoardId:{one:selectedV6('prior')}}));
+  const migrated=await initializeWorkbenchFilters('a');
+  assert.equal(migrated.selectedBoardId,'one');
+  assert.equal(migrated.filtersByBoardId.one.keyword,'prior');
+  assert.equal(saveWorkbenchSelection('a','two'),true);
+  assert.equal(saveWorkbenchBoardFilters('a','two',selectedV6('new')),true);
+  assert.equal(readWorkbenchFilters('a').filtersByBoardId.one.keyword,'prior');
+  assert.equal(readWorkbenchFilters('a').filtersByBoardId.two.keyword,'new');
+  assert.equal(readWorkbenchFilters('a').selectedBoardId,'two');
+  await initializeWorkbenchFilters('b');
+  assert.equal(readWorkbenchFilters('b').selectedBoardId,null);
+  assert.deepEqual(readWorkbenchFilters('b').filtersByBoardId,{});
+});
+
 const failed = results.filter(result => !result.ok);
 console.log(JSON.stringify({
   ok: failed.length === 0,
