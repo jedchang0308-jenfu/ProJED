@@ -72,6 +72,7 @@ export interface BoardTransferPreview {
   };
 }
 export interface BoardInviteCreate {
+  message?: string;
   rotate?: { id: string; version: number };
   external?: boolean;
   email: string;
@@ -488,13 +489,16 @@ export class CollaborationWriteRepository {
     boardRef: string,
     input: BoardInviteCreate,
   ): Promise<DomainBoardInvite> {
-    if (!isRecord(input) || Object.keys(input).some(key => !['email', 'tokenHash', 'expiresAt', 'defaultRole', 'external', 'rotate'].includes(key))
+    if (!isRecord(input) || Object.keys(input).some(key => !['email', 'tokenHash', 'expiresAt', 'defaultRole', 'external', 'rotate', 'message'].includes(key))
         || (input.external !== undefined && typeof input.external !== 'boolean')) {
       invalid('invite input is invalid');
     }
     const board = await resolveBoard(port, workspaceRef, boardRef);
     await port.authorizeBoardMutation(board.tenantId, board.id, 'manage-members');
     const normalizedEmail = email(input.email);
+    if (input.message !== undefined && (input.rotate !== undefined || typeof input.message !== 'string'
+        || input.message.length > 500 || input.message.includes(String.fromCharCode(0)))) invalid('Invalid invitation message');
+    const message = input.message?.trim() || null;
     if (input.external) {
       const owner = await port.query(`
         WITH bound AS (SELECT nullif(current_setting('projed.session_permissions',true),'')::jsonb AS permissions)
@@ -541,17 +545,17 @@ export class CollaborationWriteRepository {
         INSERT INTO projed_core.board_invites(
           id, tenant_id, project_id, legacy_workspace_id, legacy_board_id,
           email, invited_by, status, default_role, token_hash, expires_at, external_inviter_principal_id,
-          invitation_sender, invitation_title
+          invitation_sender, invitation_title, invitation_message
         ) VALUES (
           $1::uuid, $2::uuid, $3::uuid, $4, $5, $6, projed_core.current_actor_user_id_v1(),
           'pending', $7, $8, to_timestamp($9::double precision / 1000.0),
           CASE WHEN $10 THEN current_setting('projed.actor_principal_id') END,
           (SELECT display_name FROM projed_core.profiles WHERE id=projed_core.current_actor_user_id_v1()),
-          CASE WHEN NOT $10 THEN (SELECT title FROM projed_core.projects WHERE id=$3::uuid) END
+          CASE WHEN NOT $10 THEN (SELECT title FROM projed_core.projects WHERE id=$3::uuid) END, $11
         )
       `, [
         id, board.tenantId, board.id, board.legacyWorkspaceId, board.legacyBoardId,
-        normalizedEmail, defaultRole, input.tokenHash, input.expiresAt, input.external === true,
+        normalizedEmail, defaultRole, input.tokenHash, input.expiresAt, input.external === true, message,
       ]);
     } catch (error) {
       if ((error as { code?: string }).code === '23505') invalid('A pending invite already exists', 409);
@@ -591,9 +595,10 @@ export class CollaborationWriteRepository {
     const profile = await currentProfile(port);
     if (!profile.email) return [];
     const rows = await port.query<{
-      id:string; sender:string|null; title:string|null; role:string; external:boolean; expires:string;
+      id:string; sender:string|null; title:string|null; role:string; external:boolean; expires:string; created:string;
     }>(`
       SELECT i.id::text, i.invitation_sender AS sender, i.invitation_title AS title,
+             floor(extract(epoch FROM i.created_at)*1000)::bigint::text AS created,
              i.default_role AS role, i.external_inviter_principal_id IS NOT NULL AS external,
              floor(extract(epoch FROM i.expires_at)*1000)::bigint::text AS expires
         FROM projed_core.board_invites i
@@ -629,10 +634,12 @@ export class CollaborationWriteRepository {
     if (!profile.email) throw new KernelError('ACCESS_DENIED', 'Verified actor email is required', 403);
     const result = await port.query<{
       id: string; tenant_id: string; project_id: string; email: string; status: DomainBoardInvite['status'];
+      invitation_message:string|null; invitation_title:string|null; invitation_sender:string|null;
       default_role: CollaborationRole; expires_at_ms: string; external_inviter_principal_id: string | null;
     }>(`
       SELECT id::text AS id, tenant_id::text AS tenant_id, project_id::text AS project_id,
              email, status, default_role, external_inviter_principal_id,
+             invitation_message, invitation_sender, invitation_title,
              floor(extract(epoch FROM expires_at) * 1000)::bigint::text AS expires_at_ms
         FROM projed_core.board_invites invite
        WHERE (invite.token_hash = $1 OR invite.id=$2::uuid)
@@ -657,8 +664,10 @@ export class CollaborationWriteRepository {
       const { workspaceId, boardId } = await this.getInvite(port, invite.id);
       return { status: 'accepted', workspaceId, boardId };
     }
-    return { status: invite.status === 'pending' && Number(invite.expires_at_ms) <= Date.now()
-      ? 'expired' : invite.status };
+    if (invite.status !== 'pending') return { status: invite.status };
+    if (Number(invite.expires_at_ms) <= Date.now()) return { status:'expired' };
+    return { status:'pending', sender:invite.invitation_sender, title:invite.invitation_title,
+      message:invite.invitation_message, role:invite.default_role, expires:Number(invite.expires_at_ms) };
   }
 
   private async pendingInvite(port: ActorQueryPort, token: unknown, recordedInviteId?:string) {

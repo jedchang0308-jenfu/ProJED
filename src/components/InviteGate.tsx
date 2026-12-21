@@ -6,7 +6,7 @@ import { HttpApiError } from '../services/httpApi/httpApiClient';
 import { BOARD_INVITE_TOKEN_PARAM } from '../utils/boardInviteToken';
 
 type Target = { workspaceId: string; boardId: string };
-type Result = { status: 'pending' | 'expired' | 'revoked' } | ({ status: 'accepted' } & Target);
+type Result = { message?:string; sender?:string; title?:string; status: 'pending' | 'expired' | 'revoked' } | ({ status: 'accepted' } & Target);
 type Action = 'accept' | 'check' | 'refresh' | 'switch' | 'approved';
 type Notice = { message: string; action?: Action };
 
@@ -45,6 +45,7 @@ function Invitation({ uid, email, token, target, onOpen }: {
   onOpen: () => void;
   uid: string; email?: string | null; token: string | null; target: Target | null;
 }) {
+  const [letter,setLetter] = useState<Result|null>(null);
   const [notice, setNotice] = useState<Notice>({ message: '正在確認邀請…' });
   const [busy, setBusy] = useState(true);
   const running = useRef(false);
@@ -115,6 +116,7 @@ function Invitation({ uid, email, token, target, onOpen }: {
         method: 'POST', body: { token }, signal: AbortSignal.timeout(30000),
       });
       if (!current()) return;
+      setLetter(data.status==='pending'?data:null);
       if (data.status === 'expired' || data.status === 'revoked') {
         setNotice({ message: data.status === 'expired' ? '邀請已過期，請邀請人重新邀請。' : '邀請已撤回，請聯絡邀請人。' });
       } else if (data.status === 'accepted') {
@@ -144,7 +146,7 @@ function Invitation({ uid, email, token, target, onOpen }: {
       if (retryLogin) {
         setNotice({ message: '登入已取消或逾時，請重新登入。', action: 'refresh' });
         setBusy(false);
-      } else void run('accept');
+      } else void run('check');
     }, 0);
     const back = (event: PageTransitionEvent) => {
       if (event.persisted) setNotice({ message: '登入未完成，請重新登入。', action: 'refresh' });
@@ -171,6 +173,10 @@ function Invitation({ uid, email, token, target, onOpen }: {
     <section className="w-[calc(100%-2rem)] max-w-md rounded-2xl bg-slate-800 p-6">
       <h1 className="text-xl font-bold">看板邀請</h1>
       <p className="my-3 break-all text-sm text-teal-300">{email}</p>
+      {letter?.status==='pending' && <div className="mb-4 max-h-[40dvh] overflow-y-auto break-words">
+        <p>{letter.sender || 'ProJet 使用者'} 邀請您加入{letter.title || '看板'}。</p>
+        {letter.message && <p className="mt-3 whitespace-pre-wrap rounded-md bg-slate-700 p-3" dir="auto">{letter.message}</p>}
+      </div>}
       <p role="status" className="mb-4">{notice.message}</p>
       {!busy && <>
         {action && <button type="button" className="w-full rounded-lg bg-teal-700 p-3" onClick={() => void run(action)}>
