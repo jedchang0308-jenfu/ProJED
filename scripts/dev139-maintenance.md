@@ -49,3 +49,6 @@ gcloud.cmd auth print-access-token --quiet | node scripts/plan-dev139-maintenanc
 
 ## 0064 看板與邀請
 現版要求 66 筆。pre-board-scope 只用於原 65 筆背景作業的讀回比對，舊 profile、原始 Git blob、映像檔案筆數和雜湊都須相符。新候選仍執行全量驗證。既有 AI 關閉限定的 61 筆前版驗證由 61 升至 66。維護期間沿專用 migration Job 的 managed migrate 執行 0064，核對完整 ledger 及工作結果，失敗保留首敗並按實際 ledger 決定回復版本。保持撤權觸發器及外部核准資格，禁止清除或回寫舊遷移。
+
+## 站內邀請回復
+先發布 66 筆來源的相容前版，僅額外接受 0065_recipient_inbox_v1 (b576299723ce44be3ce0b3a12ef28ae7bd418dc3ef003e717dc13309c187a052)。兩欄可空，原版不執行收件者婉拒。正式切換前需驗明 67 筆完整帳本，保留原配對回復及零連線檢查。
