@@ -94,6 +94,7 @@ async function loadReviewComponent() {
                 const f = globalThis.__DEV139_MEETING_REVIEW_FIXTURE__;
                 const React = {
                   createElement: (...args) => f.react.createElement(...args),
+                  useMemo: factory => factory(),
                   useState: (...args) => f.react.useState(...args),
                   useRef: (...args) => f.react.useRef(...args),
                   useLayoutEffect: (...args) => f.react.useLayoutEffect(...args),
