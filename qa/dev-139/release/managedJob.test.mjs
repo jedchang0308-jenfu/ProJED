@@ -176,8 +176,13 @@ test('managed binding option parser rejects unknown, malformed, and duplicate ar
   assert.throws(() => parseManagedBindingOptions([`--instance=${INSTANCE}`, `--instance=${INSTANCE}`]), /Duplicate --instance option/u);
 });
 
-test('managed Job mode selection maps only the five supported modes to the existing commands', () => {
+test('managed Job mode selection maps only the six supported modes to the existing commands', () => {
   const environment = makeEnvironment();
+  const params = { PROJED_MIGRATOR_DATABASE_URL: environment.PROJED_MIGRATOR_DATABASE_URL, PROJED_RELEASE_NOTICE:'{}' };
+  assert.deepEqual(selectManagedJobExecution(['notice'], params, 'node').args,
+    ['scripts/migrate-dev-139-s1.mjs','--profile=managed','--notice-only']);
+  assert.throws(()=>selectManagedJobExecution(['migrate'],params), /Unexpected release notice/);
+  assert.throws(()=>selectManagedJobExecution(['notice'],{}),/missing/);
   assert.deepEqual(selectManagedJobExecution(['binding'], {}, 'node'), {
     mode: 'binding', requiredEnvironment: [], command: null, args: [],
   });
@@ -299,4 +304,25 @@ test('managed Job CLI rejects missing source bundle without echoing credentials'
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /PROJED_MIGRATION_SOURCE_BUNDLE_FILE/u);
   assert.doesNotMatch(result.stderr, /cli-secret|target\.example\.test/u);
+});
+
+test('notice requires the image release and rolls back stale commands without applying schema', async () => {
+  const { runNoticeCommand } = await import('../../../scripts/lib/release-notice-owner.mjs');
+  const manifest = { sourceRevision:'a'.repeat(40), releaseId:'qa-25' };
+  const calls = [];
+  const client = { async query(sql) {
+    calls.push(sql);
+    return { rows:[{ generation:'8' }], rowCount:0 };
+  }};
+  const read = { ...manifest, change:'read' };
+  await assert.rejects(runNoticeCommand(client,manifest,{ ...read,sourceRevision:'b'.repeat(40) }),/INVALID/);
+  await assert.rejects(runNoticeCommand(client,manifest,{ ...read,sql:'unexpected' }),/INVALID/);
+  assert.deepEqual(calls,[]);
+  assert.equal((await runNoticeCommand(client,manifest,read)).generation,8);
+  assert.equal(calls.at(-1),'COMMIT');
+  await assert.rejects(runNoticeCommand(client,manifest,{ ...manifest,change:{
+    action:'cancel',generation:7,eventId:'fb474591-c953-43f7-8d48-8ff125df7eae',
+  } }),/CONFLICT/);
+  assert.equal(calls.at(-1),'ROLLBACK');
+  assert.ok(!calls.some(sql => /CREATE|ALTER|DROP/.test(sql)));
 });

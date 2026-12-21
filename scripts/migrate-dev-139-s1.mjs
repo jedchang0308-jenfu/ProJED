@@ -111,6 +111,11 @@ const migrations = profile.migrations.map(({ version, path }) => {
   return { version, sql: sql.toString('utf8'), checksum };
 });
 
+const noticeOnly = process.argv.includes('--notice-only');
+if (noticeOnly !== Object.hasOwn(process.env,'PROJED_RELEASE_NOTICE') ||
+    (noticeOnly && (!managed || process.argv.slice(2).join(' ') !== '--profile=managed --notice-only'))) {
+  throw Error('Invalid notice invocation');
+}
 let client;
 try {
   if (managed) {
@@ -129,7 +134,7 @@ try {
     throw new Error('Migrator identity mismatch');
   }
   await client.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', ['projed:migration:dev139']);
-  await applySourceMigrations(client, migrations, profile.roles.owner);
+  if (!noticeOnly) await applySourceMigrations(client, migrations, profile.roles.owner);
   let finalLedger;
   if (managed) {
     await client.query('BEGIN');
@@ -150,7 +155,12 @@ try {
       || finalLedger.rows.some(row => !migrations.some(item=>row.version===item.version&&row.checksum===item.checksum))) {
     throw new Error('Final migration ledger mismatch');
   }
-  console.log(JSON.stringify({ status: 'PASS', migrations: migrations.map(({ version, checksum }) => ({ version, checksum })) }));
+  if (noticeOnly) {
+    const { runNoticeCommand } = await import('./lib/release-notice-owner.mjs');
+    const manifest = JSON.parse(readFileSync('http-artifact-manifest.json', 'utf8'));
+    const result = await runNoticeCommand(client, manifest, JSON.parse(process.env.PROJED_RELEASE_NOTICE));
+    console.log(JSON.stringify({ status: 'PASS', ...result }));
+  } else console.log(JSON.stringify({ status: 'PASS', migrations: migrations.map(({ version, checksum }) => ({ version, checksum })) }));
 } catch (error) {
   if (!managed) throw error;
   const code = typeof error === 'object' && error && 'code' in error

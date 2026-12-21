@@ -61,4 +61,6 @@ gcloud.cmd auth print-access-token --quiet | node scripts/plan-dev139-maintenanc
 
 開發 migration 0067_release_notice_v1.sql 建立本站單筆公告。runtime 只能讀公開欄位。scripts/lib/release-notice-owner.mjs 由核實來源及目標的 owner 以原 migrator 連線使用，在同一受控發布取得 noticeGeneration 後，使用 changeNotice 發布、延期或取消。releaseDigest 必須綁定本次不可變發布識別，禁止接收瀏覽器輸入。eventId 另用公開 UUID，延期與取消保留相同識別。競爭或不明結果先由 owner 讀回核對，不以新版本號盲重送。有效期最多 24 小時。過期只撤除提示，維護仍由流量與實際服務判斷。
 
-目前未接通正式 migration manifest、排程或執行器。需先按本站既有模式完成相容 migration、發布工具綁定與回復驗證，先部署可讀公告的版本後才可預告下一次發布。舊 schema 缺表時沿用原服務狀態。
+受控 68→69 升級先在原 68 筆上驗證本版配對映像並保留為相容回復目標，再以同源 managed-jobs 的 migrate 套用第 69 筆。69 之後不得回切不支援該 ledger 的舊映像。若尚無可用的已驗證回復映像，停止遷移。舊 schema 缺表時沿用原服務狀態。首次升級期間舊版不能顯示預告。
+
+沿原 projed-prod-migration 綁定的 managed-jobs 映像，單一模式 notice，環境 PROJED_RELEASE_NOTICE 為 JSON，只有 sourceRevision、releaseId、change 三欄。前兩欄必須等於映像內 http-artifact-manifest.json，change 使用字串 read 讀取 generation 或提供上述操作物件。排程與延期提供 action、generation、eventId、scope、startsAt、expiresAt，取消只提供前三欄。只准在已完成的同源 ledger 經既有身分與鎖執行，不套用任何 DDL。未知結果另核對 /api/service-status 及 Job 回執，不得只憑 generation 推定成功。

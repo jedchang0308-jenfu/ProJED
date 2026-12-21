@@ -5,7 +5,7 @@ import {loadRuntimeConfig,sha256,type RuntimeConfig} from '../../server/config.j
 import {RuntimeDatabase} from '../../server/db.js';
 import {runtimeMigrationPolicy} from '../../server/migrationCompatibility.js';
 
-export async function verifyAiRecoveryPostgres(database:RuntimeDatabase,config:RuntimeConfig,count:61|68){
+export async function verifyAiRecoveryPostgres(database:RuntimeDatabase,config:RuntimeConfig,count:61|69){
   assert.equal(config.env,'disposable');assert.match(config.binding.databaseName,/^dev139_s3_[a-f0-9]{32}$/);
   const expected=config.profile.migrations.map(m=>({version:m.version,checksum:sha256(readFileSync(m.path))}));
   const lease=await database.checkout();
@@ -20,6 +20,6 @@ export async function verifyAiRecoveryPostgres(database:RuntimeDatabase,config:R
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const config=loadRuntimeConfig(),database=new RuntimeDatabase(config);
- try{await verifyAiRecoveryPostgres(database,config,68);console.log(JSON.stringify({status:'PASS',checks:['real-68-ai-enabled-and-disabled-runtime-boundary-readiness']}));}
+ try{await verifyAiRecoveryPostgres(database,config,69);console.log(JSON.stringify({status:'PASS',checks:['real-69-ai-enabled-and-disabled-runtime-boundary-readiness']}));}
  finally{await database.end();}
 }

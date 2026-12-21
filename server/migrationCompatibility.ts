@@ -51,14 +51,18 @@ export function acceptedMigrationLedgers(
   // Stage this binary with AI disabled before the forward schema expansion.
   // It remains the rollback binary afterwards; a pre-AI immutable image is not
   // a supported rollback target for the expanded ledger.
-  if(['ai-disabled','origin-switch-and-ai-disabled'].includes(policy)&&full.length===68&&profile?.length===68
+  // The announcement is optional until the owner appends it. An absent table
+  // never authorizes missing business migrations or an unknown checksum.
+  if(full.length===69&&profile?.length===69
     &&['0060_local_persistent_session_policy_v1','0061_remembered_device_continuity_v1',
       '0060_ai_connections_v1','0061_session_control_empty_context_v1','0062_ai_effect_receipts_v1',
-      '0063_ai_session_continuity_compat_v1','0064_board_scope_and_invite_rotation_v1','0065_recipient_inbox_v1','0066_invitation_letter_v1'].every((version,i)=>full[59+i]?.version===version)
+      '0063_ai_session_continuity_compat_v1','0064_board_scope_and_invite_rotation_v1','0065_recipient_inbox_v1','0066_invitation_letter_v1','0067_release_notice_v1'].every((version,i)=>full[59+i]?.version===version)
     &&full.every((item,i)=>/^[a-f0-9]{64}$/.test(item.checksum)&&profile[i]?.version===item.version
       &&profile[i]?.path===`db/migrations/${item.version}.sql`
       &&config.binding.migrationSha256[profile[i]!.path]===item.checksum)) {
-    return Object.freeze([full,Object.freeze(full.slice(0,61))]);
+    const withoutNotice = Object.freeze(full.slice(0,68));
+    return Object.freeze(['ai-disabled','origin-switch-and-ai-disabled'].includes(policy)
+      ? [full, withoutNotice, Object.freeze(full.slice(0,61))] : [full, withoutNotice]);
   }
   const bound = (full.length === 53 || full.length === 54) && profile?.length === full.length
     && full.every((item, index) => item.version.startsWith(`${String(index + 1).padStart(4, '0')}_`)

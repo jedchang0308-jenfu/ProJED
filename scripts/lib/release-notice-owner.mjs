@@ -1,3 +1,26 @@
+import { createHash } from 'node:crypto';
+
+// This entry runs after the managed job has verified its identity, source
+// checksums, database and complete ledger under the migration advisory lock.
+export async function runNoticeCommand(client, manifest, input) {
+  const {sourceRevision, releaseId} = manifest;
+  if (!/^[0-9a-f]{40}$/.test(sourceRevision ?? '') || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/.test(releaseId ?? '') ||
+      input?.sourceRevision !== sourceRevision || input.releaseId !== releaseId ||
+      Object.keys(input).sort().join(',') !== 'change,releaseId,sourceRevision') throw Error('NOTICE_BINDING_INVALID');
+  const digest = createHash('sha256').update(JSON.stringify([sourceRevision,releaseId])).digest('hex');
+  await client.query('BEGIN');
+  try {
+    await client.query('SET LOCAL ROLE projed_owner_disposable');
+    const generation = input.change === 'read' ? await noticeGeneration(client)
+      : await changeNotice(client, digest, input.change);
+    await client.query('COMMIT');
+    return {releaseId, sourceRevision, generation};
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  }
+}
+
 // Only the owner runner supplies its verified release digest and bound migrator connection.
 // Never accept owner identity or SQL from a public request.
 export async function noticeGeneration(client) {
