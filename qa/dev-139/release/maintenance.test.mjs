@@ -330,3 +330,18 @@ test('65-row installed worker requires complete predecessor profile and cannot r
   delete binding.migrationSha256[S3_MIGRATION_PATHS[64]];
   assert.throws(()=>renderProjedCloudRun(input));
 });
+
+test('66-row installed worker requires complete predecessor profile and cannot replace a current pair',()=>{
+  const f=fixture();
+  const binding=JSON.parse(f.web.template.containers[0].env.find(e=>e.name==='PROJED_RUNTIME_BINDING_JSON').value);
+  binding.migrationSha256=Object.fromEntries(Object.entries(binding.migrationSha256).slice(0,66));
+  binding.profileSha256='77fa27856821bc4592a8360753ce7cc161b4fedfa7e87c297a458748abdd4369';
+  const input={deploymentScope:'candidate',entryStage:'direct',migrationStage:'pre-inbox',
+    sourceRevision:f.base.sourceRevision,releaseId:f.base.releaseId,binding,runtimeImage:f.base.webImage,
+    analysisImage:f.base.analysisImage,jobsImage:image('-jobs','6'),audioBucket:MANAGED_MEETING_AUDIO_BUCKET};
+  assert.ok(renderProjedCloudRun(input).jobs.analysis);
+  assert.throws(()=>renderProjedCloudRun({...input,migrationStage:'current'}));
+  assert.throws(()=>renderProjedCloudRun({...input,binding:{...binding,profileSha256:'0'.repeat(64)}}));
+  delete binding.migrationSha256[S3_MIGRATION_PATHS[65]];
+  assert.throws(()=>renderProjedCloudRun(input));
+});

@@ -46,9 +46,10 @@ async function inspectImage({target,sourceRevision,releaseId,binding,expected}) 
 // against the immutable predecessor Git tree before accepting either proof.
 export function verifyInstalledBaseline(evidence) {
   const binding=evidence.buildProof[0].binding;
-  if(Object.keys(binding.migrationSha256).length!==65)return verifyPairedEvidence(evidence);
-  const paths=S3_MIGRATION_PATHS.slice(0,65);
-  assert.equal(binding.profileSha256,'c0786f1aad997b27248fc19c65b8f07b04cdccebc23a50ef102bbf1e9b6649c9');
+  const count=Object.keys(binding.migrationSha256).length;
+  if(count!==65 && count!==66)return verifyPairedEvidence(evidence);
+  const paths=S3_MIGRATION_PATHS.slice(0,count);
+  assert.equal(binding.profileSha256,count===66?'77fa27856821bc4592a8360753ce7cc161b4fedfa7e87c297a458748abdd4369':'c0786f1aad997b27248fc19c65b8f07b04cdccebc23a50ef102bbf1e9b6649c9');
   assert.match(evidence.sourceRevision,/^[0-9a-f]{40}$/);
   const read=path=>execFileSync('git',['show',evidence.sourceRevision+':'+path]);
   const digest=path=>createHash('sha256').update(read(path)).digest('hex');

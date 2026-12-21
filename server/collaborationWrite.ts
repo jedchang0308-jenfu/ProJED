@@ -540,11 +540,14 @@ export class CollaborationWriteRepository {
       await port.query(`
         INSERT INTO projed_core.board_invites(
           id, tenant_id, project_id, legacy_workspace_id, legacy_board_id,
-          email, invited_by, status, default_role, token_hash, expires_at, external_inviter_principal_id
+          email, invited_by, status, default_role, token_hash, expires_at, external_inviter_principal_id,
+          invitation_sender, invitation_title
         ) VALUES (
           $1::uuid, $2::uuid, $3::uuid, $4, $5, $6, projed_core.current_actor_user_id_v1(),
           'pending', $7, $8, to_timestamp($9::double precision / 1000.0),
-          CASE WHEN $10 THEN current_setting('projed.actor_principal_id') END
+          CASE WHEN $10 THEN current_setting('projed.actor_principal_id') END,
+          (SELECT display_name FROM projed_core.profiles WHERE id=projed_core.current_actor_user_id_v1()),
+          CASE WHEN NOT $10 THEN (SELECT title FROM projed_core.projects WHERE id=$3::uuid) END
         )
       `, [
         id, board.tenantId, board.id, board.legacyWorkspaceId, board.legacyBoardId,
@@ -584,6 +587,40 @@ export class CollaborationWriteRepository {
     return result.rows[0]!.external;
   }
 
+  async inbox(port: ActorQueryPort) {
+    const profile = await currentProfile(port);
+    if (!profile.email) return [];
+    const rows = await port.query<{
+      id:string; sender:string|null; title:string|null; role:string; external:boolean; expires:string;
+    }>(`
+      SELECT i.id::text, i.invitation_sender AS sender, i.invitation_title AS title,
+             i.default_role AS role, i.external_inviter_principal_id IS NOT NULL AS external,
+             floor(extract(epoch FROM i.expires_at)*1000)::bigint::text AS expires
+        FROM projed_core.board_invites i
+       WHERE i.email=$1 AND i.status='pending' AND i.expires_at>clock_timestamp()
+         AND NOT EXISTS (
+           SELECT 1 FROM projed_core.actor_scope_access s
+            WHERE s.local_user_id=projed_core.current_actor_user_id_v1()
+              AND s.tenant_id=i.tenant_id AND s.project_id=i.project_id
+              AND NOT s.active AND s.updated_at>=i.created_at)
+       ORDER BY i.created_at DESC, i.id
+    `, [profile.email.trim().toLowerCase()]);
+    return rows.rows;
+  }
+
+  async decline(port: ActorQueryPort, id: string) {
+    const { invite } = await this.lookupInvite(port, undefined, false, id);
+    if (invite.status !== 'revoked') {
+      const result = await port.query(`
+        UPDATE projed_core.board_invites SET status='revoked', revoked_at=now(), updated_at=now()
+        WHERE id=$1::uuid AND status='pending' AND expires_at>clock_timestamp()
+          AND email=$2
+      `, [invite.id, invite.email]);
+      if (result.rowCount !== 1) invalid('Invitation changed or expired',409);
+    }
+    return !!invite.external_inviter_principal_id;
+  }
+
   private async lookupInvite(port: ActorQueryPort, token: unknown, lock: boolean, recordedInviteId?:string) {
     if(recordedInviteId!==undefined&&!UUID_RE.test(recordedInviteId))invalid('Recorded invite is invalid');
     if (recordedInviteId===undefined&&(typeof token !== 'string' || token.length < 16 || token.length > 512)) invalid('invite token is invalid');
@@ -614,8 +651,8 @@ export class CollaborationWriteRepository {
   }
 
   // Read without an UPDATE lock: recipient RLS allows locking only unexpired pending rows.
-  async inviteStatus(port: ActorQueryPort, token: unknown) {
-    const { invite } = await this.lookupInvite(port, token, false);
+  async inviteStatus(port: ActorQueryPort, token: unknown, inboxId?: string) {
+    const { invite } = await this.lookupInvite(port, token, false, inboxId);
     if (invite.status === 'accepted') {
       const { workspaceId, boardId } = await this.getInvite(port, invite.id);
       return { status: 'accepted', workspaceId, boardId };
@@ -636,8 +673,8 @@ export class CollaborationWriteRepository {
     return { invite, profile, external };
   }
 
-  async externalInvitationForRecipient(port: ActorQueryPort, token: unknown, actor: ServerActorV1) {
-    const { external } = await this.pendingInvite(port, token);
+  async externalInvitationForRecipient(port: ActorQueryPort, token: unknown, actor: ServerActorV1, inboxId?: string) {
+    const { external } = await this.pendingInvite(port, token, inboxId);
     if (actor.principalKind === 'personal' && !external && !await hasEmployeeSession(port, actor)) {
       throw new KernelError('ACCESS_DENIED', 'Contact the owner for an external invitation', 403);
     }
@@ -654,8 +691,8 @@ export class CollaborationWriteRepository {
     return external;
   }
 
-  async acceptInvite(port: ActorQueryPort, token: unknown, actor?: ServerActorV1): Promise<DomainBoardInvite> {
-    const { invite, profile, external } = await this.pendingInvite(port, token);
+  async acceptInvite(port: ActorQueryPort, token: unknown, actor?: ServerActorV1, inboxId?: string): Promise<DomainBoardInvite> {
+    const { invite, profile, external } = await this.pendingInvite(port, token, inboxId);
     if (external) {
       if (!actor?.googleSubject) throw new KernelError('ACCESS_DENIED', 'A verified recipient is required', 403);
       await requireExternalQualification(port, actor, external);

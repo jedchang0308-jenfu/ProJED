@@ -2698,3 +2698,7 @@ Dispatch增加真正唯讀的exact-payload readback RPC；unknown COMMIT不重�
 停用與現行 domain transaction／account 撤銷採同一鎖順序，在交易內 CAS 更新 guard，主站／Quick 舊 Session 無法再用；恢復前進新 revision，舊 Session 不復活。兩種動作均不刪 profile、工作區、看板、任務或本機草稿，不改其他 App 身分。OrgMaster 070 用 verified Session＋exact app-admin 授權並原子保存 command receipt；Email 不當授權鍵，外部已撤銷邀請不因恢復帳號而恢復。
 
 交付順序：先 ProJED 0052 metadata contract，再 OrgMaster 070／前後端；正式部署仍沿各 owner 正常來源及發布入口，未包含在本次來源開發內。未具備契約時管理 API 明確回 unavailable，不能回傳空清單冒充成功。必要驗證使用兩方實際 SQL 的隔離 PostgreSQL，涵蓋未首登帳號、有效非管理員拒絕、跨 owner 私人內容隔離、並行／CAS／重送、主站Quick舊 Session fence、恢復與 rollback；OrgMaster UI／API 沿其原任務記錄，不新增 required gate。零留存、現行 URL／PWA、正式資料及模型啟用狀態不變。
+
+## 收到的邀請（0065）
+
+主站 POST /api/v1/invites:inbox 由綁定的目前工作階段與有效信箱篩選。join、lookup、decline 只接受本站邀請 id，使用同一收件者、撤權、期限與外部資格檢查。清單不傳權杖、信箱或看板內容。新內部邀請附建立時的標題，外部先顯示邀請者與角色。接受後走原權限更新，不自行增權。連結接受仍驗證原始憑證。婉拒使用 revoked 終態，外部通知失敗可按同一 id 重送 withdraw。重生連結不改站內邀請。狀態取決於唯一邀請與 OrgMaster，紅點及選單不寫已讀紀錄。AI 不參與。

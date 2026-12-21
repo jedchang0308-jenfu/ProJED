@@ -1495,6 +1495,22 @@ try {
   assert.equal(httpManagedBoard.title, 'HTTP managed board');
   assert.equal((await collaborationC.updateBoard('ws-b', httpManagedBoard.id, { title: 'HTTP renamed board' })).title, 'HTTP renamed board');
   await collaborationC.deleteBoard('ws-b', httpManagedBoard.id);
+  const recipient = clientFor('qa-e', actorE);
+  const inbox = async () => (await recipient.request<{data:{id:string}[]}>('/api/v1/invites:inbox', {method:'POST',body:{}})).data;
+  const inviteForE = (token:string) => collaborationB.createInvite('ws-b','board-shared',{
+    email:'e@example.invalid',tokenHash:createHash('sha256').update(token).digest('hex'),
+    expiresAt: Date.now()+60_000,defaultRole:'member',
+  });
+  const declined = await inviteForE('dev139-decline-once');
+  const decision = {method:'POST' as const,body:{id:declined.id}};
+  assert.ok((await inbox()).some(i=>i.id===declined.id));
+  await assert.rejects(clientFor('qa-b',actorB).request('/api/v1/invites:decline',decision));
+  await assert.rejects(clientFor('qa-b',actorB).request('/api/v1/invites:join',decision));
+  await assert.rejects(recipient.request('/api/v1/invites:join',{method:'POST',body:{...decision.body,email:'e@example.invalid'}}));
+  await recipient.request('/api/v1/invites:decline',decision);
+  assert.ok(!(await inbox()).some(i=>i.id===declined.id));
+  await assert.rejects(recipient.request('/api/v1/invites:join',decision));
+  await assert.rejects(collaborationE.acceptInvite({token:'dev139-decline-once',userId:actorE.localUserId,email:'e@example.invalid'}));
   const httpInviteToken = 'dev139-http-e-token-0005';
   const httpInvite = await collaborationB.createInvite('ws-b', 'board-shared', {
     email: 'e@example.invalid',
@@ -1516,6 +1532,7 @@ try {
   await assert.rejects(rotate(rotatedToken + '-stale'));
   await assert.rejects(collaborationE.acceptInvite({token: httpInviteToken,
     userId: actorE.localUserId, email: 'e@example.invalid', displayName: 'E'}));
+  assert.equal((await inbox()).filter(i=>i.id===replacement.id).length,1);
   const httpAccepted = await collaborationE.acceptInvite({
     token: rotatedToken,
     userId: actorA.localUserId,
@@ -1523,6 +1540,8 @@ try {
     displayName: 'Forged',
   });
   assert.equal(httpAccepted.defaultRole, 'admin');
+  assert.ok(!(await inbox()).some(i=>i.id===replacement.id));
+  await assert.rejects(recipient.request('/api/v1/invites:join',{method:'POST',body:{id:replacement.id}}));
   assert.equal((await httpB.listBoardMembers('ws-b', 'board-shared'))
     .find(member => member.userId === actorE.localUserId)?.role, 'admin');
   // A migrated membership can already have an inactive scope before its owner removes it.
