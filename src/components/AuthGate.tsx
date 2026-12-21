@@ -15,7 +15,7 @@ import { fromPlatformLaunch } from '../services/platformLogout'
 import React, { useState, useEffect, useRef } from 'react';
 import { APP_BRAND_NAME } from '../constants/brand';
 import { LocalHostLogin, type LocalHostPerson } from './LocalHostLogin';
-import useAuthStore from '../store/useAuthStore';
+import useAuthStore, { expireSession } from '../store/useAuthStore';
 import { runAutoMigration } from '../utils/autoMigration';
 import {
   isEmbeddedAuthBlocked,
@@ -66,8 +66,9 @@ export default function AuthGate({ children }: AuthGateProps) {
       void signInWithGoogle(false, false);
   }, [externalInvite, loading, user, error, sessionCheckUnavailable, signingIn, signInWithGoogle]);
   useEffect(() => {
-    if (isLinkedPortal() && !!user && isHttpBackend) {
-      return watchSignedOut('/api/v1/session')
+    if (isLinkedPortal() && user && isHttpBackend && 'authContextId' in user && typeof user.authContextId === 'string') {
+      const actor = { accountId: user.uid, contextId: user.authContextId };
+      return watchSignedOut('/api/v1/session', () => expireSession(actor));
     }
   }, [user])
   const [rememberDevice, setRememberDevice] = useState(true);

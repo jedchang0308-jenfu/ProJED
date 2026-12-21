@@ -137,6 +137,7 @@ function parseSession(value: unknown): HttpSessionProfile {
   return {
     uid: data.localUserId,
     email: data.email,
+    ...(typeof data.employeeName === 'string' && data.employeeName ? { employeeName: data.employeeName } : {}),
     displayName: data.displayName,
     createdAt: Number(data.createdAt),
     expiresAt: Number(data.expiresAt),

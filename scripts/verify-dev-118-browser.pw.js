@@ -459,7 +459,7 @@ async (page) => {
       localStorage.removeItem(legacyKey);
     }, { currentKey: boardCacheKey(boardA), legacyKey: boardV5Key(boardA) });
     await reloadForTest();
-    await page.locator('[data-app-more-menu="true"] summary').click();
+    await page.locator('.jf-account').click();
     await page.locator('[data-app-more-settings="true"]').click();
     await page.locator('[data-settings-view="true"]').waitFor({ state: 'visible', timeout: 10000 });
     await page.locator('[data-settings-section-tab="calendar"]').click();

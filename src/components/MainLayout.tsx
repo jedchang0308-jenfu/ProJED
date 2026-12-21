@@ -499,8 +499,8 @@ const MainLayout: React.FC<MainLayoutProps> = ({ children, refreshData }) => {
             <span>AI</span>
           </button>
 
-          <AgentSettings />
           <AppMoreMenu
+            agent={<AgentSettings />}
             onRefresh={refresh}
             refreshing={refreshing}
             isRecordsView={isRecordsView}

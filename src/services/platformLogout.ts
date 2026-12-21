@@ -26,11 +26,18 @@ export function fromPlatformLaunch() {
 export function requestPlatformLogout() {
   const portal = pairedPortal()
   if (!portal) return false
-  window.location.assign(portal + '/?action=logout')
+  // Keep the confirmation and its post-logout destination outside the app.
+  const confirmation = window.open('about:blank', '_blank')
+  if (!confirmation) {
+    window.alert('尚未登出。請允許 ProJet 開啟新視窗後，再按一次登出。')
+    return true
+  }
+  confirmation.opener = null
+  confirmation.location.replace(portal + '/?action=logout')
   return true
 }
 
-export function watchSignedOut(path: string) {
+export function watchSignedOut(path: string, onSignedOut: () => void) {
   let pending = false
   const stopAgent = watchAgentStatus()
   const controller = new AbortController()
@@ -39,7 +46,7 @@ export function watchSignedOut(path: string) {
     pending = true
     try {
       const result = await fetch(path, { cache: 'no-store', credentials: 'same-origin', signal: controller.signal })
-      if (result.status === 401 && !controller.signal.aborted) window.location.replace('https://jenfu-platform-prod-9536592944.asia-east1.run.app/login')
+      if (result.status === 401 && !controller.signal.aborted) onSignedOut()
     } catch { /* A network error does not prove logout. */ }
     finally { pending = false }
   }

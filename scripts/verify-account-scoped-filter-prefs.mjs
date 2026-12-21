@@ -1,6 +1,9 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import {execFileSync} from 'node:child_process';
+import {readFileSync} from 'node:fs';
+import {resolve} from 'node:path';
 
+// Run the versioned storage, migration and remote sync cases. Any failing case exits nonzero.
+execFileSync(process.execPath,['--import','tsx','scripts/verify-dev-118-task-filter-migration.ts'],{stdio:'inherit'});
 const read = (file) => readFileSync(resolve(file), 'utf8');
 const source = {
   storage: read('src/features/taskFilters/storage.ts'),
@@ -10,6 +13,7 @@ const source = {
   taskFilterStore: read('src/store/useTaskFilterStore.ts'),
   preferenceRepository: read('src/features/taskFilters/preferenceRepository.ts'),
   app: read('src/App.tsx'),
+  workbenchStorage: read('src/features/taskWorkbench/filterPreferences.ts'),
   workbenchPrefs: read('src/features/taskWorkbench/preferences.ts'),
   workbenchPanel: read('src/components/TaskWorkbenchPanel.tsx'),
   workbenchCommands: read('src/components/taskWorkbenchPanelCommands.ts'),
@@ -26,8 +30,10 @@ const checks = [
   [
     'board filter cache and journal use exact account-board migration keys',
     source.accountStorage.includes('getAccountBoardScopedStorageKey') &&
-      source.storage.includes("BOARD_TASK_FILTER_CACHE_STORAGE_KEY = 'projed-task-filters:v5'") &&
-      source.storage.includes("BOARD_TASK_FILTER_PENDING_STORAGE_KEY = 'projed-task-filter-pending:v5'") &&
+      source.storage.includes("LEGACY_BOARD_TASK_FILTER_CACHE_V5_STORAGE_KEY = 'projed-task-filters:v5'") &&
+      source.storage.includes("BOARD_TASK_FILTER_CACHE_STORAGE_KEY = 'projed-task-filters:v6'") &&
+      source.storage.includes("LEGACY_BOARD_TASK_FILTER_PENDING_V5_STORAGE_KEY = 'projed-task-filter-pending:v5'") &&
+      source.storage.includes("BOARD_TASK_FILTER_PENDING_STORAGE_KEY = 'projed-task-filter-pending:v6'") &&
       source.storage.includes("LEGACY_BOARD_TASK_FILTER_CACHE_STORAGE_KEY = 'projed-task-filters:v4'") &&
       source.storage.includes('getAccountBoardScopedStorageKey(BOARD_TASK_FILTER_CACHE_STORAGE_KEY, accountId, boardId)') &&
       source.storage.includes('getAccountBoardScopedStorageKey(BOARD_TASK_FILTER_PENDING_STORAGE_KEY, accountId, boardId)') &&
@@ -37,8 +43,8 @@ const checks = [
   [
     'legacy board filters are discarded only after display readback and migration marker',
     source.storage.includes('extractLegacyDisplaySettings') &&
-      source.storage.includes('if (!writeStorageJson(targetDisplayKey, payload)) return false') &&
-      source.storage.includes('readback?.version !== TASK_DISPLAY_SETTINGS_VERSION') &&
+      source.storage.includes('if (!writeStorageJson(displayKey(accountId), payload)) return false') &&
+      source.storage.includes('readback?.version !== 4 || !sameCanonical(normalizeTaskDisplaySettings(readback.displaySettings), displaySettings)') &&
       source.storage.includes('BOARD_TASK_FILTER_MIGRATION_MARKER_KEY') &&
       source.storage.includes('legacyCandidates.forEach'),
   ],
@@ -49,24 +55,30 @@ const checks = [
       !source.tagStore.includes('selectedTagIds:') &&
       source.taskFilterStore.includes('activateScope: async (accountId, boardId)') &&
       source.app.includes('useBoardStore.getState().hydrateTaskDisplayPrefs()') &&
-      source.app.includes('useTaskFilterStore.getState().activateScope(userId, activeBoardId)'),
+      source.app.includes('visibleFilterBoard(userId, loadedAccount, workspaces, activeWorkspaceId, activeBoardId)') &&
+      source.app.includes('useTaskFilterStore.getState().activateScope(userId, filterBoardId)'),
   ],
   [
-    'workbench panel stays account-scoped and filters use v5 without cloud coupling',
+    'workbench panel stays account-scoped and filters use v6 without cloud coupling',
     source.workbenchPrefs.includes("TASK_WORKBENCH_PANEL_PREFS_KEY = 'projed-task-workbench-panel:v2'") &&
-      source.workbenchPrefs.includes("TASK_WORKBENCH_FILTER_PREFS_KEY = 'projed-task-workbench-filters:v5'") &&
+      source.workbenchPrefs.includes("LEGACY_TASK_WORKBENCH_FILTER_PREFS_V5_KEY = 'projed-task-workbench-filters:v5'") &&
+      source.workbenchPrefs.includes("TASK_WORKBENCH_FILTER_PREFS_KEY = 'projed-task-workbench-filters:v6'") &&
       source.workbenchPrefs.includes('getAccountScopedStorageKey') &&
       source.workbenchPanel.includes('useAuthStore(state => state.user?.uid ?? null)') &&
-      source.workbenchPanel.includes('writeTaskWorkbenchFilterPrefs') &&
+      source.workbenchPanel.includes('saveWorkbenchBoardFilters(accountId, boardId, filters)') &&
+      source.workbenchStorage.includes('getAccountBoardScopedStorageKey(WORKBENCH_BOARD_FILTER_KEY, accountId, boardId)') &&
+      !source.workbenchStorage.includes('taskFilterPreferenceService') &&
       source.workbenchCommands.includes('useAuthStore.getState().user?.uid') &&
       !source.workbenchPrefs.includes('taskFilterPreferenceService'),
   ],
   [
-    'workbench v1-v3 filters reset while selected board survives verified migration',
+    'legacy workbench filters migrate while selected board survives verified migration',
     source.workbenchPrefs.includes('LEGACY_TASK_WORKBENCH_FILTER_PREFS_V2_KEY') &&
-      source.workbenchPrefs.includes('selectedBoardId: typeof legacy.selectedBoardId') &&
-      source.workbenchPrefs.includes('filtersByBoardId: Object.entries') &&
-      source.workbenchPrefs.includes('readback?.version === BOARD_TASK_FILTER_PREFS_VERSION') &&
+      source.workbenchPrefs.includes('selectedBoardId: typeof legacyRecord.selectedBoardId') &&
+      source.workbenchPrefs.includes('filtersByBoardId: migratedFilters') &&
+      source.workbenchPrefs.includes('decodeEnvelope(readStorageJson<unknown>(scopedKey), 6)') &&
+      source.workbenchPrefs.includes('readback.selectedBoardId === migrated.selectedBoardId') &&
+      source.workbenchPrefs.includes('JSON.stringify(readback.filtersByBoardId) === JSON.stringify(migrated.filtersByBoardId)') &&
       source.workbenchPrefs.includes('legacyCandidates.forEach'),
   ],
   [

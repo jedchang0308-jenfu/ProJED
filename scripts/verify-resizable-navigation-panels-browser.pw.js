@@ -389,6 +389,7 @@ async (page) => {
       openPreferenceVersion: 1,
     }));
   }, { adminWorkbenchKey });
+  await page.locator('.jf-account').click();
   await page.getByRole('button', { name: '登出' }).click();
   await page.getByRole('button', { name: /本機測試管理員/ }).click();
   await page.getByRole('button', { name: /使用固定測試環境/ }).click();

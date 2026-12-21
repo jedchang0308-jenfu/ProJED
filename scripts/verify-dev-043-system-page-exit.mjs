@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const files = {
+  account: 'src/components/account-menu.tsx',
   mainLayout: 'src/components/MainLayout.tsx',
   sidebar: 'src/components/Sidebar.tsx',
   appMoreMenu: 'src/components/AppMoreMenu.tsx',
@@ -40,21 +41,21 @@ assert(
 );
 
 assert(
-  'Overflow menu exposes Settings and Records routes with active return behavior',
-  source.appMoreMenu.includes('data-app-more-settings="true"') &&
+  'Account and overflow menus expose Settings and Records routes with active return behavior',
+  source.account.includes('data-app-more-settings="true"') &&
     source.appMoreMenu.includes('data-app-more-records="true"') &&
     source.appMoreMenu.includes("title={isRecordsView ? '回到看板' : '紀錄庫'}") &&
-    source.appMoreMenu.includes("title={isSettingsScopeView ? '回到看板' : '設定'}") &&
+    source.appMoreMenu.includes("settingsTitle={isSettingsScopeView ? '回到看板' : '設定'}") &&
     source.mainLayout.includes("const nextView = isRecordsView ? (activeBoard ? 'board' : 'home') : 'records';") &&
     source.mainLayout.includes("const nextView = isSettingsScopeView ? (activeBoard ? 'board' : 'home') : 'settings';") &&
     source.mainLayout.includes('void guardRecordDraft('),
 );
 
 assert(
-  'Account identity and sign-out action live in the overflow menu, not the workspace sidebar',
-  source.appMoreMenu.includes('data-app-more-account="true"') &&
-    source.appMoreMenu.includes('data-app-more-sign-out="true"') &&
-    source.appMoreMenu.includes('currentUser?.email') &&
+  'Account identity and sign-out action live in the account menu, not the workspace sidebar',
+  source.account.includes('data-app-more-account="true"') &&
+    source.account.includes('data-app-more-sign-out="true"') &&
+    source.appMoreMenu.includes('currentUser.email') &&
     source.appMoreMenu.includes('signOut()') &&
     !source.sidebar.includes('data-sidebar-settings-button="true"') &&
     !source.sidebar.includes('data-sidebar-records-button="true"') &&
