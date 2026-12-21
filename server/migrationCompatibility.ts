@@ -19,6 +19,19 @@ export function acceptedMigrationLedgers(
 ): readonly (readonly ExpectedMigration[])[] {
   const full = Object.freeze(expected.map(item => Object.freeze({ ...item })));
   const profile = config.profile.migrations;
+  // Forward recovery for this exact additive schema only. Older writers
+  // omit link_version (default 0); the DB owns pruning in both versions.
+  if (full.length === 65 && profile.length === 65
+      && full[64]?.version === '0063_ai_session_continuity_compat_v1'
+      && (policy === 'strict' || policy === 'origin-switch-disabled')
+      && full.every(({version,checksum},i) => /^[a-f0-9]{64}$/u.test(checksum)
+        && profile[i]?.version === version && profile[i]?.path === `db/migrations/${version}.sql`
+        && config.binding.migrationSha256[profile[i]!.path] === checksum)) {
+    return Object.freeze([full, Object.freeze([...full, Object.freeze({
+      version:'0064_board_scope_and_invite_rotation_v1',
+      checksum:'fd5f8401993f58d165ab73abdf6904bdf256248e6e97bba15e1a3311ef073fb9',
+    })])]);
+  }
   // Stage this binary with AI disabled before the forward schema expansion.
   // It remains the rollback binary afterwards; a pre-AI immutable image is not
   // a supported rollback target for the expanded ledger.
