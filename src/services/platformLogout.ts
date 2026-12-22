@@ -1,3 +1,5 @@
+import { parseSession } from './httpApi/sessionAdapter'
+
 // Only paired portal origins may receive this navigation. GET never ends a session.
 function pairedPortal() {
   const origin = window.location.origin
@@ -52,30 +54,59 @@ export async function requestPlatformLogout(accountId: string, contextId: string
   }
 }
 
-export function watchSignedOut(path: string, onSignedOut: () => void) {
-  let pending = false
-  const stopAgent = watchAgentStatus()
-  const controller = new AbortController()
-  const verify = async () => {
-    if (document.hidden || pending) return
-    pending = true
-    try {
-      const result = await fetch(path, { cache: 'no-store', credentials: 'same-origin', signal: controller.signal })
-      if (result.status === 401 && !controller.signal.aborted) onSignedOut()
-    } catch { /* A network error does not prove logout. */ }
-    finally { pending = false }
+type SessionBinding = Readonly<{accountId: string; contextId: string}>
+export function watchSignedOut(path: string, onSignedOut: () => void, bound?: SessionBinding | (() => SessionBinding | null)) {
+  // Quick already owns its agent listener and can change accounts without remounting.
+  const stopAgent = typeof bound === 'function' ? () => {} : watchAgentStatus()
+  let flight: AbortController | undefined
+  let offline = window.navigator?.onLine === false
+  let frozen = false
+  const cancel = () => {
+    flight?.abort()
+    flight = undefined
   }
+  const verify = async () => {
+    if (document.hidden || frozen || offline || flight) return
+    const actor = typeof bound === 'function' ? bound() : bound
+    if (actor === null) return
+    const request = new AbortController()
+    flight = request
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(12000)])
+    try {
+      const result = await fetch(path, {
+        cache: 'no-store', credentials: 'same-origin', redirect: 'error', signal,
+        headers: { 'x-jenfu-session-probe': 'v1' },
+      })
+      // A different account in another tab also returns 200. Never adopt it in the old editor.
+      const session = actor && result.status === 200 ? parseSession(await result.json()) : undefined
+      if (signal.aborted || document.hidden || (typeof bound === 'function' && actor !== bound())) return
+      if (result.status === 401 || (session && actor && (session.uid !== actor.accountId ||
+          session.authContextId !== actor.contextId))) onSignedOut()
+    } catch { /* A network error does not prove logout. */ }
+    finally { if (flight === request) flight = undefined }
+  }
+  const visibility = () => document.hidden ? cancel() : void verify()
+  const disconnect = () => { offline = true; cancel() }
+  const reconnect = () => { offline = false; void verify() }
+  const hide = () => { frozen = true; cancel() }
+  const show = () => { frozen = false; void verify() }
   const timer = window.setInterval(verify, 15000)
   window.addEventListener('focus', verify)
-  window.addEventListener('pageshow', verify)
-  document.addEventListener('visibilitychange', verify)
+  window.addEventListener('pagehide', hide)
+  window.addEventListener('pageshow', show)
+  window.addEventListener('offline', disconnect)
+  window.addEventListener('online', reconnect)
+  document.addEventListener('visibilitychange', visibility)
   return () => {
     window.clearInterval(timer)
     stopAgent()
-    controller.abort()
+    cancel()
     window.removeEventListener('focus', verify)
-    window.removeEventListener('pageshow', verify)
-    document.removeEventListener('visibilitychange', verify)
+    window.removeEventListener('pagehide', hide)
+    window.removeEventListener('pageshow', show)
+    window.removeEventListener('offline', disconnect)
+    window.removeEventListener('online', reconnect)
+    document.removeEventListener('visibilitychange', visibility)
   }
 }
 

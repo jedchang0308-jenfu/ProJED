@@ -159,7 +159,7 @@ async function readBoundedAudio(response: Response, mime: string): Promise<Blob>
   return new Blob([buffer], { type: mime });
 }
 
-async function parseJson(response: Response): Promise<unknown> {
+async function parseJson(response: Response, signal?: AbortSignal, assertCurrent?: () => void): Promise<unknown> {
   if (response.status === 503) {
     const body = await response.clone().text();
     let maintenance = body === 'ProJED maintenance';
@@ -169,6 +169,8 @@ async function parseJson(response: Response): Promise<unknown> {
     if (maintenance) {
       const seconds = Number(response.headers.get('retry-after'));
       const retry = Number.isSafeInteger(seconds) && seconds > 0 ? seconds * 1000 : 60000;
+      signal?.throwIfAborted();
+      assertCurrent?.();
       noticeMaintenance(retry);
       throw new HttpApiError('SERVICE_MAINTENANCE', 503, null, true, retry);
     }
@@ -449,7 +451,10 @@ export class HttpApiClient {
     if (initialIndex) headers.set('x-projed-include-workspaces', '1');
     const initialRevision = this.bindingRevision;
     const expectedActor = options.expectedActor ?? (sessionLookup ? null : this.expectedActor);
-    const bindingChanged = () => (!sessionLookup || expectedActor !== null) && this.bindingRevision !== initialRevision;
+    // Bound recovery reads confirm an existing actor without refreshing local persistence.
+    if (sessionLookup && (expectedActor || this.expectedActor)) headers.set('x-jenfu-session-probe', 'v1');
+    // An unbound identity GET may not outlive a logout or a new actor either.
+    const bindingChanged = () => this.bindingRevision !== initialRevision;
     if (expectedActor) {
       headers.set('x-projed-expected-account-id', expectedActor.accountId);
       headers.set('x-projed-expected-context-id', expectedActor.contextId);
@@ -475,10 +480,13 @@ export class HttpApiClient {
             credentials: 'same-origin', cache: 'no-store', redirect: 'error',
           });
         } catch (error) {
+          assertBinding();
           return requestFailure(error);
         }
       };
+      const readSignal = method === 'GET' ? options.signal : undefined;
       let response = await fetchResponse();
+      readSignal?.throwIfAborted();
       if (!bindingChanged() && method === 'GET' && response.status === 429) {
         const delay = rateLimitDelay(response);
         if (delay <= 1500) {
@@ -496,7 +504,8 @@ export class HttpApiClient {
         throw new HttpApiError('REQUEST_THROTTLED', 429, response.headers.get('x-request-id'), true);
       }
       if (response.status === 204 && !decode) return undefined as T;
-      const payload = response.status === 204 ? undefined : await parseJson(response);
+      const payload = response.status === 204 ? undefined : await parseJson(response, readSignal, assertBinding);
+      readSignal?.throwIfAborted();
       assertBinding();
       if (!response.ok) return this.rejectForActor(errorFromResponse(response, payload), expectedActor);
       return decode ? decode(payload, response.headers.get('x-request-id')) : payload as T;

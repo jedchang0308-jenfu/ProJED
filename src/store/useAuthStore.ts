@@ -54,27 +54,31 @@ const useAuthStore = create<AuthStore>((set, get) => ({
   },
   
   signOut: async () => {
-    ++authGeneration;
+    const generation = ++authGeneration;
     clearLoginAttempt();
     const currentUserId = useAuthStore.getState().user?.uid;
     try {
       if (currentUserId && isHttpBackend) markRecordSessionLogout(currentUserId);
       set({ loading: true, signingIn: false, error: null });
       if (currentUserId) await clearMeetingDraftRecoveryForUser(currentUserId);
+      if (authGeneration !== generation) return;
       await authService.signOut();
-      set({ user: null, loading: false });
+      if (authGeneration === generation) set({ user: null, loading: false });
     } catch (error: any) {
+      if (authGeneration !== generation) return;
       if (currentUserId && isHttpBackend) cancelRecordSessionLogout(currentUserId);
       set({ error: error.message, loading: false });
     }
   },
 
   updateDisplayName: async (displayName) => {
+    const generation = authGeneration;
     try {
       set({ error: null });
       const user = await authService.updateDisplayName(displayName);
-      set({ user });
+      if (authGeneration === generation) set({ user });
     } catch (error: any) {
+      if (authGeneration !== generation) return;
       const message = error?.message || '顯示名稱儲存失敗。';
       set({ error: message });
       throw new Error(message);
@@ -85,9 +89,9 @@ const useAuthStore = create<AuthStore>((set, get) => ({
 export function expireSession(actor: HttpExpectedActor) {
   const user = useAuthStore.getState().user;
   if (!user || user.uid !== actor.accountId || !('authContextId' in user) || user.authContextId !== actor.contextId) return;
+  if (!httpApiClient.clearExpectedActor(actor)) return;
   ++authGeneration;
   clearLoginAttempt();
-  httpApiClient.clearExpectedActor(actor);
   useAuthStore.setState({ user: null, loading: false, signingIn: false, error: '登入已失效，請重新登入。' });
 }
 

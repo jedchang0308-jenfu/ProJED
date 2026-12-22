@@ -161,6 +161,48 @@ test('temporary Session failure preserves the currently bound account until a ve
   assert.equal(client.getExpectedActor(), null);
 });
 
+test('A07 profile update cannot adopt an unrelated account or session', async () => {
+  for (const [account,context] of [['b','new'],['a','other']]) {
+    const client = new HttpApiClient(async () => Response.json({data:{localUserId:account,authContextId:context,
+      entry:'main',email:null,displayName:null,createdAt:1,expiresAt:future}}));
+    const previous = {accountId:'a',contextId:'old'};
+    client.bindExpectedActor(previous);
+    await assert.rejects(createHttpSessionAdapter(client).updateDisplayName('new name'),{code:'ACTOR_CHANGED'});
+    assert.deepEqual(client.getExpectedActor(),previous);
+  }
+});
+
+test('A07 late logout success and denial leave a new binding untouched', async () => {
+  for (const status of [200,401,403,503]) {
+    let finish!: (response:Response) => void;
+    const client = new HttpApiClient(async () => new Promise<Response>(resolve => { finish = resolve; }));
+    client.bindExpectedActor({accountId:'a',contextId:'old'});
+    const late = createHttpSessionAdapter(client).logout();
+    const next = {accountId:'b',contextId:'new'};
+    client.bindExpectedActor(next);
+    finish(Response.json(status === 200 ? {data:null} : {error:{code:'ACTOR_INVALID'}},{status}));
+    await assert.rejects(late,{ code:'ACTOR_CHANGED' });
+    assert.deepEqual(client.getExpectedActor(),next);
+  }
+});
+
+test('A07 an unbound session read cannot reverse revocation or clear a new browser identity', async () => {
+  const old = {accountId:'a',contextId:'old'};
+  const current = {accountId:'b',contextId:'new'};
+  for (const next of [null, current]) for (const status of [200,401,403,503]) {
+    let finish!: (r:Response) => void;
+    const client = new HttpApiClient(async () => new Promise<Response>(resolve => { finish = resolve; }));
+    client.bindExpectedActor(old);
+    const late = createHttpSessionAdapter(client).getSession();
+    client.clearExpectedActor(old);
+    if (next) client.bindExpectedActor(next);
+    finish(Response.json(status === 200 ? {data:{localUserId:'a',authContextId:'old',entry:'main',email:null,
+      displayName:null,createdAt:1,expiresAt:future}} : {error:{code:'ACTOR_INVALID'}},{status}));
+    await assert.rejects(late,{ code:'ACTOR_CHANGED' });
+    assert.deepEqual(client.getExpectedActor(),next);
+  }
+});
+
 test('late Session success or denial cannot replace the current account binding', async () => {
   const profile = (id: string) => Response.json({ data: { localUserId: id, email: null, displayName: null,
     createdAt: 1, expiresAt: future, authContextId: 'session-' + id, entry: 'main' } });
@@ -312,7 +354,9 @@ test('login URL and return path reject cross-client, duplicate, extra, malformed
       return Response.json({ data: { authorizationUrl: authorizationUrl() } });
     }));
     await assert.rejects(adapter.startLogin('main', 'https://evil.example.test/'), /HTTP_API_INVALID_LOGIN_RETURN_PATH/);
-    await assert.rejects(adapter.startLogin('main', '//evil.example.test/'), /HTTP_API_INVALID_LOGIN_RETURN_PATH/);
+    for (const path of ['//evil.example.test/', '/%2Fevil.example.test/', '/a/../api/auth/jenfu-sso/callback', '/%61pi/v1/session', '/%5Cevil.invalid']) {
+      await assert.rejects(adapter.startLogin('main', path), /HTTP_API_INVALID_LOGIN_RETURN_PATH/);
+    }
     assert.equal(requests, 0);
   } finally {
     restoreWindow();

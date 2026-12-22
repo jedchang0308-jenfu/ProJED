@@ -22,6 +22,7 @@ import {
 } from '../utils/taskNoteRichContent';
 import { toast } from '../store/useToastStore';
 import { isPrimaryPointerActivation } from '../interactions/pointerActivation';
+import { watchWrites, writesPaused } from '../services/httpApi/serviceAvailability';
 import { dataBackend, nodeService } from '../services/dataBackend';
 import { isTaskWorkbenchUnplacedTask, readTaskWorkbenchUnplacedTasks } from '../features/taskWorkbench/placement';
 import { supabaseTaskWorkbenchUnplacedService } from '../services/supabase/taskWorkbenchUnplacedService';
@@ -301,6 +302,7 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
   const pendingTitleEditNodeId = useBoardStore((state) => state.pendingTitleEditNodeId);
   const pendingTitleEditInitialValue = useBoardStore((state) => state.pendingTitleEditInitialValue);
   const setPendingTitleEditNodeId = useBoardStore((state) => state.setPendingTitleEditNodeId);
+  const savingPaused = React.useSyncExternalStore(watchWrites, writesPaused, writesPaused) && dataBackend === 'http';
   const [size, setSize] = React.useState(readSavedSize);
   const [minimumModalSize, setMinimumModalSize] = React.useState(getMinimumModalSize);
   const [maximumModalSize, setMaximumModalSize] = React.useState(getMaximumModalSize);
@@ -1045,6 +1047,8 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
   }, [canAssignTask, canEditTask, canSaveNoteDraft, getNodeLockStatus, nodeId, ownsLiveTask]);
 
   const savePendingTaskDetails = React.useCallback((onlyFailed = false, retryKeys?: Set<string>, canonicalOverride?: TaskNode) => {
+    if (dataBackend === 'http' && writesPaused() && (Object.keys(fieldEditRef.current.draft).length ||
+        noteEditRef.current.draft || Object.keys(failedUpdatesRef.current).length)) return 'blocked' as const;
     if (!validateDraft(canonicalOverride)) return 'blocked' as const;
     const current = fieldEditRef.current;
     const updates = Object.fromEntries(Object.entries(current.draft).filter(([key]) => (
@@ -1092,6 +1096,7 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
   }, [nodeId, persistNoteDraft, persistTaskUpdates, validateDraft]);
 
   const retryFailedSave = React.useCallback(() => {
+    if (dataBackend === 'http' && writesPaused()) return;
     if (composingRef.current || compositionFlushPendingRef.current) {
       deferredIntentRef.current = 'retry';
       return;
@@ -1211,6 +1216,7 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
   }, [isDiscarding, node, nodeId, ownsLiveTask, savePendingTaskDetails, settlePersistence]);
 
   const handleSaveDetails = React.useCallback(() => {
+    if (dataBackend === 'http' && writesPaused()) return;
     if (composingRef.current || compositionFlushPendingRef.current) {
       deferredIntentRef.current = 'save';
       return;
@@ -1891,7 +1897,7 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
           <div className="relative col-start-3 row-start-1 flex shrink-0 items-center gap-1">
             {taskDetailsHasLocalChanges && !showRecoveryPanel && canPersistTask && (
               <button type="button" data-task-details-save="true" aria-label="儲存任務"
-                disabled={submissionPending} onClick={handleSaveDetails}
+                disabled={submissionPending || savingPaused} onClick={handleSaveDetails}
                 className="h-9 rounded-lg bg-indigo-600 px-2 text-sm font-medium text-white disabled:opacity-50">
                 儲存
               </button>
@@ -1941,7 +1947,7 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
             </div>
             <div className="flex shrink-0 flex-wrap items-center gap-1.5">
               {showSaveRecovery && !hasSaveConflict && (
-                <button type="button" onClick={retryFailedSave} disabled={submissionPending}
+                <button type="button" onClick={retryFailedSave} disabled={submissionPending || savingPaused}
                   data-task-details-save-retry="true" aria-describedby="task-details-save-recovery"
                   className="inline-flex items-center gap-2 rounded-md bg-primary-700 px-3 py-2 text-sm font-semibold text-white hover:bg-primary-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-700 disabled:opacity-60">
                   {isClosePending ? <LoaderCircle size={15} className="animate-spin" aria-hidden="true" />

@@ -54,3 +54,27 @@ test('local shared-origin Quick uses Main entry and rejects a foreign return URL
   });
   assert.deepEqual(await run(), [{ entry: 'main', returnPath: '/quick-task/?local=1' }]);
 });
+
+test('A06 Quick starts one handoff for rapid login and account-choice clicks', async () => {
+  const run = withLocation('http://localhost:4173',async assigned => {
+    const callback = 'http://localhost:4173/quick-task/';
+    await Promise.all([startQuickGoogleSignIn(callback),startQuickGoogleSignIn(callback,false,true)]);
+    await startQuickGoogleSignIn(callback);
+    assert.equal(assigned.length,1);
+  });
+  assert.deepEqual(await run(),[{entry:'main',returnPath:'/quick-task/'}]);
+});
+
+test('A06 failed Quick handoff stays put until a new manual request', async () => {
+  const run = withLocation('http://localhost:4173',async assigned => {
+    const callback = 'http://localhost:4173/quick-task/';
+    const original = httpSessionService.startLogin;
+    httpSessionService.startLogin = async () => { throw Error('offline'); };
+    await assert.rejects(startQuickGoogleSignIn(callback),/offline/);
+    assert.deepEqual(assigned,[]);
+    httpSessionService.startLogin=original;
+    await startQuickGoogleSignIn(callback);
+    assert.equal(assigned.length,1);
+  });
+  await run();
+});

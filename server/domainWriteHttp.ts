@@ -104,7 +104,7 @@ function isWriteShape(rawUrl: string | undefined): boolean {
 }
 
 function errorResult(
-  error: unknown, requestId: string, operation: DomainWriteOperation['kind'], started: number,
+  error: unknown, requestId: string, operation: DomainWriteOperation['kind'], started: number, refusedBeforeWrite: boolean,
 ): DomainWriteHttpResult {
   const taskDetailsWrite = operation === 'task-update' || operation === 'task-notes';
   const kernelError = taskDetailsWrite ? asDatabaseTimeoutError(error) : asKernelError(error);
@@ -123,6 +123,7 @@ function errorResult(
     body: {
       error: {
         code: kernelError.code,
+        ...(refusedBeforeWrite && kernelError.code === 'IDENTITY_STATE_UNAVAILABLE' && { details: { notDispatched: true } }),
         ...(details && { details }),
         requestId,
         retryable: kernelError.httpStatus === 429 || kernelError.httpStatus >= 500,
@@ -210,8 +211,10 @@ export function createDomainWriteHttpDispatcher(
       return { matched: true, status: 403, body: { error: { code: 'ACCESS_DENIED', requestId, retryable: false } } };
     }
     const started = performance.now();
+    let actorResolved = false;
     try {
       const actor = await resolveActor(request);
+      actorResolved = true;
       assertExpectedActor(request, actor);
       const body = request.method === 'DELETE' ? {} : await readJsonBody(request);
       const data = await runActorTransaction(database, config, actor, async (port) => {
@@ -247,7 +250,7 @@ export function createDomainWriteHttpDispatcher(
       });
       return { matched: true, status: operation.kind.endsWith('create') ? 201 : 200, body: { data: data ?? null } };
     } catch (error) {
-      return errorResult(error, requestId, operation.kind, started);
+      return errorResult(error, requestId, operation.kind, started, !actorResolved);
     }
   };
 }

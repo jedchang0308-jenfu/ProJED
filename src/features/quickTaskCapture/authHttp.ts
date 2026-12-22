@@ -4,6 +4,7 @@ import { HttpApiError } from '../../services/httpApi/httpApiClient';
 import { isQuickProductionOrigin } from './origins';
 import { getQuickAuthContext, saveQuickAuthContext } from './outbox';
 import type { QuickAuthContext } from './model';
+import { watchSignedOut } from '../../services/platformLogout';
 import { installForegroundSessionRenewal } from '../../services/httpApi/foregroundSession';
 
 export type VerifiedQuickAuthSnapshot = QuickAuthSnapshot & {
@@ -281,20 +282,35 @@ export const signOutQuickSession = async () => {
   await httpSessionService.logout();
 };
 
+// Login, account selection and recovery share the same native transaction cookie.
+const loginAttempts = new WeakMap<Window, AbortSignal>();
 export const startQuickGoogleSignIn = async (redirectTo: string, rememberDevice = false, accountSelection = false) => {
   const origin = window.location.origin;
   const target = new URL(redirectTo, origin);
   if (target.origin !== origin || target.hash) throw new Error('LOGIN_RETURN_PATH_INVALID');
   const returnPath = `${target.pathname}${target.search}`;
   const entry = isQuickProductionOrigin(origin) ? 'quick' : 'main';
-  const authorizationUrl = await httpSessionService.startLogin(entry, returnPath, undefined, rememberDevice, accountSelection);
-  window.location.assign(authorizationUrl);
+  const page = window;
+  const existing = loginAttempts.get(page);
+  if (existing && !existing.aborted) return;
+  const controller = new AbortController();
+  const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)]);
+  loginAttempts.set(page, signal);
+  page.addEventListener?.('pagehide', () => controller.abort(), {once:true, signal});
+  try {
+    const authorizationUrl = await httpSessionService.startLogin(entry, returnPath, signal, rememberDevice, accountSelection);
+    signal.throwIfAborted();
+    page.location.assign(authorizationUrl);
+  } catch (error) {
+    controller.abort();
+    throw error;
+  }
 };
 export const completeQuickOAuthCallback = async () => undefined;
 export const consumeQuickOAuthClaimIntent = () => null;
 export const subscribeQuickAuth = async (onChange: (snapshot: QuickAuthSnapshot | null) => void) => {
   let active = true;
-  const unsubscribeFailure = httpApiClient.subscribeSessionFailure(actor => {
+  const rejectActor = (actor: {accountId:string;contextId:string}) => {
     const expected = getQuickAuthSnapshot();
     if (!expected || expected.accountId !== actor.accountId || expected.accessToken !== sessionIdentity(actor.contextId)) return;
     const revision = sessionLoadRevision;
@@ -307,7 +323,12 @@ export const subscribeQuickAuth = async (onChange: (snapshot: QuickAuthSnapshot 
       await rejectSession(observed?.sessionId === expected.accessToken ? observed : undefined);
       if (active && locallyStopped) onChange(null);
     })();
-  });
+  };
+  const unsubscribeFailure = httpApiClient.subscribeSessionFailure(rejectActor);
+  const stopWatch = watchSignedOut('/api/v1/session', () => {
+    const actor = httpApiClient.getExpectedActor();
+    if (actor) rejectActor(actor);
+  }, httpApiClient.getExpectedActor);
   const stop = installForegroundSessionRenewal(async signal => {
     const expected = getQuickAuthSnapshot();
     if (!rememberedDevice || !expected || !httpSessionService.deviceRenewalDue()) return false;
@@ -329,5 +350,5 @@ export const subscribeQuickAuth = async (onChange: (snapshot: QuickAuthSnapshot 
       if (renewing === pending) renewing = undefined;
     }
   });
-  return { unsubscribe: () => { active = false; unsubscribeFailure(); stop(); } };
+  return { unsubscribe: () => { active = false; unsubscribeFailure(); stopWatch(); stop(); } };
 };

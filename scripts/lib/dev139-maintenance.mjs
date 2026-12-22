@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { LEGACY_ENTRY_ORIGINS } from './dev139-legacy-entry-plan.mjs';
 import { isDeepStrictEqual as equal } from 'node:util';
 import { CLOUD_RUN_TARGET as c, renderProjedCloudRun } from './dev139-cloud-run-plan.mjs';
@@ -18,6 +19,82 @@ const check = ['node', 'dist-server/server/meetingAsrJob.js', '--check-only'];
 const copy = globalThis.structuredClone;
 const traffic = (revision, tagged) => [{ type, revision, percent: 100 }, ...(tagged ? [{ type, revision, tag }] : [])];
 
+// Serialize a fixed, self-contained browser script. Hash exactly the LF-normalized
+// bytes served by the node -e command, independent of the operator checkout.
+function holdingPage() {
+  const button = document.querySelector('button');
+  const message = document.querySelector('[role=status]');
+  let timer, flight, leaving = false, after = 0;
+  function suspend() {
+    clearTimeout(timer);
+    flight?.abort();
+    flight = undefined;
+    button.disabled = !navigator.onLine || leaving;
+    if (!navigator.onLine) message.textContent = '目前離線，連線恢復後會再檢查。';
+  }
+  function timestamp(value) {
+    if (typeof value !== 'string') return NaN;
+    const ms = Date.parse(value);
+    if (!Number.isFinite(ms)) return NaN;
+    const iso = new Date(ms).toISOString();
+    return value === iso || value === iso.replace('.000Z', 'Z') ? ms : NaN;
+  }
+  async function verify() {
+    if (flight || leaving) return;
+    if (document.hidden || !navigator.onLine) return suspend();
+    clearTimeout(timer);
+    if (after > Date.now()) {
+      message.textContent = '尚未確認服務恢復，稍後會再檢查。';
+      timer = setTimeout(verify, after - Date.now());
+      return;
+    }
+    const request = new AbortController();
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(8000)]);
+    flight = request;
+    button.disabled = true;
+    message.textContent = '正在確認服務狀態…';
+    try {
+      const response = await fetch('/api/service-status', {
+        cache:'no-store', credentials:'omit', redirect:'error',
+        signal,
+      });
+      signal.throwIfAborted();
+      const seconds = Number(response.headers.get('retry-after'));
+      if (Number.isSafeInteger(seconds) && seconds > 0 && seconds <= 2147483) after = Date.now() + seconds * 1000;
+      if (response.status === 200 && response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'application/json') {
+        const data = await response.json();
+        signal.throwIfAborted();
+        if (document.hidden || !navigator.onLine) return suspend();
+        const now = Date.now(), updated = timestamp(data.updatedAt), expires = timestamp(data.expiresAt);
+        if (data.version === 1 && data.state === 'ready' && data.scope === 'all' &&
+            typeof data.eventId === 'string' && data.eventId.trim() &&
+            updated <= now + 2000 && updated < expires && expires > now) {
+          leaving = true;
+          location.replace(location.pathname === '/quick-task/' ? '/quick-task/' : '/');
+          return;
+        }
+      }
+    } catch { /* An unavailable or malformed status cannot confirm recovery. */ }
+    if (request.signal.aborted) return;
+    flight = undefined;
+    message.textContent = '尚未確認服務恢復，稍後會再檢查。';
+    button.disabled = false;
+    timer = setTimeout(verify, after > Date.now() ? after - Date.now() : 60000);
+  }
+  button.onclick = verify;
+  document.addEventListener('visibilitychange', () => document.hidden ? suspend() : verify());
+  window.addEventListener('offline', suspend);
+  window.addEventListener('online', verify);
+  window.addEventListener('pagehide', suspend);
+  window.addEventListener('pageshow', event => { if (event.persisted) return verify(); });
+  if (!document.hidden && navigator.onLine) timer = setTimeout(verify, 60000);
+  else suspend();
+}
+
+const pageScript = '(' + holdingPage.toString().replaceAll('\r\n', '\n') + ')()';
+const scriptHash = createHash('sha256').update(pageScript).digest('base64');
+const holdingHtml = `<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ProJet 維護中</title><main><h1>ProJet 維護中</h1><p>請保留原本的編輯頁面，已送出的內容請勿重複送出。</p><p role="status">每 60 秒自動檢查一次。</p><button type="button">立即檢查</button><noscript><a href="/">回首頁</a></noscript></main><script>${pageScript}</script></html>`;
+
 // This entrypoint never imports the app, a driver, or an upstream relay.
 // Keep the startup probe separate from public readiness.
 export const responder = `require("node:http").createServer((req,res)=>{
@@ -34,8 +111,8 @@ export const responder = `require("node:http").createServer((req,res)=>{
   }
   if(!probe && req.headers.accept?.includes("text/html")){
     res.writeHead(503, { ...headers, 'content-type': 'text/html; charset=utf-8',
-    'content-security-policy': "default-src 'none'; connect-src 'self'; script-src 'sha256-y8Gj5Ekc/ZbO0JRpwla6c19aivfi+GDGc1ZKv7NTiv8='; base-uri 'none'; frame-ancestors 'none'" })
-    return res.end("<!doctype html><html lang=\\"zh-Hant\\"><meta charset=\\"utf-8\\"><meta name=\\"viewport\\" content=\\"width=device-width,initial-scale=1\\"><title>ProJet 維護中</title><main><h1>ProJet 維護中</h1><p>請保留原本的編輯頁面，已送出的內容請勿重複送出。</p><p role=\\"status\\">每 60 秒自動檢查一次。</p><button type=\\"button\\">立即檢查</button><noscript><a href=\\"/\\">回首頁</a></noscript></main><script>const btn=document.querySelector(\\"button\\"),statusText=document.querySelector(\\"[role=status]\\");let timer;async function verify(){ if(document.hidden||btn.disabled)return; clearTimeout(timer); btn.disabled=true; let delay=60000; try{  const r=await fetch(\\"/api/service-status\\",{cache:\\"no-store\\",credentials:\\"omit\\",redirect:\\"error\\",signal:AbortSignal.timeout(8000)});  const seconds=Number(r.headers.get(\\"retry-after\\"));  if(Number.isSafeInteger(seconds)&&seconds>0)delay=seconds*1000;  const data=await r.json(),now=Date.now(),updated=Date.parse(data.updatedAt),expires=Date.parse(data.expiresAt);  if(r.ok&&data.version===1&&data.state===\\"ready\\"&&data.scope===\\"all\\"&&data.eventId&&updated<=now+2000&&updated<expires&&expires>now){   location.replace(location.pathname===\\"/quick-task/\\"?\\"/quick-task/\\":\\"/\\");   return;  } }catch{} statusText.textContent=\\"尚未確認服務恢復，稍後會再檢查。\\"; btn.disabled=false; timer=setTimeout(verify,delay);}btn.onclick=verify;document.addEventListener(\\"visibilitychange\\",()=>{if(!document.hidden)verify()});timer=setTimeout(verify,60000);</script></html>")
+      'content-security-policy': "default-src 'none'; connect-src 'self'; script-src 'sha256-${scriptHash}'; base-uri 'none'; frame-ancestors 'none'" })
+    return res.end(${JSON.stringify(holdingHtml)})
   }
   res.writeHead(probe?200:503,{"Cache-Control":"no-store","Retry-After":"60","Content-Type":"text/plain"});
   res.end("ProJED maintenance");

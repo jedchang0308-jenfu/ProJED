@@ -186,7 +186,7 @@ export function createLocalAuth(config: RuntimeConfig, database: RuntimeDatabase
     resolveActor,
     resolveLogoutIdentity: resolveActor,
     resolveSessionInfo: async (_request,actor) => ({expiresAtMs:actor.expiresAtMs,
-      ...(actor.localSessionPolicy==='local-unbounded'?{setCookie:setSessionCookie({...cookieContext,
+      ...(actor.localSessionPolicy==='local-unbounded' && _request.headers['x-jenfu-session-probe'] !== 'v1' ? {setCookie:setSessionCookie({...cookieContext,
         sessionToken:parseSessionCookie(_request,launcherMode).sessionToken!,expiresAtMs:actor.expiresAtMs,localPersistent:true})}:{})}),
     destroySession: async request => {
       const token = parseSessionCookie(request,cookieContext).sessionToken;
