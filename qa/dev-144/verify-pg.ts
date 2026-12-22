@@ -68,7 +68,7 @@ async function call(path:string,body?:Record<string,unknown>,token?:string,signe
   if(signed)headers.authorization='JenfuLocal '+signLocalAiRequest({privateKey,subject:'platform',audience:origin,method,url,body:payload});
   if(token)headers['x-jenfu-ai-session']=token;
   const response=await fetch(`http://127.0.0.1:${address.port}/api/ai/v1/${path}`,{method,headers,body:body?payload:undefined});
-  const parsed=await response.json() as {sessionToken:string;data:Array<{id:string}>;provenance:{sources:Array<{url:string}>};
+  const parsed=await response.json() as {descriptorVersion:string;checkedInvoke:boolean;sessionToken:string;data:Array<{id:string}>;provenance:{sources:Array<{url:string}>};
     completeness:{nextCursor?:string};error:{code:string};state:string;result:unknown};
   return {status:response.status,body:parsed};
 }
@@ -126,11 +126,27 @@ try {
   const forbidden=await call('invoke',{operation:'tasks.list',input:{workspaceId:'ws-b',boardId:'board-private'}},token);
   assert.equal(forbidden.status,404);assert.ok(!JSON.stringify(forbidden.body).includes('board-private'));
   assert.equal((await call('describe',undefined,token,false)).status,401);
-  assert.equal((await call('describe',undefined,token)).status,200);
+  const descriptor=await call('describe',undefined,token);
+  assert.equal(descriptor.status,200);assert.equal(descriptor.body.checkedInvoke,true);
+  const expectedDescriptorVersion=descriptor.body.descriptorVersion;
+  const checkedRead={operation:'tasks.open.mine',input:{pageSize:1},expectedKind:'query',expectedDescriptorVersion};
+  assert.equal((await call('invoke-checked',checkedRead,token)).status,200);
+  assert.equal((await call('invoke-checked',checkedRead,token,false)).status,401);
   checks.push('workload-before-data-cross-account-cursor-and-invisible-direct-id');
   await runActorTransaction(database,config,actor,p=>writer.createTask(p,'ws-a','board-a',{id:'ai-update',parentId:null,title:'initial',status:'todo',order:25}));
   const operationId=randomUUID();const input={workspaceId:'ws-a',boardId:'board-a',id:'ai-update',value:{title:'changed once'}};
-  const changed=await call('invoke',{operation:'tasks.update',input,operationId},token);assert.equal(changed.status,200,JSON.stringify(changed.body));
+  const checkedWrite={operation:'tasks.update',input,operationId,expectedDescriptorVersion,expectedKind:'command'};
+  for(const change of [{expectedDescriptorVersion:'obsolete'},{expectedKind:'query'},{expectedKind:undefined}]){
+    const refused=await call('invoke-checked',{...checkedWrite,...change},token);
+    assert.equal(refused.status,409);assert.equal(refused.body.error.code,'descriptor_changed');
+  }
+  assert.equal((await call('operations/readback',{operationId},token)).body.state,'not_found');
+  assert.equal((await admin.query('SELECT 1 FROM projed_core.ai_effect_receipts WHERE operation_id=$1',[operationId])).rowCount,0);
+  assert.equal((await runActorTransaction(database,config,actor,p=>reader.listTasks(p,'ws-a','board-a'))).find(t=>t.id==='ai-update')?.title,'initial');
+  const noWrite={...checkedWrite,input:{workspaceId:'ws-b',boardId:'board-shared',id:'ai-own',value:{title:'denied'}}};
+  assert.equal((await call('invoke-checked',noWrite,token)).status,403);
+  assert.equal((await call('operations/readback',{operationId},token)).body.state,'not_found');
+  const changed=await call('invoke-checked',checkedWrite,token);assert.equal(changed.status,200,JSON.stringify(changed.body));
   const replay=await call('invoke',{operation:'tasks.update',input,operationId},token);assert.equal(replay.status,200);assert.deepEqual(replay.body,changed.body);
   assert.equal((await call('invoke',{operation:'tasks.update',input:{...input,value:{title:'different'}},operationId},token)).status,409);
   const readback=await call('operations/readback',{operationId},token);assert.equal(readback.body.state,'committed');assert.deepEqual(readback.body.result,changed.body);
@@ -205,11 +221,13 @@ try {
       await publishAiTestPrincipals(config);
     }
   }
+  checks.push('checked-reads-version-kind-target-and-no-stale-effect');
   const before=nativeResolutions;await call('invoke',{operation:'tasks.open.mine',input:{}},token);assert.equal(nativeResolutions,before);
   const revoked=await call('connections/revoke',{connectionId:firstProof.connectionId,connectionGeneration:1});assert.equal(revoked.status,200,JSON.stringify(revoked.body));
   const receipt=await call('connections/revoke',{connectionId:firstProof.connectionId,connectionGeneration:1});assert.deepEqual(receipt.body,revoked.body);
   assert.equal((await call('invoke',{operation:'tasks.open.mine',input:{}},token)).status,401);
   assert.equal((await call('invoke',{operation:'tasks.open.mine',input:{}},second)).status,200);
+  assert.equal((await call('invoke-checked',checkedWrite,token)).status,401);
   const late=await sessions.prepareAdmission();await assert.rejects(sessions.establish(firstProof,late));
   checks.push('zero-general-upstream-resolution-persistent-stable-revoke-receipt-late-admission-other-connection');
   if(process.env.DEV023_LOCK_QA==='1'){
@@ -222,6 +240,7 @@ try {
   await admin.query('SELECT * FROM projed_contract.invalidate_principal_sessions_v1($1,$2,0)',[actor.principalId,randomUUID()]);await admin.query('COMMIT');
   await assert.rejects(sessions.establish(proof(),pending));
   assert.equal((await call('invoke',{operation:'tasks.open.mine',input:{}},second)).status,403);
+  assert.equal((await call('invoke-checked',checkedWrite,second)).status,403);
   checks.push('central-app-principal-fence-includes-ai-only-sessions-and-pending-admissions');
   console.log(JSON.stringify({status:'PASS',checks}));
 }catch(error){console.error(error);throw error;}

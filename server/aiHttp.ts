@@ -125,14 +125,19 @@ export const pendingCoverage = [
   {name:'meeting.provider_analysis',status:'pending',reason:'Native company-provider route retained; meeting.synthesis.prepare/validate provides tool-owned draft inference. External ASR/job publication remains separate.'},
   {name:'rag.provider_generation',status:'pending',reason:'Native vector ranking retained as pending; rag.sources.prepare/answer.validate supports tool-owned source selection/citation without vector score parity.'},
 ];
+const descriptorVersion='projed.ai.2026-12-07.v7';
+const operationKind=(name:string)=>Object.hasOwn(commands,name)||audioCommands.includes(name) ? 'command' : name.startsWith('attachments.')?'attachment':'query';
+const projectedNames=(visible:Set<string>,audioAvailable:boolean)=>
+  [...Object.keys(queries),...Object.keys(commands),...(audioAvailable?['attachments.audio.read',...audioCommands]:[])].filter(name => name==='attachments.audio.read'||audioCommands.includes(name)||visible.has(name));
+
 export function describeAiOperations(visible: Set<string>,audioAvailable=false) {
-  const operations = [...Object.keys(queries),...Object.keys(commands),...(audioAvailable?['attachments.audio.read',...audioCommands]:[])].filter(name => name==='attachments.audio.read'||audioCommands.includes(name)||visible.has(name)).map(name => ({
-    name,kind:Object.hasOwn(commands,name)||audioCommands.includes(name) ? 'command' : name.startsWith('attachments.')?'attachment':'query',resourceType:name.startsWith('tasks.')?'task':name.split('.')[0],
+  const operations = projectedNames(visible,audioAvailable).map(name => ({
+    name,kind:operationKind(name),resourceType:name.startsWith('tasks.')?'task':name.split('.')[0],
     description:name==='tasks.open.mine' ? '本人負責且未完成的任務；含共同負責、舊版負責人、封存及未放置任務，排除僅協作。依原狀態保留封存及逾期語意。' : operationGuidance(name),
     inputSchema:inputSchema(name,Object.hasOwn(commands,name)),
     outputSchema:inferenceOutputSchema(name)??{type:['array','object','string','number','boolean','null']},
   }));
-  return {contractVersion:AI_CONTRACT,appKey:'projed',descriptorVersion:'projed.ai.2026-12-07.v7',
+  return {contractVersion:AI_CONTRACT,appKey:'projed',descriptorVersion,checkedInvoke:true,
     resources:[...new Set(operations.map(op=>op.resourceType))].map(resourceType=>({resourceType,title:resourceType,
       description:'原生可見完整欄位、關聯與業務狀態，日期沿 ProJet Asia/Taipei；會議回執 TwdMicros 為 TWD 百萬分之一元的十進位字串。',
       fields:{id:{type:'string'},updatedAt:{type:'integer',description:'Unix milliseconds'},status:{type:'string'}},relations:[]})),
@@ -154,7 +159,7 @@ export function createAiHttpDispatcher(config: RuntimeConfig,database: RuntimeDa
       if (!options) throw new AiError('not_onboarded',503);
       uuid(request.headers['x-request-id']);
       if (request.url.includes('?') || request.url.includes('#')) throw new AiError('invalid_request');
-      const allowedPaths = ['/api/ai/v1/sessions','/api/ai/v1/describe','/api/ai/v1/invoke','/api/ai/v1/operations/readback','/api/ai/v1/connections/revoke'];
+      const allowedPaths = ['/api/ai/v1/sessions','/api/ai/v1/describe','/api/ai/v1/invoke','/api/ai/v1/invoke-checked','/api/ai/v1/operations/readback','/api/ai/v1/connections/revoke'];
       if (!allowedPaths.includes(request.url)) throw new AiError('not_found',404);
       const isDescribe = request.url==='/api/ai/v1/describe';
       if (request.method !== (isDescribe ? 'GET' : 'POST')) throw new AiError('invalid_request');
@@ -183,8 +188,8 @@ export function createAiHttpDispatcher(config: RuntimeConfig,database: RuntimeDa
       }
       const actor = await options.sessions.resolve(request.headers['x-jenfu-ai-session']);
       const transact = <T>(callback: (port: ActorQueryPort)=>Promise<T>,readOnly=true) => runActorTransaction(database,config,actor,callback,{readOnly});
-      if (isDescribe) {
-        const projected = await transact(async port => {
+      if (isDescribe || request.url==='/api/ai/v1/invoke-checked') {
+        const visibleForActor = await transact(async port => {
           const rows=await port.query("SELECT current_setting('projed.session_permissions')::jsonb AS permissions");
           const permissions=object(rows.rows[0]?.permissions);
           const all=Boolean(permissions.applicationAdministration);
@@ -200,9 +205,20 @@ export function createAiHttpDispatcher(config: RuntimeConfig,database: RuntimeDa
               ||['activity.create','audit.create'].includes(name)&&workspaceCaps.has(name==='activity.create'?'read_activity':'write_audit')
               ||name==='backup.import'&&workspaceCaps.has('create_board'))visible.add(name);
           }
-          return describeAiOperations(visible,Boolean(audio));
+          return visible;
         });
-        return {matched:true,status:200,body:projected};
+        if(isDescribe)return {matched:true,status:200,body:describeAiOperations(visibleForActor,Boolean(audio))};
+        // Check before any receipt, upload or invitation effect. The native
+        // handler still rechecks the actor and the specific target.
+        const name=text(body.operation);
+        if(!projectedNames(visibleForActor,Boolean(audio)).includes(name)){
+          if(!Object.hasOwn(commands,name)&&!Object.hasOwn(queries,name)&&!audioCommands.includes(name)&&name!=='attachments.audio.read')
+            throw new AiError('not_onboarded',404);
+          throw new AiError('forbidden',403);
+        }
+        if(body.expectedDescriptorVersion!==descriptorVersion||body.expectedKind!==operationKind(name)){
+          throw new AiError('descriptor_changed',409);
+        }
       }
       if (request.url==='/api/ai/v1/operations/readback') {
         operationId=uuid(body.operationId);
