@@ -430,7 +430,7 @@ export class CollaborationWriteRepository {
     workspaceRef: string,
     boardRef: string,
     userId: string,
-  ): Promise<void> {
+  ): Promise<string[]> {
     if (!UUID_RE.test(userId)) invalid('userId is invalid');
     const board = await resolveBoard(port, workspaceRef, boardRef);
     await port.authorizeBoardMutation(board.tenantId, board.id, 'manage-members');
@@ -454,12 +454,14 @@ export class CollaborationWriteRepository {
        WHERE local_user_id = $3::uuid AND tenant_id = $1::uuid AND project_id = $2::uuid
     `, [board.tenantId, board.id, userId]);
     if (removedScope.rowCount !== 1) throw new KernelError('DB_BOUNDARY_INVALID', 'Board member scope is missing', 503);
-    await port.query(`
+    const revoked = await port.query<{ id: string }>(`
       UPDATE projed_core.board_invites SET external_access_revoked_at = clock_timestamp()
        WHERE tenant_id = $1::uuid AND project_id = $2::uuid
          AND external_recipient_user_id = $3::uuid AND external_access_revoked_at IS NULL
+       RETURNING id::text AS id
     `, [board.tenantId, board.id, userId]);
     await bumpRevision(port, board.tenantId, board.id);
+    return revoked.rows.map(row => row.id);
   }
 
   async updateRolePermissions(
@@ -582,8 +584,10 @@ export class CollaborationWriteRepository {
     `, [board.tenantId, board.id, inviteId]);
     if (result.rowCount !== 1) {
       const revoked = await port.query(`SELECT 1 FROM projed_core.board_invites
-        WHERE tenant_id=$1::uuid AND project_id=$2::uuid AND id=$3::uuid AND status='revoked'
-          AND external_inviter_principal_id IS NOT NULL`, [board.tenantId, board.id, inviteId]);
+        WHERE tenant_id=$1::uuid AND project_id=$2::uuid AND id=$3::uuid
+          AND external_inviter_principal_id IS NOT NULL
+          AND (status='revoked' OR (status='accepted' AND external_recipient_user_id IS NOT NULL
+            AND external_access_revoked_at IS NOT NULL))`, [board.tenantId, board.id, inviteId]);
       if (revoked.rowCount !== 1) notFound();
       return true;
     }
