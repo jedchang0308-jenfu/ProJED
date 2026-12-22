@@ -239,10 +239,11 @@ class FakeAppSessionStore implements AppSessionStore {
 
 type Fixture = ReturnType<typeof fixture>;
 
-function fixture(input: { localSessionMode?: 'joint'; rememberedDeviceEnabled?: boolean; pins?: readonly IdentityContractPin[]; origins?: { main: string; quick: string };
+function fixture(input: { production?: boolean; localSessionMode?: 'joint'; rememberedDeviceEnabled?: boolean; pins?: readonly IdentityContractPin[]; origins?: { main: string; quick: string };
   allowedOrigins?: import('../../../server/appSessionService.js').AppSessionOrigins } = {}) {
   let nowMs = Date.now();
-  let identity = identityAt(nowMs);
+  const binding = input.production ? {...BINDING,issuer:'https://portal.example.test/api/sso'} : BINDING;
+  let identity = identityAt(nowMs,{issuer:binding.issuer});
   let state = stateFor(identity, nowMs);
   let stateUnavailable = false;
   let stateReadCount = 0;
@@ -252,7 +253,7 @@ function fixture(input: { localSessionMode?: 'joint'; rememberedDeviceEnabled?: 
   let contextCallCount = 0;
   let verifyGate: (() => Promise<void>) | null = null;
   const store = new FakeAppSessionStore();
-  const pins = input.pins ?? [PIN];
+  const pins = input.pins ?? [input.production ? binding : PIN];
   const origins = input.origins ?? { main: MAIN_ORIGIN, quick: QUICK_ORIGIN };
   const mappings = {
     async resolve(key: Pick<ProducerVerifiedIdentity, 'principalId' | 'identityIssuer' | 'identitySubject' | 'googleSubject' | 'mappingRevision'>) {
@@ -307,10 +308,10 @@ function fixture(input: { localSessionMode?: 'joint'; rememberedDeviceEnabled?: 
     rememberedDeviceEnabled: input.rememberedDeviceEnabled,
     consumer,
     mappings,
-    binding: BINDING,
+    binding,
     pins,
     origins: input.allowedOrigins ?? origins,
-    environment: input.localSessionMode?'development':'test',
+    environment: input.production?'production':input.localSessionMode?'development':'test',
     ...(input.localSessionMode?{localSessionMode:input.localSessionMode}:{}),
     readSessionProfile: async (actor,expiresAtMs,rememberedDevice) => ({ localUserId:actor.localUserId,email:null,displayName:null,createdAt:0,authContextId:actor.contextId,entry:actor.entry,expiresAt:expiresAtMs,rememberedDevice }),
     now: () => nowMs,
@@ -481,6 +482,8 @@ test('joint persistent native Session survives elapsed proof horizons, refreshes
   assert.equal(actor.localSessionPolicy,'local-unbounded');
   const info=await f.service.resolveSessionInfo(req,actor);
   assert.match(info.setCookie!,/^__projed_session_joint=.*Max-Age=34560000$/);
+  const passive=request('GET','/api/v1/session',{host:host(MAIN_ORIGIN),cookie:'__projed_session_joint='+token,'x-jenfu-session-probe':'v1'});
+  assert.equal((await f.service.resolveSessionInfo(passive,await f.service.resolveActor(passive))).setCookie === undefined,true);
   assert.equal(f.counts().stateReadCount,0);assert.equal(f.counts().producerCallCount,0);
   f.store.guardRevision='4';
   await assert.rejects(f.service.resolveActor(request('GET','/api/v1/session',{host:host(MAIN_ORIGIN),cookie:'__projed_session_joint='+token})),{code:'IDENTITY_MAPPING_CONFLICT'});
@@ -1357,7 +1360,7 @@ async function rememberedLogin(f: Fixture, entry: 'main' | 'quick' = 'main') {
   const authorize = authorizationFrom(login);
   const pendingCookie = cookieValue(login);
   assert.equal(intentFrom(f,pendingCookie).rememberDevice,true);
-  const completed = await f.service.dispatchAuth(callbackRequest(origin,pendingCookie,authorize.searchParams.get('state')!), 'remember-callback');
+  const completed = await f.service.dispatchAuth(callbackRequest(origin,pendingCookie,authorize.searchParams.get('state')!,f.identity().issuer), 'remember-callback');
   assert.equal(completed.status,303);
   return cookieValue(completed);
 }
@@ -1437,4 +1440,61 @@ test('disabling remembered sessions fences a previously issued opt-in callback b
  const cookie=cookieValue(login);const intent=intentFrom(enabled,cookie);const disabled=fixture({rememberedDeviceEnabled:false});disabled.store.intents.set(intent.tokenHash,intent);
  const result=await disabled.service.dispatchAuth(callbackRequest(MAIN_ORIGIN,cookie,authorizationFrom(login).searchParams.get('state')!),'pending-disabled');
  assert.equal(result.status,503);assert.equal(disabled.counts().producerCallCount,0);assert.equal(disabled.store.calls.includes('claim'),false);assert.equal(disabled.store.sessions.size,0);
+});
+
+for (const entry of ['main','quick'] as const) test('A12 production ' + entry + ' passive GET cannot move day 90 or adopt local policy',async()=>{
+  const f=fixture({production:true,origins:{main:'https://main.example.test',quick:'https://quick.example.test'}});
+  const cookie=await rememberedLogin(f,entry);
+  const token=tokensFromCookie(cookie).sessionToken!;
+  const original=f.store.sessions.get(digest(token))!;
+  const origin=f.origins[entry];
+  const read=async (probe:boolean)=>{
+    const req=request('GET','/api/v1/session',{host:host(origin),cookie,...(probe?{'x-jenfu-session-probe':'v1'}:{})});
+    return f.service.resolveSessionInfo(req,await f.service.resolveActor(req));
+  };
+  f.setNow(original.expiresAtMs-1);
+  for (const probe of [true,false,true]) {
+    const result=await read(probe);
+    assert.equal(result.expiresAtMs,original.expiresAtMs);
+    assert.equal(result.setCookie,undefined);
+  }
+  assert.equal(f.store.calls.includes('renewSession'),false);
+  f.setNow(original.expiresAtMs);
+  for (const probe of [true,false]) await assert.rejects(read(probe),{code:'IDENTITY_INVALID'});
+  assert.equal((await f.service.dispatchAuth(renewRequest(origin,cookie),'renew-at-expiry')).status,401);
+  f.setNow(original.expiresAtMs-1);
+  const {rememberedDevice: _remembered,continuousDevice: _continuous,...bounded}=original;
+  f.store.seedSession({...bounded,localSessionPolicy:'local-unbounded',localSessionMode:'joint'});
+  await assert.rejects(read(true),{code:'IDENTITY_INVALID'});
+});
+
+for (const entry of ['main','quick'] as const) test('A12 production ' + entry + ' fixed session versus explicit device renewal', async () => {
+  const origins={main:'https://main.example.test',quick:'https://quick.example.test'};
+  const origin=origins[entry];
+  const f=fixture({production:true,origins});
+  const login=await f.service.dispatchAuth(loginRequest(origin,entry),'login');
+  const completed=await f.service.dispatchAuth(callbackRequest(origin,cookieValue(login),
+    authorizationFrom(login).searchParams.get('state')!,f.identity().issuer),'callback');
+  const cookie=cookieValue(completed);
+  const session=f.store.sessions.get(digest(tokensFromCookie(cookie).sessionToken!))!;
+  assert.equal(session.expiresAtMs,session.identity.sourceSessionExpiresAtMs);
+  for (const offset of [-1,0,1]) {
+    f.setNow(session.expiresAtMs+offset);
+    for (const passive of [true,false]) {
+      const req=request('GET','/api/v1/session',{host:host(origin),cookie,...(passive?{'x-jenfu-session-probe':'v1'}:{})});
+      if (offset>=0) await assert.rejects(f.service.resolveActor(req),{code:'IDENTITY_INVALID'});
+      else {
+        const result=await f.service.resolveSessionInfo(req,await f.service.resolveActor(req));
+        assert.equal(result.expiresAtMs,session.expiresAtMs);
+        assert.equal(result.setCookie,undefined);
+      }
+    }
+  }
+  const device=fixture({production:true,origins});
+  const remembered=await rememberedLogin(device,entry);
+  const previous=device.store.sessions.get(digest(tokensFromCookie(remembered).sessionToken!))!;
+  device.setNow(previous.expiresAtMs-1);
+  const result=await device.service.dispatchAuth(renewRequest(origin,remembered),'foreground');
+  assert.equal(result.status,200);
+  assert.equal((result.body as {data:{expiresAt:number}}).data.expiresAt,device.now()+REMEMBERED_DEVICE_TTL_MS);
 });

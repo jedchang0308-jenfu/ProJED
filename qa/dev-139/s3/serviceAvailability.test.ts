@@ -28,11 +28,14 @@ test('scheduled notices accept writes and all scopes, expire and never announce 
     document: page, window: Object.assign(new EventTarget(), {
       clearTimeout() {}, setTimeout(fn: typeof check) { check = fn; return 1; },
     }),
-    fetch: async (url: string) => {
+    fetch: async (url: string, init: RequestInit) => {
       if (url === '/api/v1/session') {
+        assert.equal(new Headers(init.headers).get('x-jenfu-session-probe'),'v1');
         sessionReads++;
         return Response.json({data:{localUserId:'qa',authContextId:'session'}});
       }
+      assert.equal(url,'/api/service-status');
+      assert.equal(init.credentials,'omit');
       return Response.json({ ...notice, code:'SERVICE_MAINTENANCE' }, {status});
     },
   })) {

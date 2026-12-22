@@ -449,6 +449,8 @@ export class HttpApiClient {
     if (initialIndex) headers.set('x-projed-include-workspaces', '1');
     const initialRevision = this.bindingRevision;
     const expectedActor = options.expectedActor ?? (sessionLookup ? null : this.expectedActor);
+    // Bound recovery reads confirm an existing actor without refreshing local persistence.
+    if (sessionLookup && expectedActor) headers.set('x-jenfu-session-probe', 'v1');
     const bindingChanged = () => (!sessionLookup || expectedActor !== null) && this.bindingRevision !== initialRevision;
     if (expectedActor) {
       headers.set('x-projed-expected-account-id', expectedActor.accountId);

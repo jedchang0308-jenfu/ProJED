@@ -8,15 +8,16 @@ const source = buildSync({
   format: 'iife', globalName: 'portal', define: { 'import.meta.env.DEV': 'false' },
 }).outputFiles[0]!.text;
 
-function fixture(fetch: () => Promise<{ status: number }>) {
+function fixture(fetch: (path:string, init:RequestInit) => Promise<{ status: number }>) {
   const navigation: string[] = [];
   const window = Object.assign(new EventTarget(), {
     location: { origin: 'https://projed-prod-9536592944.asia-east1.run.app',
       replace: (url: string) => navigation.push(url), assign: (url: string) => navigation.push(url) },
     setInterval, clearInterval, open: () => null, alert: () => {},
   });
-  const portal = runInNewContext(source + '\nportal', { window, document: new EventTarget(), fetch, AbortController, AbortSignal });
-  return { window, navigation, portal };
+  const document = Object.assign(new EventTarget(),{hidden:false});
+  const portal = runInNewContext(source + '\nportal', { window, document, fetch, AbortController, AbortSignal });
+  return { window, navigation, portal, document };
 }
 
 test('focus checks stay in ProJet and only expire a live watch on 401', async () => {
@@ -66,4 +67,32 @@ test('changed account, older server and errors do not fall back to company logou
     assert.equal(closed, true);
     assert.equal(navigated, false);
   }
+});
+
+test('A12 bound logout checks stay passive and stale 401 cannot sign out a resumed tab', async t => {
+  let expired=0, finish!:(response:{status:number})=>void;
+  const old=new Promise<{status:number}>(resolve=>{finish=resolve});
+  const calls:RequestInit[]=[];
+  const {window,document,portal}=fixture(async (_path,init)=>{
+    calls.push(init);
+    return calls.length===1?old:{status:calls.length===2?200:401};
+  });
+  const stop=portal.watchSignedOut('/api/v1/session',()=>expired++);
+  t.after(stop);
+  window.dispatchEvent(new Event('focus'));
+  document.hidden=true;
+  document.dispatchEvent(new Event('visibilitychange'));
+  window.dispatchEvent(new Event('online'));
+  assert.equal(calls.length,1);
+  document.hidden=false;
+  document.dispatchEvent(new Event('visibilitychange'));
+  finish({status:401});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(expired,0);
+  assert.equal(calls.length,2);
+  assert.equal(calls[0]!.signal!.aborted,true);
+  assert.equal(new Headers(calls[1]!.headers).get('x-jenfu-session-probe'),'v1');
+  window.dispatchEvent(new Event('focus'));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(expired,1);
 });

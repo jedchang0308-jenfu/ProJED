@@ -657,7 +657,7 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
       ...(resolved.session.continuousDevice && age >= 0 && age < interval
         ? { deviceRenewalDelayMs: interval - age } : {}),
       ...(resolved.session.rememberedDevice ? { rememberedDevice: true as const } : {}),
-      ...(resolved.session.localSessionPolicy==='local-unbounded'?{setCookie:setSessionCookie({
+      ...(resolved.session.localSessionPolicy==='local-unbounded' && request.headers['x-jenfu-session-probe'] !== 'v1' ? {setCookie:setSessionCookie({
         ...cookieContext(resolved.publicOrigin),sessionToken:resolved.sessionToken,expiresAtMs:resolved.expiresAtMs,
         localPersistent:true,nowMs:nowFrom(now)})}:{}) };
   };
