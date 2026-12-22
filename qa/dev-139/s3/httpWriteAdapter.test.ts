@@ -1,3 +1,4 @@
+import { taskDetailsWriteOutcomeUnknown } from '../../../src/components/taskDetailsSaveFailure';
 import { buildTaskTreeClonePlan } from '../../../src/features/taskClonePlan';
 import assert from 'node:assert/strict';
 import { normalizeTaskAssignmentUpdates } from '../../../src/utils/taskAssignments';
@@ -228,4 +229,63 @@ test('copy unassigned undated task and move it back to the root without mutating
   assert.deepEqual(moved.assigneeIds,[]);
   assert.equal(source.storageId,'old-storage');
   assert.equal(source.parentId,null);
+});
+
+test('a cancelled passive session read cannot invalidate the current task editor', async () => {
+  const controller = new AbortController();
+  let failures = 0;
+  const client = new HttpApiClient(async () => {
+    controller.abort();
+    return json({error:{code:'IDENTITY_INVALID'}},401);
+  });
+  client.bindExpectedActor({accountId:'qa',contextId:'session'});
+  client.subscribeSessionFailure(() => failures++);
+  await assert.rejects(client.request('/api/v1/session',{signal:controller.signal, expectedActor:client.getExpectedActor()!}));
+  assert.equal(failures,0);
+});
+
+test('task edits survive known refusals and uncertain writes without replay', async t => {
+  const old = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+  const pending = new Map<string,string>();
+  Object.defineProperty(globalThis, 'sessionStorage', { configurable:true, value:{
+    getItem: (key:string) => pending.get(key) ?? null,
+    setItem: (key:string,value:string) => pending.set(key,value),
+    removeItem: (key:string) => pending.delete(key),
+  } });
+  t.after(() => {
+    if (old) Object.defineProperty(globalThis,'sessionStorage',old);
+    else Reflect.deleteProperty(globalThis,'sessionStorage');
+  });
+  for (const [result, code] of [
+    [() => new Response('ProJED maintenance',{status:503}), 'SERVICE_MAINTENANCE'],
+    [() => json({code:'SERVICE_MAINTENANCE'},503), 'SERVICE_MAINTENANCE'],
+    [() => new Response('slow down',{status:429}), 'REQUEST_THROTTLED'],
+    [() => new Response('other',{status:503}), 'SAVE_PENDING'],
+    [() => new Response('<html>gateway</html>'), 'SAVE_PENDING'],
+    [() => {throw new DOMException('timeout','TimeoutError');}, 'SAVE_PENDING'],
+    [() => {throw new TypeError('offline');}, 'SAVE_PENDING'],
+  ] as const) {
+    pending.clear();
+    const calls: string[] = [];
+    const draft = {title:'unsaved task'};
+    const client = new HttpApiClient(async (_,init) => {
+      calls.push(init!.method!);
+      return init!.method === 'GET' ? json({data:[task]}) : result();
+    });
+    client.bindExpectedActor({accountId:'qa',contextId:'session'});
+    const adapter = createHttpDomainWriteAdapter(client);
+    const save = () => adapter.updateTask('ws-a','board-a',task.id,draft);
+    await assert.rejects(save(), error => {
+      assert.ok(error instanceof HttpApiError);
+      assert.equal(error.code,code);
+      assert.equal(taskDetailsWriteOutcomeUnknown(error),code === 'SAVE_PENDING');
+      return true;
+    });
+    assert.deepEqual(draft,{title:'unsaved task'});
+    assert.deepEqual(calls,code === 'SAVE_PENDING' ? ['PATCH','GET'] : ['PATCH']);
+    if (code === 'SAVE_PENDING') {
+      await assert.rejects(save(),{code});
+      assert.deepEqual(calls,['PATCH','GET','GET']);
+    } else assert.equal(pending.size,0);
+  }
 });

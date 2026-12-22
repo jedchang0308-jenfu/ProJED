@@ -159,7 +159,7 @@ async function readBoundedAudio(response: Response, mime: string): Promise<Blob>
   return new Blob([buffer], { type: mime });
 }
 
-async function parseJson(response: Response): Promise<unknown> {
+async function parseJson(response: Response, signal?: AbortSignal): Promise<unknown> {
   if (response.status === 503) {
     const body = await response.clone().text();
     let maintenance = body === 'ProJED maintenance';
@@ -169,6 +169,7 @@ async function parseJson(response: Response): Promise<unknown> {
     if (maintenance) {
       const seconds = Number(response.headers.get('retry-after'));
       const retry = Number.isSafeInteger(seconds) && seconds > 0 ? seconds * 1000 : 60000;
+      signal?.throwIfAborted();
       noticeMaintenance(retry);
       throw new HttpApiError('SERVICE_MAINTENANCE', 503, null, true, retry);
     }
@@ -480,7 +481,9 @@ export class HttpApiClient {
           return requestFailure(error);
         }
       };
+      const readSignal = method === 'GET' ? options.signal : undefined;
       let response = await fetchResponse();
+      readSignal?.throwIfAborted();
       if (!bindingChanged() && method === 'GET' && response.status === 429) {
         const delay = rateLimitDelay(response);
         if (delay <= 1500) {
@@ -498,7 +501,8 @@ export class HttpApiClient {
         throw new HttpApiError('REQUEST_THROTTLED', 429, response.headers.get('x-request-id'), true);
       }
       if (response.status === 204 && !decode) return undefined as T;
-      const payload = response.status === 204 ? undefined : await parseJson(response);
+      const payload = response.status === 204 ? undefined : await parseJson(response, readSignal);
+      readSignal?.throwIfAborted();
       assertBinding();
       if (!response.ok) return this.rejectForActor(errorFromResponse(response, payload), expectedActor);
       return decode ? decode(payload, response.headers.get('x-request-id')) : payload as T;

@@ -24,6 +24,8 @@ const reasons: Readonly<Record<string, string>> = {
   INVALID_RESPONSE: '無法讀取伺服器的儲存結果。',
   NOT_FOUND: '雲端找不到這項任務。',
   PERMISSION_DENIED: '目前沒有修改這項任務的權限。',
+  SERVICE_MAINTENANCE: '維護期間暫停儲存，請保留目前輸入。',
+  SAVE_PENDING: '尚未確認雲端結果，請保留目前輸入。',
   REQUEST_THROTTLED: '操作過於頻繁，請稍後再試。',
   RESOURCE_NOT_FOUND: '雲端找不到這項任務。',
   REVISION_CONFLICT: '雲端資料已被其他操作更新。',
@@ -79,7 +81,7 @@ export function describeTaskDetailsSaveFailure({ stage, code, guidance }: TaskDe
 
 export function taskDetailsWriteOutcomeUnknown(error: unknown): boolean {
   if (error instanceof HttpApiError) {
-    return ['TASK_SAVE_MISMATCH', 'DB_COMMIT_UNKNOWN', 'DEPENDENCY_UNAVAILABLE', 'INVALID_RESPONSE'].includes(error.code)
+    return ['SAVE_PENDING', 'TASK_SAVE_MISMATCH', 'DB_COMMIT_UNKNOWN', 'DEPENDENCY_UNAVAILABLE', 'INVALID_RESPONSE'].includes(error.code)
       || (error.code === 'HTTP_REQUEST_FAILED' && error.status >= 500);
   }
   if (!error || typeof error !== 'object') return false;

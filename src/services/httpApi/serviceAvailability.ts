@@ -1,6 +1,15 @@
 let paused = false;
 export function writesPaused() { return paused; }
-export function setWritesPaused(value: boolean) { paused = value; }
+const observers = new Set<() => void>();
+export function watchWrites(listener: () => void) {
+  observers.add(listener);
+  return () => { observers.delete(listener); };
+}
+export function setWritesPaused(value: boolean) {
+  if (paused === value) return;
+  paused = value;
+  for (const listener of observers) listener();
+}
 export function noticeMaintenance(retry: number) {
   if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('projet:maintenance', { detail: retry }));
 }
@@ -44,10 +53,10 @@ export function installServiceStatus() {
     current?.abort();
     current = undefined;
   }
-  function maintenance(delay: number) {
+  function maintenance(delay: number, readable = false) {
     suspend();
     setWritesPaused(true);
-    display('ProJet 維護中，請保留目前輸入。恢復後會再次確認登入。');
+    display(readable ? 'ProJet 可讀取，暫停儲存，請保留目前輸入。' : 'ProJet 維護中，請保留目前輸入。恢復後會再次確認登入。');
     after = Date.now() + delay;
     schedule(delay + 5);
   }
@@ -68,9 +77,10 @@ export function installServiceStatus() {
       const state = response.status === 404 ? null : JSON.parse(raw);
       const now = Date.now();
       if (response.status !== 404 && !(state?.version === 1 && typeof state.eventId === 'string' && state.eventId.trim() && ['all','writes'].includes(state.scope)
+          && typeof state.updatedAt === 'string' && typeof state.expiresAt === 'string'
           && Date.parse(state.updatedAt) <= now + 2000 && Date.parse(state.updatedAt) < Date.parse(state.expiresAt) && Date.parse(state.expiresAt) > now)) throw Error('invalid status');
       if (response.status === 503 && state.state === 'maintenance' && state.code === 'SERVICE_MAINTENANCE') return maintenance(wait);
-      if (response.status === 200 && state.state === 'degraded') return maintenance(wait);
+      if (response.status === 200 && state.state === 'degraded') return maintenance(wait, state.scope === 'writes');
       if (response.status !== 404 && !(response.status === 200 &&
           ((state.state === 'ready' && state.scope === 'all') || (state.state === 'scheduled' && Date.parse(state.startsAt) > now && Date.parse(state.startsAt) < Date.parse(state.expiresAt))))) throw Error('unknown status');
       if (writesPaused()) {
@@ -82,7 +92,7 @@ export function installServiceStatus() {
         const result = await httpApiClient.request<{data:{localUserId:string;authContextId:string}}>('/api/v1/session', { expectedActor: actor, signal });
         if (result.data?.localUserId !== actor.accountId || result.data.authContextId !== actor.contextId) throw Error('identity changed');
         if (generation !== version) return;
-        if (httpApiClient.getExpectedActor() !== actor || Date.parse(state.expiresAt) <= Date.now()) {
+        if (signal.aborted || httpApiClient.getExpectedActor() !== actor || Date.parse(state.expiresAt) <= Date.now()) {
           throw Error('recovery expired');
         }
         setWritesPaused(false);

@@ -12,6 +12,7 @@ import { saveTaskDetailsLocalDraft } from '../../../src/services/taskDetailsLoca
 import { taskDetailsFieldsFromNode } from '../../../src/components/taskDetailsDraft';
 import { httpSessionService, httpTaskWorkbenchService } from '../../../src/services/httpApi/backend';
 import { createHttpDomainWriteAdapter } from '../../../src/services/httpApi/domainWriteAdapter';
+import { setWritesPaused } from '../../../src/services/httpApi/serviceAvailability';
 import { HttpApiClient } from '../../../src/services/httpApi/httpApiClient';
 import { loadTaskWorkbenchUnplacedTasks, upsertTaskWorkbenchUnplacedTask, clearTaskWorkbenchUnplacedLocalCaches, claimUnboundTaskWorkbenchUnplacedTasks, readUnboundTaskWorkbenchUnplacedTasks } from '../../../src/features/taskWorkbench/placement';
 import { TASK_WORKBENCH_UNPLACED_BOARD_ID } from '../../../src/features/taskWorkbench/placementModel';
@@ -104,6 +105,7 @@ const mount = (accountId: string) => {
   root.render(<TaskDetailsModal key={accountId} nodeId={canonical.id} onClose={() => root.render(null)} />);
 };
 const fixture = {
+  setWritesPaused,
   counters: () => ({ writes, reads }),
   startHttpBoard() {
     httpBoard = true;

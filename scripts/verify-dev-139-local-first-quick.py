@@ -493,6 +493,13 @@ async def modal_behavior(browser, origin, checks):
         await fixture('startHttpBoard()')
         await fixture("mount('sequential-board-owner')")
         await edit('六-午餐（第一次儲存）', '確認項目與出席人數')
+        await fixture('setWritesPaused(true)')
+        await close.click()
+        check('read-only-board-keeps-edits-and-blocks-save-on-close',
+              await details.is_visible() and await details.locator('[data-task-details-save]').is_disabled()
+              and await title.input_value() == '六-午餐（第一次儲存）' and '確認項目與出席人數' in await note.inner_text()
+              and await fixture('writeTrace()') == [])
+        await fixture('setWritesPaused(false)')
         await fixture('holdFields()')
         await close.click()
         await modal.wait_for_function("window.__DEV139_TASK_DRAFT.writeTrace().includes('fields:sent')")
@@ -517,6 +524,10 @@ async def modal_behavior(browser, origin, checks):
               and '已確認餐廳與集合時間' in await note.inner_text()
               and (await fixture('writeTrace()'))[-1] == 'fields:sent'
               and (await fixture('remoteTask()'))['description'] == '確認項目與出席人數')
+        await fixture('setWritesPaused(true)')
+        check('read-only-board-blocks-retry-and-keeps-notes',
+              await retry.is_disabled() and '已確認餐廳與集合時間' in await note.inner_text())
+        await fixture('setWritesPaused(false)')
         check('board-details-has-an-explicit-retry-button-with-recovery-instructions',
               await retry.is_visible() and await retry.is_enabled()
               and await retry.get_attribute('aria-describedby') == 'task-details-save-recovery'
