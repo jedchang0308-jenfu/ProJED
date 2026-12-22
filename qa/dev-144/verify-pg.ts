@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {readFileSync,realpathSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {isAbsolute,join} from 'node:path';
+import {pathToFileURL} from 'node:url';
 import {generateKeyPairSync,randomUUID} from 'node:crypto';
 import pg from 'pg';
 import {loadRuntimeConfig,sha256} from '../../server/config.js';
 import {RuntimeDatabase} from '../../server/db.js';
+import {verifySnapshotBatch} from './verify-snapshot-batch.js';
 import {AiSessions,type AiProof} from '../../server/aiSessions.js';
 import {publishAiTestPrincipals} from '../dev-139/s2/principalStateFixture.js';
 import {AI_CONTRACT} from '../../server/aiContract.js';
@@ -47,12 +51,15 @@ const proof=(who='a',connectionId=randomUUID()):AiProof=>({contractVersion:AI_CO
   principal:{principalId:`principal:${who}`,employeeId:`employee-${who}`,identityIssuer:'https://securetoken.google.com/local-test',identitySubject:`firebase-${who}`},authEpoch:1,
   authentication:{authenticatedAt:new Date(Date.now()-60000).toISOString(),assuranceLevel:'aal1',context:'synthetic-pg'},expiresAt:new Date(Date.now()+3600000).toISOString()});
 const exchanges=new Map<string,AiProof>();
+type Exchange=(code:string)=>Promise<AiProof>;
+let integratedExchange: Exchange | undefined;
 const server=createKernelHttpServer(config,database,expected,{ai:{...transport,origin,sessions,exchange:async(code)=>{
+  if(integratedExchange)return integratedExchange(code);
   const value=exchanges.get(code);exchanges.delete(code);if(!value)throw Error('Consumed');return value;
 }}});
 let address:{port:number};
 async function call(path:string,body?:Record<string,unknown>,token?:string,signed=true) {
-  const requestId=randomUUID();const payload=body?JSON.stringify({contractVersion:AI_CONTRACT,requestId,...body}):'';
+  const requestId=typeof body?.requestId==='string'?body.requestId:randomUUID();const payload=body?JSON.stringify({contractVersion:AI_CONTRACT,requestId,...body}):'';
   const method=body?'POST':'GET';const url=origin+'/api/ai/v1/'+path;
   const headers:Record<string,string>={'x-request-id':requestId,'content-type':'application/json'};
   if(signed)headers.authorization='JenfuLocal '+signLocalAiRequest({privateKey,subject:'platform',audience:origin,method,url,body:payload});
@@ -69,6 +76,8 @@ async function enroll(p=proof()) {
 try {
   await admin.connect();
   await database.assertRuntimeBoundary(expected);assert.equal(await database.readiness(expected),true);
+  await verifySnapshotBatch(admin);
+  checks.push('snapshot-contract-batch-0-1-10-128-exact-and-ambiguous');
   await publishAiTestPrincipals(config);
   const fence=(await admin.query("SELECT pg_get_functiondef('projed_core.app_session_principal_fence_v1()'::regprocedure) AS body")).rows[0].body as string;
   assert.ok(fence.includes('jenfu.ai-app.v1')&&fence.includes('jenfu.local-host-handoff.v2'));
@@ -138,6 +147,23 @@ try {
   const rows=await runActorTransaction(database,config,actor,p=>new DomainReadRepository().listTasks(p,'ws-a','board-a'));
   for(const update of updates)assert.equal(rows.find(row=>row.id===update.id)?.title,update.data.title);
   checks.push('two-task-batch-persistence-replay-conflict-and-readback');
+  const platformRoot=process.env.DEV023_PLATFORM_QA_ROOT;
+  if(platformRoot) {
+    assert.ok(isAbsolute(platformRoot));
+    const root=realpathSync(platformRoot);
+    const git=(...args:string[])=>execFileSync('git',['-C',root,...args],{encoding:'utf8'}).trim();
+    assert.equal(realpathSync(git('rev-parse','--show-toplevel')),root);
+    assert.match(git('remote','get-url','origin'),/^(?:https:\/\/github\.com\/|git@github\.com:)jedchang0308-jenfu\/Jenfu-Platform(?:\.git)?$/);
+    assert.equal(JSON.parse(readFileSync(join(root,'package.json'),'utf8')).name,'jenfu-management-system');
+    const fixture=join(root,'scripts','dev023-projed-integration.ts');
+    assert.equal(realpathSync(fixture),fixture);
+    const {runIntegration}=await import(pathToFileURL(fixture).href);
+    try {
+      await runIntegration({call,proof:proof('a'),setExchange:(handler:Exchange)=>{integratedExchange=handler;}});
+      assert.equal(typeof integratedExchange,'function');
+      checks.push('platform-projed-signed-integration');
+    } finally { integratedExchange=undefined; }
+  }
   const before=nativeResolutions;await call('invoke',{operation:'tasks.open.mine',input:{}},token);assert.equal(nativeResolutions,before);
   const revoked=await call('connections/revoke',{connectionId:firstProof.connectionId,connectionGeneration:1});assert.equal(revoked.status,200,JSON.stringify(revoked.body));
   const receipt=await call('connections/revoke',{connectionId:firstProof.connectionId,connectionGeneration:1});assert.deepEqual(receipt.body,revoked.body);

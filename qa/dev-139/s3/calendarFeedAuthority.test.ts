@@ -28,7 +28,7 @@ function fixture(options: { state?: string; proofCount?: number; active?: boolea
       if (sql.includes('WHERE tenant.owner_id=projed_core.current_actor_user_id_v1()')) return { rows: [{ id: boardId, tenant_id: tenantId, can_manage: false }] };
       if (sql.includes('FROM projed_core.tenants tenant')) return { rows: [] };
       if (sql.includes('FROM projed_core.projects board')) return { rows: [{ id: boardId, workspace_id: tenantId, board_role: 'member', inherited_role: null, capabilities: ['read_board','create_task'], owns_workspace: false, external_invite_id: subscriptionId, approved_role: 'viewer', direct_capabilities: ['read_board','create_task'], approved_capabilities: ['read_board'] }] };
-      if (sql.includes('read_projed_external_qualification_v1')) return { rows: options.qualification === false ? [] : [{ allowed: 1 }], rowCount: options.qualification === false ? 0 : 1 };
+      if (sql.includes('read_projed_external_qualification_v1')) return { rows: options.qualification === false ? [] : [{ position: 1 }], rowCount: options.qualification === false ? 0 : 1 };
       if (sql.includes("set_config('projed.session_permissions',$1")) permissions = JSON.parse(values[0] as string);
       if (sql.includes('actor_context_valid_v1() AS valid')) return { rows: [{ valid: true }] };
       return { rows: [], rowCount: 0 };

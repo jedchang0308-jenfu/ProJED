@@ -61,10 +61,10 @@ export async function captureSessionPermissions(client: PoolClient, identity: Pi
            board.created_by=projed_core.current_actor_user_id_v1() AS created_board,
            invite.id::text AS external_invite_id, invite.default_role AS approved_role,invite.external_access_revoked_at AS external_revoked_at,
            direct_matrix.capabilities AS direct_capabilities, invite_matrix.capabilities AS approved_capabilities,
-           ARRAY(SELECT capability FROM unnest($1::text[]) capability
+           CASE WHEN $3::boolean THEN ARRAY[]::text[] ELSE ARRAY(SELECT capability FROM unnest($1::text[]) capability
                   WHERE projed_core.actor_has_board_capability_v1(board.tenant_id, board.id, capability)
                  UNION ALL SELECT 'configure_permissions'
-                  WHERE projed_core.actor_can_configure_role_permissions_v1(board.tenant_id, board.id)) AS capabilities
+                  WHERE projed_core.actor_can_configure_role_permissions_v1(board.tenant_id, board.id)) END AS capabilities
       FROM projed_core.projects board JOIN projed_core.tenants tenant ON tenant.id=board.tenant_id
       LEFT JOIN projed_core.project_members direct ON direct.project_id=board.id
        AND direct.user_id=projed_core.current_actor_user_id_v1()
@@ -77,7 +77,29 @@ export async function captureSessionPermissions(client: PoolClient, identity: Pi
        ORDER BY (candidate.external_access_revoked_at IS NULL) DESC,candidate.accepted_at DESC,candidate.id LIMIT 1) invite ON true
       LEFT JOIN projed_core.board_role_permissions direct_matrix ON direct_matrix.project_id=board.id AND direct_matrix.role=direct.role
       LEFT JOIN projed_core.board_role_permissions invite_matrix ON invite_matrix.project_id=board.id AND invite_matrix.role=invite.default_role
-  `, [[...PERMISSION_CAPABILITIES], identity.principalId]);
+  `, [[...PERMISSION_CAPABILITIES], identity.principalId, Boolean(administration)]);
+  // Admin capabilities are fixed above the native per-board matrix. Everyone
+  // else keeps the original row-level rules, including invitation revocation.
+  const external = boardRows.rows.filter(row => !administration && !row.owns_workspace
+    && !row.external_revoked_at && row.external_invite_id && row.approved_role);
+  const approved = new Set<typeof external[number]>();
+  if (external.length) {
+    // One round trip. Correlate by input position, never by board alone.
+    // Exactly one matching contract row is required even for repeated IDs.
+    const result = await client.query<{position: number}>(`
+      SELECT candidate.ordinality::int AS position
+      FROM unnest($1::text[], $5::text[], $6::text[]) WITH ORDINALITY
+        AS candidate(invitation_id, board_id, role, ordinality)
+      WHERE 1 = (
+        SELECT count(*) FROM orgmaster_contract.read_projed_external_qualification_v1(candidate.invitation_id, $2::text) q
+         WHERE q.contract_version=$3 AND q.invitation_id=candidate.invitation_id
+           AND q.principal_id=$2 AND q.google_subject=$4
+           AND q.board_id=candidate.board_id AND q.role=candidate.role AND q.status='ACTIVE'
+      )
+    `, [external.map(row => row.external_invite_id), identity.principalId, EXTERNAL_QUALIFICATION_VERSION,
+      identity.googleSubject, external.map(row => row.id), external.map(row => row.approved_role)]);
+    for (const {position} of result.rows) approved.add(external[position - 1]!);
+  }
   for (const row of boardRows.rows) {
     if (administration) {
       boards[row.id] = {workspaceId:row.workspace_id,role:'admin',inheritedRole:'admin',
@@ -88,12 +110,7 @@ export async function captureSessionPermissions(client: PoolClient, identity: Pi
     if (row.external_revoked_at) continue;
     if (!row.owns_workspace && (row.external_invite_id || !employeeAccess && !ownsBoard)) {
       if (!row.external_invite_id || !row.approved_role) continue;
-      const qualification = await client.query(`
-        SELECT 1 FROM orgmaster_contract.read_projed_external_qualification_v1($1::text,$2::text)
-         WHERE contract_version=$3 AND invitation_id=$1 AND principal_id=$2 AND google_subject=$4
-           AND board_id=$5 AND role=$6 AND status='ACTIVE'
-      `, [row.external_invite_id, identity.principalId, EXTERNAL_QUALIFICATION_VERSION, identity.googleSubject, row.id, row.approved_role]);
-      if (qualification.rowCount !== 1) continue;
+      if (!approved.has(row)) continue;
       const allowed = row.capabilities.filter(capability => row.direct_capabilities?.includes(capability)
         && row.approved_capabilities?.includes(capability));
       if (row.board_role === 'admin' && row.approved_role === 'admin') allowed.push('configure_permissions');

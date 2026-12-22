@@ -72,7 +72,9 @@ test('personal AI permissions intersect native and invited roles on the one acti
    {...board,id:'revoked',external_revoked_at:new Date()},{...board,id:'other',external_invite_id:null}]};
   assert.ok(sql.includes('read_projed_external_qualification_v1'));
   assert.equal(args[1],identity.principalId);assert.equal(args[3],identity.googleSubject);
-  return {rowCount:args[0]==='accepted'&&args[4]==='approved'&&args[5]==='viewer'?1:0};
+  assert.deepEqual(args[0],['accepted','pending']);assert.deepEqual(args[4],['approved','pending']);
+  assert.deepEqual(args[5],['viewer','viewer']);
+  return {rows:[{position:1}]};
  }} as unknown as PoolClient;
  const permissions=await captureSessionPermissions(client,identity);
  assert.deepEqual(permissions.workspaces,{});

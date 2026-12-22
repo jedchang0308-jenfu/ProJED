@@ -1,5 +1,12 @@
 # ProJet Dev Task Control Board
 
+## DEV-144 AI 連線與原生工作階段
+
+來源 [JENFU/DEV-023#snapshot](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/4773b960/ai-doc/specs/DEV-023-unified-ai-access.md#snapshot)。沿用 DEV-144 測試與原生接線。P0-1 在同一交易內以一次集合查詢讀取所有候選邀請，每筆仍由 OrgMaster v1 函式確認，保留本人、邀請、看板、角色、有效狀態及唯一結果比對。管理員沿用原核定能力，略過未使用的逐能力計算。現有全站鎖保留至 P2-1。
+
+- 隔離驗證入口為 `verify:dev-144:unit`、`verify:dev-144:pg`、`verify:dev-144:effects`。比對 0、1、10、128 筆，拒絕缺失、重複、錯人、錯板、錯角色及停用資格。另驗行事曆讀取與撤銷。只在受信任本機候選設定 `DEV023_PLATFORM_QA_ROOT` 執行同程序整合，預設不載入。
+- 交回主控時分列候選與對照結果。跨站並行、真實身分及鎖逾時改善須另測，無正式發布。
+
 ## DEV-139 站內看板邀請（整合驗證中）
 
 - 分享看板以完整信箱或已可見的協作對象送出邀請，角色及外部邀請權限沿用原契約。連結改為按需分享，重新產生保留原審核、期限及邀請。
