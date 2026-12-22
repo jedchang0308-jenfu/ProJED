@@ -181,10 +181,96 @@ test('actual maintenance command listens only on test loopback, returns no-store
   assert.ok(page.headers.get('content-security-policy').includes('sha256-' + hashScript('sha256').update(script).digest('base64')))
   const vm = await import('node:vm')
   const now = Date.now()
+  class Clock extends Date { static now() { return now; } }
+  const ready = { version:1,eventId:'projet-serving',state:'ready',scope:'all',
+    updatedAt:new Date(now).toISOString(),expiresAt:new Date(now+90000).toISOString() }
+  function browser(read, pathname = '/quick-task/') {
+    const handlers = {}, button = {}, message = {}, destinations = [], navigator = {onLine:true}
+    const addEventListener = (event, fn) => { handlers[event] = fn }
+    const document = { hidden:false, addEventListener, querySelector:sel=>sel==='button'?button:message }
+    const requests = []
+    vm.runInNewContext(script, { Date:Clock, AbortSignal, AbortController, document, window:{addEventListener},navigator,
+      location:{pathname,replace:target=>destinations.push(target)},clearTimeout(){},setTimeout(){},
+      fetch:(url,options)=>{ requests.push({url,options}); return read(requests.length) } })
+    return {handlers,button,message,destinations,document,navigator,requests}
+  }
+  for (const mode of ['hidden','offline','bfcache']) {
+    let release
+    const stale = new Promise(resolve => { release = resolve })
+    const tab = browser(n => n === 1 ? stale : n === 2 ? new Response('ProJED maintenance',{status:503}) : Response.json(ready))
+    const pending = tab.button.onclick()
+    if (mode === 'offline') {
+      tab.navigator.onLine = false
+      tab.handlers.offline?.()
+      await tab.button.onclick()
+      assert.equal(tab.requests.length,1)
+      tab.navigator.onLine = true
+      await tab.handlers.online?.()
+    } else if (mode === 'hidden') {
+      tab.document.hidden = true
+      tab.handlers.visibilitychange()
+      tab.document.hidden = false
+      await tab.handlers.visibilitychange()
+    } else {
+      tab.handlers.pagehide?.()
+      await tab.handlers.pageshow?.({persisted:true})
+    }
+    release(Response.json(ready))
+    await pending
+    assert.deepEqual(tab.destinations,[])
+    assert.equal(tab.requests.length,2)
+    assert.equal(tab.requests[0].options.signal.aborted,true)
+    await tab.button.onclick()
+    await tab.button.onclick()
+    assert.deepEqual(tab.destinations,['/quick-task/'])
+    assert.equal(tab.requests.length,3)
+    for (const {url,options} of tab.requests) {
+      assert.equal(url,'/api/service-status')
+      assert.equal(options.credentials,'omit')
+      assert.equal(options.redirect,'error')
+      assert.equal(options.cache,'no-store')
+    }
+  }
+  for (const response of [new Response('bad'),new Response(null,{status:404}),Response.json(ready,{status:202}),
+    Response.json({...ready,eventId:[]}),Response.json({...ready,eventId:'  '}),Response.json({...ready,updatedAt:[ready.updatedAt]}),
+    Response.json({...ready,updatedAt:'2020'}),Response.json({...ready,scope:'writes'}),Response.json({...ready,state:'scheduled'}),
+    new Response(JSON.stringify(ready),{headers:{'content-type':'text/html'}})]) {
+    const tab = browser(() => response)
+    await tab.button.onclick()
+    assert.deepEqual(tab.destinations,[])
+  }
+  let resolveBody, started
+  const reading = new Promise(resolve => { started = resolve })
+  const body = new Promise(resolve => { resolveBody = resolve })
+  const slow = browser(n => n === 1
+    ? {status:200,headers:new Headers({'content-type':'application/json'}),json(){started(); return body}}
+    : new Response('ProJED maintenance',{status:503,headers:{'Retry-After':'60'}}))
+  const pending = slow.button.onclick()
+  await reading
+  slow.document.hidden = true
+  slow.handlers.visibilitychange()
+  slow.document.hidden = false
+  await slow.handlers.visibilitychange()
+  resolveBody(ready)
+  await pending
+  await slow.button.onclick()
+  assert.equal(slow.requests.length,2)
+  assert.deepEqual(slow.destinations,[])
+  const offline = browser(() => Response.json(ready), '/untrusted')
+  offline.navigator.onLine = false
+  offline.handlers.offline()
+  assert.match(offline.message.textContent,/離線/)
+  offline.document.hidden = true
+  offline.navigator.onLine = true
+  await offline.handlers.online()
+  assert.equal(offline.requests.length,0)
+  offline.document.hidden = false
+  await offline.handlers.visibilitychange()
+  assert.deepEqual(offline.destinations,['/'])
   for (const [offset,expiry,accepted] of [[40,90000,true],[2000,90000,true],[2001,90000,false],[40,40,false],[40,39,false],[-1,0,false]]) {
     const destinations = [], button = {}
     const data = {version:1,eventId:'qa',state:'ready',scope:'all',updatedAt:new Date(now+offset),expiresAt:new Date(now+expiry)}
-    vm.runInNewContext(script, {Date:{now:()=>now,parse:Date.parse},AbortSignal,
+    vm.runInNewContext(script, {Date: Clock, AbortSignal, AbortController, navigator:{onLine:true},window:{addEventListener(){}},
       document:{querySelector:sel=>sel==='button'?button:{},addEventListener(){}},
       location:{pathname:'/quick-task/',replace:target=>destinations.push(target)},
       clearTimeout(){},setTimeout(){},fetch:async()=>Response.json(data)})
