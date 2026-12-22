@@ -260,6 +260,8 @@ test('task edits survive known refusals and uncertain writes without replay', as
     [() => new Response('ProJED maintenance',{status:503}), 'SERVICE_MAINTENANCE'],
     [() => json({code:'SERVICE_MAINTENANCE'},503), 'SERVICE_MAINTENANCE'],
     [() => new Response('slow down',{status:429}), 'REQUEST_THROTTLED'],
+    [() => json({error:{code:'IDENTITY_STATE_UNAVAILABLE',details:{notDispatched:true}}},503), 'IDENTITY_STATE_UNAVAILABLE'],
+    [() => json({error:{code:'IDENTITY_STATE_UNAVAILABLE'}},503), 'SAVE_PENDING'],
     [() => new Response('other',{status:503}), 'SAVE_PENDING'],
     [() => new Response('<html>gateway</html>'), 'SAVE_PENDING'],
     [() => {throw new DOMException('timeout','TimeoutError');}, 'SAVE_PENDING'],
@@ -270,7 +272,9 @@ test('task edits survive known refusals and uncertain writes without replay', as
     const draft = {title:'unsaved task'};
     const client = new HttpApiClient(async (_,init) => {
       calls.push(init!.method!);
-      return init!.method === 'GET' ? json({data:[task]}) : result();
+      if (init!.method === 'GET') return json({data:[task]});
+      if (calls.length > 1) return json({data:{...task,...draft}});
+      return result();
     });
     client.bindExpectedActor({accountId:'qa',contextId:'session'});
     const adapter = createHttpDomainWriteAdapter(client);
@@ -286,6 +290,11 @@ test('task edits survive known refusals and uncertain writes without replay', as
     if (code === 'SAVE_PENDING') {
       await assert.rejects(save(),{code});
       assert.deepEqual(calls,['PATCH','GET','GET']);
-    } else assert.equal(pending.size,0);
+    } else {
+      assert.equal(pending.size,0);
+      await save();
+      assert.deepEqual(calls,['PATCH','PATCH']);
+      assert.equal(pending.size,0);
+    }
   }
 });

@@ -24,6 +24,7 @@ const reasons: Readonly<Record<string, string>> = {
   INVALID_RESPONSE: '無法讀取伺服器的儲存結果。',
   NOT_FOUND: '雲端找不到這項任務。',
   PERMISSION_DENIED: '目前沒有修改這項任務的權限。',
+  IDENTITY_STATE_UNAVAILABLE: '目前無法確認身分，請保留輸入，稍後再試。',
   SERVICE_MAINTENANCE: '維護期間暫停儲存，請保留目前輸入。',
   SAVE_PENDING: '尚未確認雲端結果，請保留目前輸入。',
   REQUEST_THROTTLED: '操作過於頻繁，請稍後再試。',

@@ -5,6 +5,9 @@ import type { IncomingMessage } from 'node:http';
 import test from 'node:test';
 
 import { IdentityConsumer, type IdentityContractPin, type ProducerVerifiedIdentity } from '../../../server/identityConsumer.js';
+import { createKernelHttpServer } from '../../../server/http.js';
+import type { RuntimeConfig } from '../../../server/config.js';
+import type { RuntimeDatabase } from '../../../server/db.js';
 import { KernelError } from '../../../server/errors.js';
 import { createAppSessionService } from '../../../server/appSessionService.js';
 import { REMEMBERED_DEVICE_TTL_MS } from '../../../server/appSessionStore.js';
@@ -1497,4 +1500,98 @@ for (const entry of ['main','quick'] as const) test('A12 production ' + entry + 
   const result=await device.service.dispatchAuth(renewRequest(origin,remembered),'foreground');
   assert.equal(result.status,200);
   assert.equal((result.body as {data:{expiresAt:number}}).data.expiresAt,device.now()+REMEMBERED_DEVICE_TTL_MS);
+});
+
+test('A05 native HTTP keeps working without Portal, refuses before checkout on local identity failure and resumes', async () => {
+  const config = {
+    env: 'disposable', entry: 'main', host: '127.0.0.1', port: 0, staticRoot: process.cwd(),
+    profile: { runtime: { timeouts: { requestMillis: 3000, transactionMillis: 2000,
+      statementMillis: 1000, lockMillis: 1000, idleInTransactionMillis: 1000 } } },
+  } as unknown as RuntimeConfig;
+  let checkouts = 0, workspaceReads = 0, failCheckout = false;
+  const database = {
+    end: async () => {},
+    checkout: async () => {
+      checkouts++;
+      if (failCheckout) throw new KernelError('IDENTITY_STATE_UNAVAILABLE','downstream failure',503);
+      return { release() {}, client: { async query(sql: string) {
+        if (sql.includes('FROM projed_core.tenants')) {
+          workspaceReads++;
+          return {rows:[],rowCount:0};
+        }
+        if (sql.includes('FROM projed_core.profiles')) {
+          return {rows:[{id:USER_ID,email:null,display_name:null,created_at_ms:'0'}],rowCount:1};
+        }
+        return { rows:[{valid:true}],rowCount:1 };
+      } } };
+    },
+  } as unknown as RuntimeDatabase;
+  let f: Fixture;
+  const kernel = createKernelHttpServer(config, database, [], {
+    resolveActor: (req,options) => f.service.resolveActor(req, options),
+    resolveSessionInfo: (req,actor) => f.service.resolveSessionInfo(req,actor),
+    dispatchAuth: (req,id) => f.service.dispatchAuth(req,id),
+  });
+  try {
+    const address = await kernel.listen();
+    const base = 'http://127.0.0.1:' + address.port;
+    f = fixture({origins:{main:base,quick:base}});
+    for (const entry of ['main','quick'] as const) {
+      f.setStateUnavailable(false);
+      f.setVerifyGate(null);
+      const login = await start(f,entry);
+      const callback = await f.service.dispatchAuth(callbackRequest(base,cookieValue(login),
+        authorizationFrom(login).searchParams.get('state')!), 'a05-login');
+      assert.equal(callback.status,303);
+      const cookie = cookieValue(callback);
+      const before = f.counts();
+      f.setStateUnavailable(true);
+      f.setVerifyGate(async () => { throw Error('Portal offline'); });
+      const call = async (path:string,status:number,method='GET') => {
+        const response = await fetch(base + '/api/v1/' + path, {
+          method,redirect:'error',headers:{cookie,origin:base,'content-type':'application/json',
+            'x-projed-expected-account-id':USER_ID,'x-projed-expected-context-id':CONTEXT_ID},
+          ...(method !== 'GET' ? {body:JSON.stringify({title:'retained'})} : {}),
+        });
+        assert.equal(response.status,status);
+        assert.equal(response.headers.has('set-cookie'),false);
+        assert.equal(response.headers.get('cache-control'),'no-store');
+        return await response.json() as { data?: unknown; error?: {code:string;details?:{notDispatched?:boolean}} };
+      };
+      const good = async () => {
+        const me = (await call('session',200)).data as Record<string,unknown>;
+        assert.equal(me.localUserId,USER_ID);
+        assert.equal(me.authContextId,CONTEXT_ID);
+        assert.equal(me.entry,entry);
+        const reads = workspaceReads;
+        assert.deepEqual(await call('workspaces',200),{data:[]});
+        assert.equal(workspaceReads,reads+1);
+      };
+      await good();
+      const original = f.store.readSession;
+      const started = checkouts;
+      f.store.readSession = async () => { throw Error('local lookup interrupted'); };
+      for (const [path,method] of [['session','GET'],['workspaces','GET'],['workspaces/ws/boards/b/tasks/t','PATCH'],['workspaces/ws/boards/b/records/r','PUT']] as const) {
+        const denial = await call(path,503,method);
+        assert.equal(denial.error?.code,'IDENTITY_STATE_UNAVAILABLE');
+        assert.equal(denial.data,undefined);
+        if (method !== 'GET') assert.equal(denial.error?.details?.notDispatched,true);
+      }
+      assert.equal(checkouts,started);
+      f.store.readSession = original;
+      // The same error after the local actor check must never authorize a blind retry.
+      failCheckout = true;
+      for (const [path,method] of [['workspaces/ws/boards/b/tasks/t','PATCH'],['workspaces/ws/boards/b/records/r','PUT']] as const) {
+        const late = await call(path,503,method);
+        assert.equal(late.error?.code,'IDENTITY_STATE_UNAVAILABLE');
+        assert.equal(late.error?.details?.notDispatched,undefined);
+      }
+      failCheckout = false;
+      await good();
+      // Four successful reads and both downstream failures still revalidate the local ProJet mapping.
+      assert.deepEqual(f.counts(),{...before,mappingReadCount:before.mappingReadCount + 6});
+    }
+  } finally {
+    await kernel.shutdown();
+  }
 });

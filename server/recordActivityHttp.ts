@@ -135,7 +135,7 @@ function isRecordActivityShape(rawUrl: string | undefined): boolean {
   }
 }
 
-function errorResult(error: unknown, requestId: string): RecordActivityHttpResult {
+function errorResult(error: unknown, requestId: string, refusedBeforeWrite: boolean): RecordActivityHttpResult {
   const kernelError = asKernelError(error);
   return {
     matched: true,
@@ -143,6 +143,7 @@ function errorResult(error: unknown, requestId: string): RecordActivityHttpResul
     body: {
       error: {
         code: kernelError.code,
+        ...(refusedBeforeWrite && kernelError.code === 'IDENTITY_STATE_UNAVAILABLE' && { details: { notDispatched: true } }),
         requestId,
         retryable: kernelError.httpStatus === 429 || kernelError.httpStatus >= 500,
       },
@@ -171,8 +172,10 @@ export function createRecordActivityHttpDispatcher(
       request.resume();
       return { matched: true, status: 403, body: { error: { code: 'ACCESS_DENIED', requestId, retryable: false } } };
     }
+    let actorResolved = false;
     try {
       const actor = await resolveActor(request);
+      actorResolved = true;
       assertExpectedActor(request, actor);
       const body = request.method === 'GET' || request.method === 'DELETE'
         ? {}
@@ -220,7 +223,7 @@ export function createRecordActivityHttpDispatcher(
         body: { data: data ?? null },
       };
     } catch (error) {
-      return errorResult(error, requestId);
+      return errorResult(error, requestId, !actorResolved && request.method !== 'GET');
     }
   };
 }

@@ -35,7 +35,10 @@ export async function verifyChange<T>(client: HttpApiClient, target: string, bod
       } catch (error) {
         // DEV-147 owns explicit mismatches: retain the editor draft and its request ID.
         // Its retry reads the canonical task before another edit can be submitted.
-        if (error instanceof HttpApiError && (error.code === 'TASK_SAVE_MISMATCH' || error.code === 'SERVICE_MAINTENANCE' ||
+        // A legacy 503 or a failure after dispatch still requires canonical readback.
+        const refused = error instanceof HttpApiError && error.status === 503 && error.code === 'IDENTITY_STATE_UNAVAILABLE'
+          && (error.details as {notDispatched?: unknown} | undefined)?.notDispatched === true;
+        if (error instanceof HttpApiError && (refused || error.code === 'TASK_SAVE_MISMATCH' || error.code === 'SERVICE_MAINTENANCE' ||
             (error.status >= 400 && error.status < 500 && error.status !== 408 && error.code !== 'ACTOR_CHANGED'))) {
           sessionStorage.removeItem(key);
           throw error;
