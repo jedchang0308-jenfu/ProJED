@@ -3,7 +3,7 @@ import { parseSession } from './httpApi/sessionAdapter'
 // Only paired portal origins may receive this navigation. GET never ends a session.
 function pairedPortal() {
   const origin = window.location.origin
-  const portal = import.meta.env.DEV && ['http://127.0.0.1:1040','http://localhost:1040'].includes(origin) ? 'http://localhost:1000'
+  const portal = import.meta.env?.DEV && ['http://127.0.0.1:1040','http://localhost:1040'].includes(origin) ? 'http://localhost:1000'
     : ["https://projed-prod-9536592944.asia-east1.run.app","https://projed-prod-56gnizku7q-de.a.run.app"].includes(origin) ? 'https://jenfu-platform-prod-9536592944.asia-east1.run.app' : null
   return portal
 }
@@ -126,16 +126,41 @@ export function watchAgentStatus() {
   if (!portal?.startsWith('https://')) return () => {}
   const appKey = 'projed'
   const expected = portal + '/ai-connections/pet?app=' + appKey
-  const controller = new AbortController()
-  let busy = false
+  // Platform owns the polling schedule and fresh nonces after resume.
+  // Never cache a healthy result or start a second parent-side poll.
+  let flight: {controller:AbortController; reply:(status:string)=>void} | undefined
+  let offline = navigator.onLine === false
+  let frozen = false
+  const blocked = () => document.hidden || offline || frozen
+  const cancel = () => {
+    const pending=flight
+    flight=undefined
+    if (!pending) return
+    pending.controller.abort()
+    // Drain the old nonce so a returning frame can immediately ask again.
+    pending.reply('error')
+  }
+  const visibility = () => { if (document.hidden) cancel() }
+  const disconnect = () => { offline = true; cancel() }
+  const reconnect = () => { offline = false }
+  const hide = () => { frozen = true; cancel() }
+  const show = () => { frozen = false }
   async function receive(event: MessageEvent) {
-    if (document.hidden || busy || event.origin !== portal || !event.source ||
+    if (event.origin !== portal || !event.source ||
         event.data?.type !== 'jenfu.agent.request.v1' || event.data.appKey !== appKey ||
-        typeof event.data.nonce !== 'string' || !/^[0-9a-f-]{36}$/.test(event.data.nonce)) return
+        typeof event.data.nonce !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(event.data.nonce)) return
     const frame = Array.from(document.querySelectorAll('iframe')).find(item =>
       item.src === expected && item.contentWindow === event.source)
     if (!frame) return
-    busy = true
+    const nonce=event.data.nonce
+    const reply=(status:string)=>{
+      if (frame.isConnected && frame.src === expected && frame.contentWindow === event.source)
+        frame.contentWindow?.postMessage({type:'jenfu.agent.status.v1',appKey,nonce,status},portal)
+    }
+    if (blocked()) { reply('error'); return }
+    if (flight) return
+    const controller = new AbortController()
+    flight = {controller,reply}
     let status = 'error'
     try {
       const response = await fetch('/api/v1/session', { credentials:'same-origin', redirect:'error', cache:'no-store',
@@ -145,10 +170,23 @@ export function watchAgentStatus() {
         if (['ready','recent','empty'].includes(data.status)) status = data.status
       }
     } catch { /* Never infer authorization from a failed request. */ }
-    finally { busy = false }
-    if (!controller.signal.aborted && frame.isConnected && frame.src === expected && frame.contentWindow === event.source)
-      frame.contentWindow?.postMessage({type:'jenfu.agent.status.v1',appKey,nonce:event.data.nonce,status},portal)
+    if (flight?.controller !== controller) return
+    flight = undefined
+    reply(blocked() ? 'error' : status)
   }
   window.addEventListener('message',receive)
-  return () => { controller.abort(); window.removeEventListener('message',receive) }
+  document.addEventListener('visibilitychange', visibility)
+  window.addEventListener('offline', disconnect)
+  window.addEventListener('online', reconnect)
+  window.addEventListener('pagehide', hide)
+  window.addEventListener('pageshow', show)
+  return () => {
+    cancel()
+    window.removeEventListener('message',receive)
+    document.removeEventListener('visibilitychange', visibility)
+    window.removeEventListener('offline', disconnect)
+    window.removeEventListener('online', reconnect)
+    window.removeEventListener('pagehide', hide)
+    window.removeEventListener('pageshow', show)
+  }
 }
