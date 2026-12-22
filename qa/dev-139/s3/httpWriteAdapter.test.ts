@@ -1,3 +1,4 @@
+import { createHttpDomainReadAdapter } from '../../../src/services/httpApi/domainReadAdapter';
 import { taskDetailsWriteOutcomeUnknown } from '../../../src/components/taskDetailsSaveFailure';
 import { buildTaskTreeClonePlan } from '../../../src/features/taskClonePlan';
 import assert from 'node:assert/strict';
@@ -297,4 +298,46 @@ test('task edits survive known refusals and uncertain writes without replay', as
       assert.equal(pending.size,0);
     }
   }
+});
+
+test('a canonical task read after a lost reply unlocks the next edit only for the matching account and content', async t => {
+  const old = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+  const pending = new Map<string,string>();
+  Object.defineProperty(globalThis,'sessionStorage',{configurable:true,value:{
+    getItem:(key:string)=>pending.get(key) ?? null,
+    setItem:(key:string,value:string)=>pending.set(key,value),
+    removeItem:(key:string)=>pending.delete(key),
+  }});
+  t.after(()=>{if(old) Object.defineProperty(globalThis,'sessionStorage',old); else Reflect.deleteProperty(globalThis,'sessionStorage');});
+  let writes = 0, reads = 0;
+  const saved = {...task,title:'saved by first request'};
+  const client = new HttpApiClient(async (_,init)=>{
+    if (init!.method === 'GET') {
+      if (++reads === 1) throw new TypeError('readback offline');
+      return json({data:[reads === 3 ? task : saved]});
+    }
+    if (++writes === 1) throw new TypeError('reply lost');
+    return json({data:{...saved,title:'second edit'}});
+  });
+  const first = {accountId:'A',contextId:'a'};
+  client.bindExpectedActor(first);
+  const adapter = createHttpDomainWriteAdapter(client);
+  const reader = createHttpDomainReadAdapter(client);
+  const edit = (title:string)=>adapter.updateTask('ws-a','board-a',task.id,{title});
+  await assert.rejects(edit(saved.title),{code:'SAVE_PENDING'});
+  assert.equal(pending.size,1);
+  assert.ok(!JSON.stringify([...pending]).includes(saved.title));
+  client.bindExpectedActor({accountId:'B',contextId:'b'});
+  await reader.listTasks('ws-a','board-a');
+  assert.equal(pending.size,1);
+  client.bindExpectedActor(first);
+  await reader.listTasks('ws-a','board-a');
+  assert.equal(pending.size,1);
+  await assert.rejects(edit('second edit'),{code:'SAVE_PENDING'});
+  assert.equal(writes,1);
+  assert.equal((await reader.listTasks('ws-a','board-a'))[0].title,saved.title);
+  assert.equal(writes,1);
+  assert.equal(pending.size,0);
+  await edit('second edit');
+  assert.equal(writes,2);
 });

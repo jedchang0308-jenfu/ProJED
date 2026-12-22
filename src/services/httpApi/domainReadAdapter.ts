@@ -1,3 +1,4 @@
+import { taskReadback } from './pendingChange';
 import {
   BOARD_PERMISSION_CAPABILITIES,
   COLLABORATION_ROLES,
@@ -20,7 +21,7 @@ import {
   type WorkspaceMember,
 } from '../../types';
 import { isTaskNoteRichContent } from '../../utils/taskNoteRichContent';
-import { HttpApiClient } from './httpApiClient';
+import { HttpApiClient, HttpApiError } from './httpApiClient';
 
 export interface ProJetDomainReadAdapter {
   getCurrentBoardAccess(workspaceRef: string, boardRef: string, signal?: AbortSignal): Promise<CurrentBoardAccess>;
@@ -356,8 +357,17 @@ export function createHttpDomainReadAdapter(client: HttpApiClient): ProJetDomain
       return parseHttpRolePermissions(response);
     },
     async listTasks(workspaceRef, boardRef, signal) {
-      const response = await client.request<unknown>(boardPath(workspaceRef, boardRef, 'tasks'), { signal });
-      return items(response, 'TASKS').map(parseHttpTask);
+      const path = boardPath(workspaceRef, boardRef, 'tasks');
+      const actor = client.getExpectedActor();
+      const reconcile = taskReadback(client, path, workspaceRef, boardRef);
+      const response = await client.request<unknown>(path, { signal });
+      const tasks = items(response, 'TASKS').map(parseHttpTask);
+      if (reconcile) {
+        await reconcile(tasks, signal);
+        signal?.throwIfAborted();
+        if (client.getExpectedActor() !== actor) throw new HttpApiError('ACTOR_CHANGED',409,null,false);
+      }
+      return tasks;
     },
     async listDependencies(workspaceRef, boardRef, signal) {
       const response = await client.request<unknown>(boardPath(workspaceRef, boardRef, 'dependencies'), { signal });
