@@ -36,6 +36,7 @@ const proof=():AiProof=>({contractVersion:'jenfu.ai-app.v1',appKey:'projed',envi
   authentication:{authenticatedAt:new Date(Date.now()-60000).toISOString(),assuranceLevel:'aal1',context:'synthetic'},
   expiresAt:new Date(Date.now()+3600000).toISOString()});
 const markers:string[]=[];
+const contention:{holder:Revision;waiter:Revision;waitingMode:string;elapsedMs:number}[]=[];
 const locks:{revision:Revision;mode:string;elapsedMs:number}[]=[];
 function source(revision:Revision) {
   const dir=revision==='bridge'?root:resolve(root,'output','admission-'+revision);
@@ -78,12 +79,27 @@ async function open(revision:Revision,count:70|71,rejected=false) {
       await db.assertRuntimeBoundary(expected,policy);
       assert.equal(await db.readiness(expected,policy),true);
     }
+    // Only the QA resolver coordinates a deterministic race. Neither app
+    // changes its own SQL, lock order, timeouts or transaction implementation.
+    let competing:{start:()=>void;mode:string}|undefined;
     const sessions=new AiSessions(db,origin,async(client,p)=>{
       const lock=await client.query(`SELECT mode FROM pg_locks WHERE pid=pg_backend_pid() AND locktype='advisory' AND granted
         AND classid=(hashtextextended('projed:runtime-transaction:v1',0)>>32 & 4294967295)::oid
         AND objid=(hashtextextended('projed:runtime-transaction:v1',0)&4294967295)::oid`);
       const mode=count===71&&(revision==='locking'||revision==='checked')?'ShareLock':'ExclusiveLock';
       assert.deepEqual(lock.rows,[{mode}]);
+      if(competing){
+        const rival=competing;competing=undefined;
+        rival.start();
+        const started=performance.now();
+        for(;;){
+          const waiting=await client.query(`SELECT mode FROM pg_locks WHERE locktype='advisory'
+            AND NOT granted AND pg_backend_pid()=ANY(pg_blocking_pids(pid))`);
+          if(waiting.rows.length){assert.deepEqual(waiting.rows,[{mode:rival.mode}]);break;}
+          assert.ok(performance.now()-started<750,'Other revision did not queue within the lock budget');
+          await new Promise(resolve=>setTimeout(resolve,5));
+        }
+      }
       const native=await resolveGoogleMappingInTransaction(client,{...p.principal,googleSubject:'synthetic-google-a',mappingRevision:'12'});
       assert.equal(native.status,'active');
       if(native.status!=='active')throw Error('mapping');
@@ -125,8 +141,21 @@ async function open(revision:Revision,count:70|71,rejected=false) {
       assert.equal(result.data.find((t:{id:string})=>t.id==='task-a')?.title,title);
       await call('invoke',{operation:'tasks.list',input:{workspaceId:'ws-b',boardId:'board-private'}},token,404);
     };
-    return {ready,enroll,call,list,close:()=>server.shutdown()};
+    function queueRival(start:()=>void,mode:string){competing={start,mode};}
+    return {revision,ready,enroll,call,list,queueRival,close:()=>server.shutdown()};
   } catch(error){await db.end();throw error;}
+}
+
+type App=NonNullable<Awaited<ReturnType<typeof open>>>;
+async function overlap(holder:App,waiter:App,waitingProof=proof()){
+  const start=performance.now();
+  const waitingMode=waiter.revision==='bridge'?'ExclusiveLock':'ShareLock';
+  let release!:()=>void;
+  const blocked=new Promise<void>(resolve=>{release=resolve;});
+  holder.queueRival(release,waitingMode);
+  const results=await Promise.all([holder.enroll(),blocked.then(()=>waiter.enroll(waitingProof))]);
+  contention.push({holder:holder.revision,waiter:waiter.revision,waitingMode,elapsedMs:Math.round(performance.now()-start)});
+  return results;
 }
 
 await publishAiTestPrincipals(config);
@@ -152,7 +181,7 @@ await open('baseline',71,true);
 const candidate=(await open('locking',71))!;
 await candidate.list(before,'persisted');
 const first=proof();
-const [oldToken,newToken]=await Promise.all([bridge.enroll(),candidate.enroll(first)]);
+const [oldToken,newToken]=await overlap(bridge,candidate,first);
 await candidate.list(oldToken,'persisted');
 await bridge.list(newToken,'persisted');
 await bridge.close();
@@ -164,6 +193,9 @@ await candidate.close();
 await checked.close();
 const rollback=(await open('bridge',71))!;
 await rollback.list(newToken,'persisted');
+await rollback.call('invoke-checked',{...command,expectedKind:'command',
+  expectedDescriptorVersion:'projed.ai.2026-12-07.v7'},before,404);
+markers.push('rollback-checked-endpoint-not-served');
 assert.deepEqual(await rollback.call('invoke',command,before),saved);
 const back=await rollback.enroll();
 await rollback.call('connections/revoke',{connectionId:first.connectionId,connectionGeneration:1});
@@ -174,7 +206,7 @@ await again.list(original,'persisted');
 await again.enroll(first,401);
 await again.call('invoke',{operation:'tasks.open.mine',input:{}},newToken,401);
 assert.deepEqual(await again.call('invoke',command,before),saved);
-await Promise.all([again.enroll(),rollback.enroll()]);
+await overlap(again,rollback);
 await rollback.close();await again.close();
 markers.push('old-and-new-no-deadlock-in-both-orders','task-and-command-receipt-survive','private-board-denied','revocation-survives-reentry');
-console.log(JSON.stringify({status:'PASS',checks:markers,recovery:{sources,locks,forwardSha256:target.binding.migrationSha256['db/migrations/0069_ai_admission_fence_v1.sql']}}));
+console.log(JSON.stringify({status:'PASS',checks:markers,recovery:{sources,locks,contention,forwardSha256:target.binding.migrationSha256['db/migrations/0069_ai_admission_fence_v1.sql']}}));
