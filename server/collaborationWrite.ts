@@ -667,7 +667,7 @@ export class CollaborationWriteRepository {
     if (invite.status !== 'pending') return { status: invite.status };
     if (Number(invite.expires_at_ms) <= Date.now()) return { status:'expired' };
     if (!includeLetter) return {status:'pending'};
-    return { status:'pending', sender:invite.invitation_sender, title:invite.invitation_title,
+    return { status:'pending', recipientEmail:invite.email, sender:invite.invitation_sender, title:invite.invitation_title,
       message:invite.invitation_message, role:invite.default_role, expires:Number(invite.expires_at_ms) };
   }
 
