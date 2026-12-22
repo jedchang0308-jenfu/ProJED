@@ -83,7 +83,7 @@ async (page) => {
     // The app may close the session and discard the response body before CDP
     // reads it. Capture the real GET once before returning it to that page.
     const rejections = new Map();
-    await page.route(url => url.origin === baseUrl && /^\/api\/v1\/(scope-revisions$|workspaces(?:\/|$))/.test(url.pathname), async route => {
+    await page.route(url => url.origin === baseUrl && /^\/api\/v1\/(session$|scope-revisions$|workspaces(?:\/|$))/.test(url.pathname), async route => {
       if (route.request().method() !== 'GET') return route.continue();
       const response = await route.fetch({maxRedirects: 0, maxRetries: 0});
       if ([401, 409].includes(response.status())) {
@@ -109,13 +109,27 @@ async (page) => {
     assert(rebound.ok(), 'new Session read returned HTTP ' + rebound.status() + ' ' + (newSession.error?.code ?? ''));
     assert(newSession.data?.localUserId && newSession.data.localUserId !== session.localUserId, 'login did not resolve the other actor');
     await page.locator('nav').waitFor();
-    step = 'lose the new Session cookie and wait for the first rejected canonical read';
+    // A focus probe can invalidate the session before the workspace loader
+    // sends another GET. Require the real rejection and UI teardown first.
+    step = 'lose the new Session cookie and wait for the first rejected read';
     const expired = waitForRejectedRead(401, 'ACTOR_INVALID');
     await page.context().clearCookies({ name: '__session' });
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await expired;
+    const rejected = await expired;
     await login.waitFor();
     assert(!await page.locator('nav').isVisible() && !await input.isVisible(), 'private application stayed visible after Session loss');
+    // Independently require canonical workspace denial regardless of which
+    // request won the race. Never inject a synthetic 401 into the application.
+    step = 'confirm server-side workspace denial after loss of the new Session';
+    const canonical = await page.request.get(baseUrl + '/api/v1/workspaces', {
+      headers: {
+        'x-projed-expected-account-id': newSession.data.localUserId,
+        'x-projed-expected-context-id': newSession.data.authContextId,
+      },
+      maxRedirects: 0, maxRetries: 0,
+    });
+    assert(canonical.status() === 401 && (await canonical.json()).error?.code === 'ACTOR_INVALID',
+      'the previous actor still has workspace access after Session loss');
     step = 'reopen the signed-out main entry';
     await page.reload({ waitUntil: 'domcontentloaded' });
     await login.waitFor();
@@ -128,6 +142,7 @@ async (page) => {
       provider: 'NOT_CALLED_UNQUALIFIED', identity: 'ISOLATED_SESSION', queryCount: calls.length,
       status: 503, code: 'RAG_PROVIDER_UNAVAILABLE', questionRetained: true, actorHeadersBound: true, startupSessionReads,
       switchedActorRejected: 409, newActorRebound: true, missingSessionRejected: 401, privateUiClosed: true,
+      firstRejectedRead: new URL(rejected.url()).pathname === '/api/v1/session' ? 'session' : 'workspace', workspaceDenied: true,
       viewports: ['1440x900', '390x844'], externalRequests: external.length, pageErrors,
       screenshot: 'output/playwright/dev-139-rag-ui/unavailable-mobile.png' };
     await page.evaluate(value => { window.__DEV139_RAG_UI_ARTIFACT = value; }, artifact);
