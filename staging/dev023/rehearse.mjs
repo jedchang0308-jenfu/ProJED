@@ -64,6 +64,6 @@ const {http,addr}=await start();
 try{
  const origin='http://127.0.0.1:'+addr.port;
  assert.equal((await fetch(origin+'/health/ready')).status,200);
- assert.equal((await fetch(origin+'/api/ai/v1/describe',{method:'POST',body:'{}',headers:{'content-type':'application/json'}})).status,401);
+ assert.equal((await fetch(origin+'/api/ai/v1/describe',{headers:{'x-request-id':crypto.randomUUID()}})).status,401);
  console.log('PASS STG managed app startup, readiness and workload rejection');
 }finally{await http.shutdown();}
