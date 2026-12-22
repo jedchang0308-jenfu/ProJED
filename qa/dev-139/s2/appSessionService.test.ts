@@ -1506,7 +1506,7 @@ for (const entry of ['main','quick'] as const) test('A12 production ' + entry + 
   assert.equal((result.body as {data:{expiresAt:number}}).data.expiresAt,device.now()+REMEMBERED_DEVICE_TTL_MS);
 });
 
-test('A05 native HTTP keeps working without Portal, refuses before checkout on local identity failure and resumes', async () => {
+test('A05/A07 native HTTP isolates Portal failures, recovers, then refuses old tabs after logout', async () => {
   const config = {
     env: 'disposable', entry: 'main', host: '127.0.0.1', port: 0, staticRoot: process.cwd(),
     profile: { runtime: { timeouts: { requestMillis: 3000, transactionMillis: 2000,
@@ -1534,6 +1534,8 @@ test('A05 native HTTP keeps working without Portal, refuses before checkout on l
   const kernel = createKernelHttpServer(config, database, [], {
     resolveActor: (req,options) => f.service.resolveActor(req, options),
     resolveSessionInfo: (req,actor) => f.service.resolveSessionInfo(req,actor),
+    resolveLogoutIdentity: req => f.service.resolveLogoutIdentity(req),
+    destroySession: req => f.service.destroySession(req),
     dispatchAuth: (req,id) => f.service.dispatchAuth(req,id),
   });
   try {
@@ -1594,6 +1596,33 @@ test('A05 native HTTP keeps working without Portal, refuses before checkout on l
       await good();
       // Four successful reads and both downstream failures still revalidate the local ProJet mapping.
       assert.deepEqual(f.counts(),{...before,mappingReadCount:before.mappingReadCount + 6});
+
+      // A07: hold a second tab's GET inside the native store until logout has committed.
+      let unblock!: () => void, entered!: () => void;
+      const pending = new Promise<void>(resolve => { unblock = resolve; });
+      const reading = new Promise<void>(resolve => { entered = resolve; });
+      f.store.readSession = async key => {
+        f.store.readSession = original;
+        entered();
+        await pending;
+        return original.call(f.store, key);
+      };
+      const delayed = call('session',401);
+      await Promise.race([reading, delayed.then(() => { throw Error('session lookup did not reach the store'); })]);
+      const logout = await fetch(base+'/api/v1/session/logout',{method:'POST',redirect:'error',
+        headers:{cookie,origin:base,'content-type':'application/json',
+          'x-projed-expected-account-id':USER_ID,'x-projed-expected-context-id':CONTEXT_ID}}).finally(unblock);
+      assert.equal(logout.status,200);
+      assert.equal((await delayed).data,undefined);
+      assert.match(logout.headers.get('set-cookie') ?? '', /Max-Age=0/u);
+      await logout.arrayBuffer();
+      const beforeOldTab = checkouts;
+      for (const [path,method] of [['session','GET'],['workspaces','GET'],['workspaces/ws/boards/b/tasks/t','PATCH']] as const) {
+        const refusal = await call(path,401,method);
+        assert.equal(refusal.data,undefined);
+        assert.ok(['ACTOR_INVALID','IDENTITY_INVALID'].includes(refusal.error!.code));
+      }
+      assert.equal(checkouts,beforeOldTab);
     }
   } finally {
     await kernel.shutdown();

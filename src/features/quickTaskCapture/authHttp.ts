@@ -4,6 +4,7 @@ import { HttpApiError } from '../../services/httpApi/httpApiClient';
 import { isQuickProductionOrigin } from './origins';
 import { getQuickAuthContext, saveQuickAuthContext } from './outbox';
 import type { QuickAuthContext } from './model';
+import { watchSignedOut } from '../../services/platformLogout';
 import { installForegroundSessionRenewal } from '../../services/httpApi/foregroundSession';
 
 export type VerifiedQuickAuthSnapshot = QuickAuthSnapshot & {
@@ -309,7 +310,7 @@ export const completeQuickOAuthCallback = async () => undefined;
 export const consumeQuickOAuthClaimIntent = () => null;
 export const subscribeQuickAuth = async (onChange: (snapshot: QuickAuthSnapshot | null) => void) => {
   let active = true;
-  const unsubscribeFailure = httpApiClient.subscribeSessionFailure(actor => {
+  const rejectActor = (actor: {accountId:string;contextId:string}) => {
     const expected = getQuickAuthSnapshot();
     if (!expected || expected.accountId !== actor.accountId || expected.accessToken !== sessionIdentity(actor.contextId)) return;
     const revision = sessionLoadRevision;
@@ -322,7 +323,12 @@ export const subscribeQuickAuth = async (onChange: (snapshot: QuickAuthSnapshot 
       await rejectSession(observed?.sessionId === expected.accessToken ? observed : undefined);
       if (active && locallyStopped) onChange(null);
     })();
-  });
+  };
+  const unsubscribeFailure = httpApiClient.subscribeSessionFailure(rejectActor);
+  const stopWatch = watchSignedOut('/api/v1/session', () => {
+    const actor = httpApiClient.getExpectedActor();
+    if (actor) rejectActor(actor);
+  }, httpApiClient.getExpectedActor);
   const stop = installForegroundSessionRenewal(async signal => {
     const expected = getQuickAuthSnapshot();
     if (!rememberedDevice || !expected || !httpSessionService.deviceRenewalDue()) return false;
@@ -344,5 +350,5 @@ export const subscribeQuickAuth = async (onChange: (snapshot: QuickAuthSnapshot 
       if (renewing === pending) renewing = undefined;
     }
   });
-  return { unsubscribe: () => { active = false; unsubscribeFailure(); stop(); } };
+  return { unsubscribe: () => { active = false; unsubscribeFailure(); stopWatch(); stop(); } };
 };

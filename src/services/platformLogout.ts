@@ -54,8 +54,10 @@ export async function requestPlatformLogout(accountId: string, contextId: string
   }
 }
 
-export function watchSignedOut(path: string, onSignedOut: () => void, bound?: {accountId: string; contextId: string}) {
-  const stopAgent = watchAgentStatus()
+type SessionBinding = Readonly<{accountId: string; contextId: string}>
+export function watchSignedOut(path: string, onSignedOut: () => void, bound?: SessionBinding | (() => SessionBinding | null)) {
+  // Quick already owns its agent listener and can change accounts without remounting.
+  const stopAgent = typeof bound === 'function' ? () => {} : watchAgentStatus()
   let flight: AbortController | undefined
   let offline = window.navigator?.onLine === false
   let frozen = false
@@ -65,6 +67,8 @@ export function watchSignedOut(path: string, onSignedOut: () => void, bound?: {a
   }
   const verify = async () => {
     if (document.hidden || frozen || offline || flight) return
+    const actor = typeof bound === 'function' ? bound() : bound
+    if (actor === null) return
     const request = new AbortController()
     flight = request
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(12000)])
@@ -74,10 +78,10 @@ export function watchSignedOut(path: string, onSignedOut: () => void, bound?: {a
         headers: { 'x-jenfu-session-probe': 'v1' },
       })
       // A different account in another tab also returns 200. Never adopt it in the old editor.
-      const session = bound && result.status === 200 ? parseSession(await result.json()) : undefined
-      if (signal.aborted || document.hidden) return
-      if (result.status === 401 || (session && bound && (session.uid !== bound.accountId ||
-          session.authContextId !== bound.contextId))) onSignedOut()
+      const session = actor && result.status === 200 ? parseSession(await result.json()) : undefined
+      if (signal.aborted || document.hidden || (typeof bound === 'function' && actor !== bound())) return
+      if (result.status === 401 || (session && actor && (session.uid !== actor.accountId ||
+          session.authContextId !== actor.contextId))) onSignedOut()
     } catch { /* A network error does not prove logout. */ }
     finally { if (flight === request) flight = undefined }
   }

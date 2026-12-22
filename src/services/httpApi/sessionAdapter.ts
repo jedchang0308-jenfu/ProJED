@@ -160,7 +160,6 @@ export function parseSession(value: unknown): HttpSessionProfile {
 
 export function createHttpSessionAdapter(client: HttpApiClient): ProJetSessionAdapter {
   let nextRead = 0;
-  let appliedRead = 0;
   let renewal: { accountId: string; contextId: string; dueAt: number } | undefined;
   return {
     deviceRenewalDue() {
@@ -179,22 +178,23 @@ export function createHttpSessionAdapter(client: HttpApiClient): ProJetSessionAd
     },
     async getSession(signal) {
       const read = ++nextRead;
+      const previous = client.getExpectedActor();
+      const superseded = () => read !== nextRead || client.getExpectedActor() !== previous;
       let session: HttpSessionProfile;
       try {
         session = parseSession(await client.request<unknown>('/api/v1/session', { signal }));
       } catch (error) {
-        if (read < appliedRead) throw new HttpApiError('ACTOR_CHANGED', 409, null, false);
-        appliedRead = read;
+        if (superseded()) throw new HttpApiError('ACTOR_CHANGED', 409, null, false);
         // An unavailable probe cannot establish a change of account. Protected
         // requests still authenticate and check their bound actor on the server.
         if (error instanceof HttpApiError && ((error.status === 401 && ['IDENTITY_INVALID', 'ACTOR_INVALID'].includes(error.code))
           || error.status === 403 || (error.status === 409 && ['ACTOR_CHANGED', 'IDENTITY_MAPPING_CONFLICT'].includes(error.code)))) {
-          if (!signal?.aborted) client.clearExpectedActor();
+          if (previous && !signal?.aborted) client.clearExpectedActor(previous);
         }
         throw error;
       }
-      if (read < appliedRead) throw new HttpApiError('ACTOR_CHANGED', 409, null, false);
-      appliedRead = read;
+      if (superseded()) throw new HttpApiError('ACTOR_CHANGED', 409, null, false);
+      signal?.throwIfAborted();
       renewal = session.deviceRenewalDelayMs ? {
         accountId: session.uid, contextId: session.authContextId, dueAt: Date.now() + session.deviceRenewalDelayMs,
       } : undefined;
@@ -213,7 +213,7 @@ export function createHttpSessionAdapter(client: HttpApiClient): ProJetSessionAd
       if (entry !== 'main' && entry !== 'quick') throw new Error('HTTP_API_INVALID_LOGIN_ENTRY');
       const origin = currentOrigin();
       const normalizedReturnPath = parseReturnPath(returnPath, origin);
-      appliedRead = ++nextRead;
+      ++nextRead;
       client.clearExpectedActor();
       const response = record(await client.request<unknown>('/api/v1/session/login', {
         method: 'POST', body: { entry, returnPath: normalizedReturnPath, ...(accountSelection ? { accountSelection: true } : {}), ...(rememberDevice ? { rememberDevice: true } : {}) }, signal,
@@ -224,16 +224,21 @@ export function createHttpSessionAdapter(client: HttpApiClient): ProJetSessionAd
       return validateLoginAuthorizationUrl(data.authorizationUrl, origin);
     },
     async updateDisplayName(displayName, signal) {
+      const actor = client.snapshotExpectedActor();
       const session = parseSession(await client.request<unknown>('/api/v1/session/profile', {
         method: 'PATCH', body: { displayName }, signal,
       }));
-      client.bindExpectedActor({ accountId: session.uid, contextId: session.authContextId });
+      if (client.getExpectedActor() !== actor || session.uid !== actor.accountId || session.authContextId !== actor.contextId) {
+        throw new HttpApiError('ACTOR_CHANGED', 409, null, false);
+      }
       return session;
     },
     async logout(signal) {
-      appliedRead = ++nextRead;
+      ++nextRead;
+      const retiring = client.getExpectedActor();
       await client.request<unknown>('/api/v1/session/logout', { method: 'POST', signal });
-      appliedRead = ++nextRead;
+      if (client.getExpectedActor() !== retiring) throw new HttpApiError('ACTOR_CHANGED', 409, null, false);
+      ++nextRead;
       client.clearExpectedActor();
     },
   };
