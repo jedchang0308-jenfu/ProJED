@@ -1,0 +1,7 @@
+steps:
+- name: gcr.io/cloud-builders/docker
+  args: [build, --build-arg, 'REVISION=${_REV}', -f, staging/dev023/Dockerfile, -t, 'asia-east1-docker.pkg.dev/jenfu-platform-nonprod/dev023-projed-staging/projed:stg-${_REV}', .]
+images: ['asia-east1-docker.pkg.dev/jenfu-platform-nonprod/dev023-projed-staging/projed:stg-${_REV}']
+options:
+  logging: CLOUD_LOGGING_ONLY
+timeout: 1200s

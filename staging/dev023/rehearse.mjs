@@ -49,3 +49,21 @@ try {
   await assert.rejects(db.query('SET ROLE projed_owner_disposable'),{code:'42501'});
   console.log('PASS STG bootstrap, 71 migrations, sealed replay, runtime and isolation');
 }finally {await db.end();}
+
+const creds={host:'127.0.0.1',database:'jenfu_stg',port,password:'isolated-ci-only'};
+const owner=admin('jenfu_stg');
+await owner.connect();
+for(const user of [runtime,migrator])await owner.query('ALTER ROLE "' + user + '" PASSWORD \'isolated-ci-only\'');
+await owner.end();
+const {start,migrate}=await import('./server.mjs');
+const client=new pg.Client({...creds,user:migrator});
+await client.connect();
+try{await migrate(client);}finally{await client.end();}
+process.env.PGPASSWORD=creds.password;
+const {http,addr}=await start();
+try{
+ const origin='http://127.0.0.1:'+addr.port;
+ assert.equal((await fetch(origin+'/health/ready')).status,200);
+ assert.equal((await fetch(origin+'/api/ai/v1/describe',{method:'POST',body:'{}',headers:{'content-type':'application/json'}})).status,401);
+ console.log('PASS STG managed app startup, readiness and workload rejection');
+}finally{await http.shutdown();}
