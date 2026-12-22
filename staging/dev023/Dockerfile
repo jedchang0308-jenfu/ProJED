@@ -11,6 +11,9 @@ WORKDIR /app
 ENV NODE_ENV=production
 COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts --omit=dev --no-audit --no-fund
+# The slim image has no OS CA bundle. Give the Go proxy Node's pinned Mozilla roots.
+RUN node -e "require('fs').writeFileSync('/app/public-roots.pem',require('tls').rootCertificates.join('\n')+'\n')"
+ENV SSL_CERT_FILE=/app/public-roots.pem
 COPY --from=proxy /cloud-sql-proxy /cloud-sql-proxy
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/dist-server ./dist-server
