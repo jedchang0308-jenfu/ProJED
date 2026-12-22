@@ -24,6 +24,7 @@ const database=new RuntimeDatabase(config);const admin=new pg.Client({connection
 const expected=config.profile.migrations.map(m=>({version:m.version,checksum:sha256(readFileSync(m.path))}));
 const origin='http://127.0.0.1:12024';const checks:string[]=[];
 let nativeResolutions=0;
+let externalFixture=false;
 async function admissionDiagnostic<T>(stage:string,run:()=>Promise<T>):Promise<T>{
  try{return await run();}catch(error){
   const safe=error as {code?:unknown;httpStatus?:unknown;cause?:{code?:unknown}};
@@ -39,9 +40,11 @@ const sessions=new DiagnosticAiSessions(database,origin,async(client,proof)=>{
   nativeResolutions++;
   const who=proof.principal.identitySubject==='firebase-a'?'a':proof.principal.identitySubject==='firebase-b'?'b':null;
   if(!who||proof.principal.principalId!==`principal:${who}`)throw Error('Fixture mapping mismatch');
+  const personal=externalFixture && who==='a';
+  assert.equal(proof.principal.employeeId,personal?null:`employee-${who}`);
   const mapped=await resolveGoogleMappingInTransaction(client,{...proof.principal,googleSubject:`synthetic-google-${who}`,mappingRevision:'12'});
   if(mapped.status!=='active')throw Error('No fixture mapping');
-  return {localUserId:mapped.localUserId,accountGuardRevision:mapped.accountGuardRevision,googleSubject:`synthetic-google-${who}`,principalKind:'employee'};
+  return {localUserId:mapped.localUserId,accountGuardRevision:mapped.accountGuardRevision,googleSubject:`synthetic-google-${who}`,principalKind:personal?'personal':'employee'};
 },async()=>null);
 const key=generateKeyPairSync('ed25519');const privateKey=key.privateKey.export({type:'pkcs8',format:'pem'}).toString();
 const publicKey=key.publicKey.export({type:'spki',format:'pem'}).toString();
@@ -158,11 +161,49 @@ try {
     const fixture=join(root,'scripts','dev023-projed-integration.ts');
     assert.equal(realpathSync(fixture),fixture);
     const {runIntegration}=await import(pathToFileURL(fixture).href);
+    const integrate=async (identity:AiProof)=>{
+      try {
+        await runIntegration({call,proof:identity,setExchange:(handler:Exchange)=>{integratedExchange=handler;}});
+        assert.equal(typeof integratedExchange,'function');
+      } finally { integratedExchange=undefined; }
+    };
+    await integrate(proof('a'));
+    checks.push('platform-projed-signed-integration');
+    // Reuse the same local actor and board. Only the employment and invitation facts change.
+    const invite=randomUUID();
+    await admin.query(`
+      UPDATE orgmaster_contract.synthetic_employment SET employee_id=NULL WHERE principal_id='principal:a';
+      UPDATE platform_contract.synthetic_projed_states SET proof=proof || '{"principalKind":"personal","employeeId":null}'::jsonb
+       WHERE principal_id='principal:a';
+      CREATE FUNCTION orgmaster_contract.read_projed_external_qualification_v1(text,text)
+      RETURNS TABLE(contract_version text,invitation_id text,principal_id text,google_subject text,board_id text,role text,status text)
+      LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
+       SELECT 'orgmaster.projed-external-qualification.v1',$1,$2,'synthetic-google-a',
+         '22222222-2222-4222-8222-222222222222','member','ACTIVE'
+       WHERE $1='${invite}' AND $2='principal:a' $$;
+      REVOKE ALL ON FUNCTION orgmaster_contract.read_projed_external_qualification_v1(text,text) FROM PUBLIC;
+      GRANT EXECUTE ON FUNCTION orgmaster_contract.read_projed_external_qualification_v1(text,text) TO projed_runtime_disposable;`);
+    await admin.query(`INSERT INTO projed_core.board_invites(id,tenant_id,project_id,legacy_workspace_id,legacy_board_id,email,token_hash,default_role,status,invited_by,expires_at,accepted_at,
+      external_inviter_principal_id,external_recipient_principal_id,external_recipient_user_id)
+      VALUES($1,'12222222-2222-4222-8222-222222222222','22222222-2222-4222-8222-222222222222','ws-b','board-shared','ai@example.invalid',$2,'member','accepted',$3,clock_timestamp()-interval '1 day',clock_timestamp()-interval '2 days',
+      'principal:b','principal:a',$4)`,[invite,sha256(Buffer.from(invite)),b,a]);
+    externalFixture=true;
     try {
-      await runIntegration({call,proof:proof('a'),setExchange:(handler:Exchange)=>{integratedExchange=handler;}});
-      assert.equal(typeof integratedExchange,'function');
-      checks.push('platform-projed-signed-integration');
-    } finally { integratedExchange=undefined; }
+      const personal=():AiProof=>{const p=proof('a');p.principal.employeeId=null;return p;};
+      await integrate(personal());
+      const list={operation:'tasks.list',input:{workspaceId:'ws-b',boardId:'board-shared'}};
+      const shared=await call('invoke',list,await enroll(personal()));
+      assert.equal(shared.status,200);
+      assert.ok(shared.body.data.some(task=>task.id==='ai-own'));
+      await admin.query('UPDATE projed_core.board_invites SET external_access_revoked_at=clock_timestamp() WHERE id=$1',[invite]);
+      assert.equal((await call('invoke',list,await enroll(personal()))).status,404);
+      checks.push('platform-projed-external-signed-integration-and-local-invite-revocation');
+    } finally {
+      externalFixture=false;
+      await admin.query('DELETE FROM projed_core.board_invites WHERE id=$1',[invite]);
+      await admin.query('DROP FUNCTION orgmaster_contract.read_projed_external_qualification_v1(text,text)');
+      await publishAiTestPrincipals(config);
+    }
   }
   const before=nativeResolutions;await call('invoke',{operation:'tasks.open.mine',input:{}},token);assert.equal(nativeResolutions,before);
   const revoked=await call('connections/revoke',{connectionId:firstProof.connectionId,connectionGeneration:1});assert.equal(revoked.status,200,JSON.stringify(revoked.body));
