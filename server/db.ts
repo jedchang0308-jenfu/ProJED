@@ -199,8 +199,9 @@ export class RuntimeDatabase {
     const lease = await this.checkout();
     try {
       const result = await lease.client.query(`SELECT event_id AS "eventId", scope, starts_at AS "startsAt", updated_at AS "updatedAt",
-      least(expires_at, statement_timestamp()+interval '90 seconds') AS "expiresAt"
-      FROM projed_core.release_notice_v1 WHERE expires_at > statement_timestamp()`);
+      expires_at AS "expiresAt"
+      FROM projed_core.release_notice_v1
+      WHERE starts_at > statement_timestamp() AND expires_at > statement_timestamp()`);
       return result.rows[0] ?? null;
     } catch (error) {
       if ((error as {code?: string}).code === '42P01') return null; // Prior schema during rollout.

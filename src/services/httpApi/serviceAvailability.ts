@@ -11,6 +11,23 @@ export function installServiceStatus() {
   message.hidden = true;
   message.style.cssText = 'position:fixed;z-index:2147483647;top:0;inset-inline:0;background:#fff4cc;color:#302200;padding:10px;text-align:center';
   document.body.append(message);
+  let dismissed = '';
+  function showSchedule(state: {eventId: string; startsAt: string; updatedAt: string; scope: string}) {
+    const key = JSON.stringify([state.eventId, state.startsAt, state.scope, state.updatedAt]);
+    if (dismissed === key) return display('');
+    const when = new Date(state.startsAt).toLocaleString('zh-TW');
+    display(`ProJet 預計維護時間 ${when}，${state.scope === 'writes' ? '暫停儲存' : '全站暫停服務'}，請先儲存目前工作。`);
+    const collapse = document.createElement('button');
+    collapse.type = 'button';
+    collapse.textContent = '收起';
+    collapse.style.cssText = 'margin-inline-start:8px;padding:4px 10px;text-decoration:underline;cursor:pointer';
+    collapse.onclick = () => {
+      if (!message.contains(collapse)) return;
+      dismissed = key;
+      display('');
+    };
+    message.append(collapse);
+  }
   let timer = 0, after = 0, generation = 0;
   let current: AbortController | undefined;
   const schedule = (ms: number) => {
@@ -45,12 +62,12 @@ export function installServiceStatus() {
       if (response.status === 503 && raw === 'ProJED maintenance') return maintenance(wait);
       const state = response.status === 404 ? null : JSON.parse(raw);
       const now = Date.now();
-      if (response.status !== 404 && !(state?.version === 1 && state.eventId && ['all','writes'].includes(state.scope)
+      if (response.status !== 404 && !(state?.version === 1 && typeof state.eventId === 'string' && state.eventId.trim() && ['all','writes'].includes(state.scope)
           && Date.parse(state.updatedAt) <= now + 2000 && Date.parse(state.updatedAt) < Date.parse(state.expiresAt) && Date.parse(state.expiresAt) > now)) throw Error('invalid status');
       if (response.status === 503 && state.state === 'maintenance' && state.code === 'SERVICE_MAINTENANCE') return maintenance(wait);
       if (response.status === 200 && state.state === 'degraded') return maintenance(wait);
       if (response.status !== 404 && !(response.status === 200 &&
-          ((state.state === 'ready' && state.scope === 'all') || (state.state === 'scheduled' && Number.isFinite(Date.parse(state.startsAt)))))) throw Error('unknown status');
+          ((state.state === 'ready' && state.scope === 'all') || (state.state === 'scheduled' && Date.parse(state.startsAt) > now && Date.parse(state.startsAt) < Date.parse(state.expiresAt))))) throw Error('unknown status');
       if (writesPaused()) {
         // A legacy 404 or a new schedule does not confirm that writes resumed.
         if (state?.state !== 'ready' || state.scope !== 'all') throw Error('recovery unconfirmed');
@@ -65,7 +82,13 @@ export function installServiceStatus() {
         }
         setWritesPaused(false);
       }
-      display(state?.state === 'scheduled' ? '預計維護時間 ' + new Date(state.startsAt).toLocaleString() : '');
+      if (state?.state === 'scheduled') {
+        delay = Math.min(delay, Date.parse(state.startsAt) - now + 5);
+        showSchedule(state);
+      } else {
+        dismissed = '';
+        display('');
+      }
     } catch {
       if (generation !== version) return;
       display(writesPaused() ? '服務或身分尚待確認，請保留輸入。' : '暫時無法確認服務狀態。');

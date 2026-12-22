@@ -763,6 +763,48 @@ const clientFor = (
   return client;
 };
 try {
+  await runIndependent('release-notice-window', async () => {
+    const url = new URL(process.env.PROJED_MIGRATOR_DATABASE_URL!);
+    const runtime = new URL(process.env.PROJED_DATABASE_URL!);
+    assert.ok(config.env === 'disposable' && url.hostname === '127.0.0.1'
+      && url.host === runtime.host && url.pathname === runtime.pathname && !url.search
+      && url.username === 'projed_migrator_disposable' && /^\/dev139_s3_[a-f0-9]{32}$/.test(url.pathname));
+    const {runNoticeCommand} = await import(new URL('../../../scripts/lib/release-notice-owner.mjs', import.meta.url).href);
+    const owner = new Client({connectionString: url.href});
+    const manifest = {sourceRevision: 'b'.repeat(40), releaseId: 'qa-notice'};
+    const command = (change: unknown) => runNoticeCommand(owner, manifest, {...manifest, change});
+    const status = async () => {
+      const response = await fetch(base + '/api/service-status', {redirect:'error'});
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.has('set-cookie'), false);
+      return response.json();
+    };
+    await owner.connect();
+    try {
+      const now = Date.now();
+      const generation = (await command('read')).generation;
+      const eventId = 'd98fc5b2-7c04-4e33-853c-b4180f47fdb1';
+      const initial = {action: 'schedule', generation, eventId, scope: 'writes',
+        startsAt: new Date(now + 600000).toISOString(), expiresAt: new Date(now + 3600000).toISOString()};
+      const first = await command(initial);
+      const data = await status();
+      assert.equal(data.state, 'scheduled');
+      assert.equal(data.scope, 'writes');
+      assert.equal(data.eventId, eventId);
+      assert.equal(data.startsAt, initial.startsAt);
+      assert.equal(data.expiresAt, initial.expiresAt);
+      await assert.rejects(command({...initial, action:'reschedule'}), /NOTICE_CONFLICT/);
+      const later = {...initial, generation:first.generation, action:'reschedule', startsAt:new Date(now + 1200000).toISOString()};
+      const second = await command(later);
+      assert.equal((await status()).startsAt, later.startsAt);
+      await command({action:'cancel', eventId, generation:second.generation});
+      assert.equal((await status()).state, 'ready');
+      const elapsed = await command({...initial, eventId:'d98fc5b2-7c04-4e33-853c-b4180f47fdb2',
+        generation:(await command('read')).generation, startsAt:new Date(now - 1000).toISOString()});
+      assert.equal((await status()).state, 'ready');
+      await command({action:'cancel',eventId:'d98fc5b2-7c04-4e33-853c-b4180f47fdb2',generation:elapsed.generation});
+    } finally { await owner.end(); }
+  });
   if (process.env.PROJED_DEV139_BROWSER_SMOKE === '1') {
     for (const scenario of ['http-ui', 'rag-ui', 'quick-http-binding', 'board-share-scope'] as const) {
       await runIndependent(scenario, () => runBrowserSmoke(base, scenario));
@@ -1961,7 +2003,7 @@ console.log(JSON.stringify({
   status: 'PASS',
   realSpeechPublication: meetingUploadEvidence?.realSpeechPublication??null,
   checks: [
-    'migration-boundary', 'current-schema-strict-and-disabled-campaign-readiness',
+    'release-notice-window', 'migration-boundary', 'current-schema-strict-and-disabled-campaign-readiness',
     'google-proof-rls-original-uuid-read-only-and-guard-denial',
     'quick-receipt-read-only-http-same-key-native-rls-missing-expired-and-actor-change-no-task-writes',
     'app-session-store-atomic-cancel-rotation-replay-rls',
