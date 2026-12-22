@@ -20,7 +20,7 @@ export function installServiceStatus() {
   message.hidden = true;
   message.style.cssText = 'position:fixed;z-index:2147483647;top:0;inset-inline:0;background:#fff4cc;color:#302200;padding:10px;text-align:center';
   document.body.append(message);
-  let dismissed = '';
+  let dismissed = dismissedSchedule();
   function showSchedule(state: {eventId: string; startsAt: string; updatedAt: string; scope: string}) {
     const key = JSON.stringify([state.eventId, state.startsAt, state.scope, state.updatedAt]);
     if (dismissed === key) return display('');
@@ -28,10 +28,13 @@ export function installServiceStatus() {
     display(`ProJet 預計維護時間 ${when}，${state.scope === 'writes' ? '暫停儲存' : '全站暫停服務'}，請先儲存目前工作。`);
     const collapse = document.createElement('button');
     collapse.type = 'button';
-    collapse.textContent = '收起';
-    collapse.style.cssText = 'margin-inline-start:8px;padding:4px 10px;text-decoration:underline;cursor:pointer';
+    collapse.textContent = '×';
+    collapse.title = '關閉維護預告';
+    collapse.setAttribute('aria-label', collapse.title);
+    collapse.style.cssText = 'margin-inline-start:8px;padding:4px 10px;min-width:32px;min-height:32px;cursor:pointer';
     collapse.onclick = () => {
       if (!message.contains(collapse)) return;
+      rememberDismissal(key);
       dismissed = key;
       display('');
     };
@@ -101,7 +104,6 @@ export function installServiceStatus() {
         delay = Math.min(delay, Date.parse(state.startsAt) - now + 5);
         showSchedule(state);
       } else {
-        dismissed = '';
         display('');
       }
     } catch {
@@ -125,4 +127,14 @@ export function installServiceStatus() {
   window.addEventListener('online', check);
   document.addEventListener('visibilitychange', () => document.hidden ? suspend() : void check());
   schedule(1000);
+}
+
+const dismissalKey = "jenfu.projet.dismissedSchedule.v1";
+function dismissedSchedule() {
+  try { return window.localStorage.getItem(dismissalKey) ?? ""; }
+  catch { return ""; }
+}
+function rememberDismissal(key: string) {
+  try { window.localStorage.setItem(dismissalKey, key); }
+  catch { /* Storage is optional. Keep the page-local dismissal. */ }
 }

@@ -15,7 +15,7 @@ test('scheduled notices accept writes and all scopes, expire and never announce 
   };
   const page = Object.assign(new EventTarget(), {
     hidden: false,
-    createElement: (tag: string) => tag === 'button' ? {style: {}} : banner,
+    createElement: (tag: string) => tag === 'button' ? {style: {}, setAttribute() {}} : banner,
     body: { append() {} },
   });
   let check: () => Promise<void> = async () => { throw Error('missing timer'); };
@@ -54,7 +54,7 @@ test('scheduled notices accept writes and all scopes, expire and never announce 
     assert.match(banner.textContent, /預計維護時間.*請先儲存/);
     assert.match(banner.textContent, scope === 'writes' ? /暫停儲存/ : /全站暫停服務/);
     assert.ok(banner.textContent.includes(notice.startsAt.toLocaleString('zh-TW')));
-    assert.equal(button?.textContent, '收起');
+    assert.equal(button?.textContent, '×');
     button!.onclick();
     await check();
     assert.equal(banner.hidden, true);
