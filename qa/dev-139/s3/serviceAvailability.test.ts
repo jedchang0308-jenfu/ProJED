@@ -13,6 +13,7 @@ test('scheduled notices accept writes and all scopes, expire and never announce 
     append(child: typeof button) { button = child; },
   };
   const page = Object.assign(new EventTarget(), {
+    hidden: false,
     createElement: (tag: string) => tag === 'button' ? {style: {}} : banner,
     body: { append() {} },
   });
@@ -69,6 +70,36 @@ test('scheduled notices accept writes and all scopes, expire and never announce 
   await check();
   assert.match(banner.textContent, /暫時無法確認/);
   assert.equal(writesPaused(), false);
+  // A delayed fetch may finish even after abort (e.g. the response was buffered).
+  const queue: {signal:AbortSignal; done:(response:Response)=>void}[] = [];
+  const originalFetch = fetch;
+  Object.defineProperty(globalThis, 'fetch', {configurable:true, value: (_:string,init:RequestInit) =>
+    new Promise<Response>(done => queue.push({done,signal:init.signal!}))});
+  const old = check();
+  page.hidden = true;
+  page.dispatchEvent(new Event('visibilitychange'));
+  page.hidden = false;
+  page.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(queue.length, 2);
+  assert.equal(queue[0].signal.aborted, true);
+  const body = { ...notice, state:'scheduled', startsAt:new Date(Date.now()+60000), expiresAt:new Date(Date.now()+120000) };
+  queue[0].done(Response.json({...body,state:'ready'}));
+  await old;
+  window.dispatchEvent(new Event('pageshow'));
+  assert.equal(queue.length, 2);
+  queue[1].done(Response.json(body));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(banner.textContent,/預計維護時間/);
+  const late = check();
+  window.dispatchEvent(new Event('offline'));
+  window.dispatchEvent(new Event('online'));
+  assert.equal(queue.length,4);
+  queue[3].done(Response.json({...body,state:'ready'}));
+  await new Promise(resolve=>setImmediate(resolve));
+  queue[2].done(Response.json(body));
+  await late;
+  assert.equal(banner.hidden,true);
+  Object.defineProperty(globalThis, 'fetch', {configurable:true,value:originalFetch});
   let now = Date.now();
   t.mock.method(Date,'now',() => now);
   status = 503;

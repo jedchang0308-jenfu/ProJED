@@ -38,9 +38,14 @@ export function installServiceStatus() {
     message.hidden = !text;
     message.textContent = text;
   }
-  function maintenance(delay: number) {
+  function suspend() {
+    window.clearTimeout(timer);
     generation++;
     current?.abort();
+    current = undefined;
+  }
+  function maintenance(delay: number) {
+    suspend();
     setWritesPaused(true);
     display('ProJet 維護中，請保留目前輸入。恢復後會再次確認登入。');
     after = Date.now() + delay;
@@ -94,12 +99,20 @@ export function installServiceStatus() {
       display(writesPaused() ? '服務或身分尚待確認，請保留輸入。' : '暫時無法確認服務狀態。');
       delay = 15000 + Math.random() * 5000;
     } finally {
-      current = undefined;
-      if (version === generation) schedule(delay);
+      if (version === generation) {
+        current = undefined;
+        schedule(delay);
+      }
     }
   }
   window.addEventListener('projet:maintenance', event => maintenance((event as CustomEvent<number>).detail));
   window.addEventListener('pageshow', check);
-  document.addEventListener('visibilitychange', check);
+  window.addEventListener('pagehide', suspend);
+  window.addEventListener('offline', () => {
+    suspend();
+    if (!writesPaused()) display('目前離線，請保留輸入。連線恢復後會重新確認服務狀態。');
+  });
+  window.addEventListener('online', check);
+  document.addEventListener('visibilitychange', () => document.hidden ? suspend() : void check());
   schedule(1000);
 }
