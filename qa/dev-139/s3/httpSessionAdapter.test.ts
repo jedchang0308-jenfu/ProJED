@@ -312,7 +312,9 @@ test('login URL and return path reject cross-client, duplicate, extra, malformed
       return Response.json({ data: { authorizationUrl: authorizationUrl() } });
     }));
     await assert.rejects(adapter.startLogin('main', 'https://evil.example.test/'), /HTTP_API_INVALID_LOGIN_RETURN_PATH/);
-    await assert.rejects(adapter.startLogin('main', '//evil.example.test/'), /HTTP_API_INVALID_LOGIN_RETURN_PATH/);
+    for (const path of ['//evil.example.test/', '/%2Fevil.example.test/', '/a/../api/auth/jenfu-sso/callback', '/%61pi/v1/session', '/%5Cevil.invalid']) {
+      await assert.rejects(adapter.startLogin('main', path), /HTTP_API_INVALID_LOGIN_RETURN_PATH/);
+    }
     assert.equal(requests, 0);
   } finally {
     restoreWindow();

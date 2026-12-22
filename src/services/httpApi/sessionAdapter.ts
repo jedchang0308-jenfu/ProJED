@@ -45,7 +45,11 @@ function parseReturnPath(value: string, origin: string): string {
   let parsed: URL;
   try { parsed = new URL(value, origin); }
   catch { throw new Error('HTTP_API_INVALID_LOGIN_RETURN_PATH'); }
-  if (parsed.origin !== origin || parsed.username || parsed.password || parsed.hash) {
+  let pathname: string;
+  try { pathname = decodeURIComponent(parsed.pathname); }
+  catch { throw new Error('HTTP_API_INVALID_LOGIN_RETURN_PATH'); }
+  if (parsed.origin !== origin || parsed.username || parsed.password || parsed.hash
+      || pathname.startsWith('//') || pathname.includes('\\') || /^\/api(?:\/|$)/iu.test(pathname)) {
     throw new Error('HTTP_API_INVALID_LOGIN_RETURN_PATH');
   }
   return `${parsed.pathname}${parsed.search}`;
@@ -115,7 +119,7 @@ function record(value: unknown, label: string): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-function parseSession(value: unknown): HttpSessionProfile {
+export function parseSession(value: unknown): HttpSessionProfile {
   const envelope = record(value, 'SESSION_ENVELOPE');
   const data = record(envelope.data, 'SESSION_DATA');
   if (typeof data.localUserId !== 'string' || data.localUserId === ''

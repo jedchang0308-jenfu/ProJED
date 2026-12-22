@@ -281,14 +281,29 @@ export const signOutQuickSession = async () => {
   await httpSessionService.logout();
 };
 
+// Login, account selection and recovery share the same native transaction cookie.
+const loginAttempts = new WeakMap<Window, AbortSignal>();
 export const startQuickGoogleSignIn = async (redirectTo: string, rememberDevice = false, accountSelection = false) => {
   const origin = window.location.origin;
   const target = new URL(redirectTo, origin);
   if (target.origin !== origin || target.hash) throw new Error('LOGIN_RETURN_PATH_INVALID');
   const returnPath = `${target.pathname}${target.search}`;
   const entry = isQuickProductionOrigin(origin) ? 'quick' : 'main';
-  const authorizationUrl = await httpSessionService.startLogin(entry, returnPath, undefined, rememberDevice, accountSelection);
-  window.location.assign(authorizationUrl);
+  const page = window;
+  const existing = loginAttempts.get(page);
+  if (existing && !existing.aborted) return;
+  const controller = new AbortController();
+  const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)]);
+  loginAttempts.set(page, signal);
+  page.addEventListener?.('pagehide', () => controller.abort(), {once:true, signal});
+  try {
+    const authorizationUrl = await httpSessionService.startLogin(entry, returnPath, signal, rememberDevice, accountSelection);
+    signal.throwIfAborted();
+    page.location.assign(authorizationUrl);
+  } catch (error) {
+    controller.abort();
+    throw error;
+  }
 };
 export const completeQuickOAuthCallback = async () => undefined;
 export const consumeQuickOAuthClaimIntent = () => null;

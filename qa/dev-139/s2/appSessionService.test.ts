@@ -464,6 +464,10 @@ test('Google account selection routes Main and Quick through the shared login wi
     assert.equal(url.searchParams.get('reason'), 'account-selection');
     const nested = new URL(url.searchParams.get('returnTo')!, url.origin);
     assert.equal(nested.pathname, '/api/sso/authorize');
+    assert.deepEqual([...url.searchParams.keys()].sort(),['reason','returnTo']);
+    assert.deepEqual([...nested.searchParams.keys()].sort(),[
+      'client_id','code_challenge','code_challenge_method','redirect_uri','response_type','state',
+    ]);
     assert.equal(nested.searchParams.get('client_id'), 'projed');
     assert.equal(nested.searchParams.get('redirect_uri'), `${f.origins[entry]}/api/auth/jenfu-sso/callback`);
     const callback = await f.service.dispatchAuth(callbackRequest(f.origins[entry], cookieValue(login), nested.searchParams.get('state')!), 'google-callback');
@@ -1594,4 +1598,56 @@ test('A05 native HTTP keeps working without Portal, refuses before checkout on l
   } finally {
     await kernel.shutdown();
   }
+});
+
+test('A06 expired native session permits a single exchange and never reuses a stale callback', async () => {
+  for (const outcome of ['active','expired','offline','cancelled'] as const) {
+    const f = fixture();
+    const first = await start(f);
+    const issued = await f.service.dispatchAuth(callbackRequest(MAIN_ORIGIN,cookieValue(first),
+      authorizationFrom(first).searchParams.get('state')!), 'original-login');
+    const cookie = cookieValue(issued);
+    const old = f.store.sessions.get(digest(tokensFromCookie(cookie).sessionToken!))!;
+    f.store.seedSession({...old,expiresAtMs:f.now()});
+    await assert.rejects(f.service.resolveActor(request('GET','/api/v1/session',{host:host(MAIN_ORIGIN),cookie})),
+      {code:'IDENTITY_INVALID'});
+    const before = f.counts().producerCallCount;
+    const login = await start(f,'main',undefined,'/boards?view=mine');
+    const state = authorizationFrom(login).searchParams.get('state')!;
+    if (outcome === 'expired') f.setIdentity(identityAt(f.now(),{sourceSessionExpiresAtMs:f.now()}));
+    if (outcome === 'offline') f.setStateUnavailable(true);
+    const callback = () => (outcome === 'cancelled' ? callbackCancelRequest : callbackRequest)(MAIN_ORIGIN,cookieValue(login),state);
+    const result = await f.service.dispatchAuth(callback(),'resume-login');
+    if (outcome === 'active') {
+      assert.equal(result.status,303);
+      assert.equal(result.headers?.location,MAIN_ORIGIN+'/boards?view=mine');
+      const actor = await f.service.resolveActor(request('GET','/api/v1/session',
+        {host:host(MAIN_ORIGIN),cookie:cookieValue(result)}));
+      assert.equal(actor.localUserId,USER_ID);
+    } else if (outcome === 'cancelled') {
+      assert.equal(result.status,303);
+      assert.equal(result.headers?.location,MAIN_ORIGIN+'/boards?view=mine');
+      assert.equal(result.headers?.['referrer-policy'],'no-referrer');
+    } else {
+      assert.equal(result.status,outcome === 'expired' ? 401 : 503);
+      assert.equal(result.headers?.location,undefined);
+      assert.equal(result.headers?.['set-cookie'],undefined);
+    }
+    const again = await f.service.dispatchAuth(callback(),'repeat-callback');
+    assert.ok(!again.headers?.location || again.headers.location===MAIN_ORIGIN+'/boards?view=mine');
+    assert.equal(f.counts().producerCallCount,before+(outcome === 'cancelled' ? 0 : 1));
+    assert.equal(f.store.sessions.size,outcome === 'active' ? 2 : 1);
+  }
+});
+
+test('A06 prohibited destinations never create a broker transaction', async () => {
+  const f = fixture();
+  for (const path of ['//outside.invalid', 'https://outside.invalid/', '/%2Foutside.invalid/', '/%5Coutside.invalid/',
+      '/a/../api/auth/jenfu-sso/callback','/%61pi/v1/session']) {
+    const result = await start(f,'main',undefined,path);
+    assert.equal(result.status,400);
+    assert.equal(result.headers?.location,undefined);
+  }
+  assert.equal(f.store.intents.size,0);
+  assert.equal(f.counts().producerCallCount,0);
 });

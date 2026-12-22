@@ -96,3 +96,21 @@ test('A12 bound logout checks stay passive and stale 401 cannot sign out a resum
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(expired,1);
 });
+
+test('A06 a successful session for another account or context closes the old editor without adopting it', async () => {
+  let expired = 0;
+  let data:unknown;
+  const {window,portal,navigation} = fixture(async () => Response.json({data}));
+  const stop = portal.watchSignedOut('/api/v1/session', () => expired++, {accountId:'company',contextId:'old'});
+  try {
+    for (const [account, context, expected] of [
+      ['company','old',0], ['personal',null,0], ['personal','new',1], ['company','new',2],
+    ] as const) {
+      data = {localUserId:account,authContextId:context,entry:'main',email:null,displayName:null,createdAt:0,expiresAt:Date.now()+60000};
+      window.dispatchEvent(new Event('focus'));
+      await new Promise(resolve=>setImmediate(resolve));
+      assert.equal(expired,expected);
+    }
+    assert.deepEqual(navigation,[]);
+  } finally { stop(); }
+});

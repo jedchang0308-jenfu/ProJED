@@ -288,3 +288,18 @@ test('kernel logout uses stored identity metadata when fresh actor validation is
     await kernel.shutdown();
   }
 });
+
+test('A06 interactive callback failure stops on a local page without restarting SSO', async () => {
+  for (const status of [401,503]) {
+    await withKernel(async () => ({matched:true,status,body:{error:{code:'IDENTITY_STATE_UNAVAILABLE'}}}), async base => {
+      const result = await fetch(base+'/api/auth/jenfu-sso/callback?returnTo=https://foreign.invalid/',
+        {headers:{accept:'text/html'},redirect:'manual'});
+      assert.equal(result.status,status);
+      assert.equal(result.headers.get('referrer-policy'),'no-referrer');
+      assert.equal(result.headers.get('location'),null);
+      const page = await result.text();
+      assert.match(page,/返回登入/);
+      assert.doesNotMatch(page,/foreign.invalid|http-equiv|<script|\/api\/sso\/authorize/i);
+    });
+  }
+});

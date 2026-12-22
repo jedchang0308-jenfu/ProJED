@@ -1,3 +1,5 @@
+import { parseSession } from './httpApi/sessionAdapter'
+
 // Only paired portal origins may receive this navigation. GET never ends a session.
 function pairedPortal() {
   const origin = window.location.origin
@@ -52,7 +54,7 @@ export async function requestPlatformLogout(accountId: string, contextId: string
   }
 }
 
-export function watchSignedOut(path: string, onSignedOut: () => void) {
+export function watchSignedOut(path: string, onSignedOut: () => void, bound?: {accountId: string; contextId: string}) {
   const stopAgent = watchAgentStatus()
   let flight: AbortController | undefined
   let offline = window.navigator?.onLine === false
@@ -71,7 +73,11 @@ export function watchSignedOut(path: string, onSignedOut: () => void) {
         cache: 'no-store', credentials: 'same-origin', redirect: 'error', signal,
         headers: { 'x-jenfu-session-probe': 'v1' },
       })
-      if (result.status === 401 && !signal.aborted && !document.hidden) onSignedOut()
+      // A different account in another tab also returns 200. Never adopt it in the old editor.
+      const session = bound && result.status === 200 ? parseSession(await result.json()) : undefined
+      if (signal.aborted || document.hidden) return
+      if (result.status === 401 || (session && bound && (session.uid !== bound.accountId ||
+          session.authContextId !== bound.contextId))) onSignedOut()
     } catch { /* A network error does not prove logout. */ }
     finally { if (flight === request) flight = undefined }
   }

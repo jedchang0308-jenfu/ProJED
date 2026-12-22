@@ -71,7 +71,7 @@ export default function AuthGate({ children }: AuthGateProps) {
   useEffect(() => {
     if (isLinkedPortal() && user && isHttpBackend && 'authContextId' in user && typeof user.authContextId === 'string') {
       const actor = { accountId: user.uid, contextId: user.authContextId };
-      return watchSignedOut('/api/v1/session', () => expireSession(actor));
+      return watchSignedOut('/api/v1/session', () => expireSession(actor), actor);
     }
   }, [user])
   const [rememberDevice, setRememberDevice] = useState(true);
