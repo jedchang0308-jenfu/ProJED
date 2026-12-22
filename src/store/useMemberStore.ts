@@ -20,7 +20,7 @@ interface MemberActions {
   updateMemberProfile: (userId: string, profile: Partial<CollaborationMemberProfile>) => void;
   loadMembers: (workspaceId: string | null | undefined, boardId: string | null | undefined, options?: { background?: boolean }) => Promise<void>;
   inviteBoardMember: (workspaceId: string, boardId: string, userId: string, role: BoardMember['role']) => Promise<void>;
-  removeBoardMember: (workspaceId: string, boardId: string, userId: string) => Promise<void>;
+  removeBoardMember: (workspaceId: string, boardId: string, userId: string) => Promise<boolean | void>;
   updateBoardRolePermissions: (workspaceId: string, boardId: string, permissions: BoardRolePermissionMatrix) => Promise<void>;
 }
 
@@ -152,8 +152,9 @@ export const useMemberStore = create<MemberStore>((set, get) => ({
   removeBoardMember: async (workspaceId, boardId, userId) => {
     set({ loading: true, error: null });
     try {
-      await memberService.removeBoardMember(workspaceId, boardId, userId);
+      const pending = await memberService.removeBoardMember(workspaceId, boardId, userId);
       await get().loadMembers(workspaceId, boardId);
+      return pending;
     } catch (error) {
       console.error('[useMemberStore] removeBoardMember failed:', error);
       set({
