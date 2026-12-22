@@ -468,7 +468,7 @@ const ScopedBoardShareDialog: React.FC<BoardShareDialogProps> = ({ open, onOpenC
               <div role="status" className="text-sm font-semibold text-slate-800">
                 邀請已建立
               </div>
-              <div className="text-xs text-slate-600">{latestInvite.email} 可在「設定 → 系統通知」查看邀請，也可分享連結。</div>
+              <div className="text-xs text-slate-600">{latestInvite.email} 可從帳號旁的信封或「設定 → 系統通知」接受邀請，也可使用邀請連結。</div>
               {latestInvite && notificationPending && (
                 <p role="alert" className="mt-1 text-xs leading-5 text-amber-800">
                   邀請已建立。審核通知尚未送達，受邀者接受邀請時會再次送出。
