@@ -25,6 +25,7 @@ on:
       - db/**
       - config/dev-139/**
       - qa/dev-139/**
+      - qa/dev-144/**
       - qa/dev-148/**
       - scripts/check-db-boundary.mjs
       - scripts/migrate-dev-139-s1.mjs
@@ -152,6 +153,16 @@ jobs:
           DEV139_BROWSER_SMOKE: ${{ inputs.browser_smoke || contains(github.event.head_commit.message, '[dev139-browser]') }}
           DEV139_QUICK_UPGRADE: ${{ steps.quick_base_dependencies.outcome == 'success' }}
         run: '& ./qa/dev-139/s3/verify-isolated.ps1 -DatabaseOnly:($env:DEV139_BROWSER_SMOKE -ne "true") -PostgresBin $env:PGBIN'
+      - name: AI admission and concurrent revocation
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        env:
+          DEV023_LOCK_QA: '1'
+        run: |
+          npm run verify:dev-144:typecheck
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run verify:dev-144:unit
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & ./qa/dev-139/s3/verify-isolated.ps1 -AiOnly -PostgresBin $env:PGBIN
       - name: Cross-board schedule recovery in the browser
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' && (inputs.browser_smoke || contains(github.event.head_commit.message, '[dev139-browser]')) }}
         run: npm run verify:dependency-schedule-browser

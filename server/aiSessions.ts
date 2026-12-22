@@ -33,14 +33,25 @@ export function parseAiProof(value: unknown, environment: string): AiProof {
   return value as AiProof;
 }
 
+export const ADMISSION_MUTEX_SQL=`SELECT CASE WHEN EXISTS(
+          SELECT 1 FROM projed_core.schema_migrations WHERE version=$1)
+          THEN pg_advisory_xact_lock_shared(hashtextextended('projed:runtime-transaction:v1',0))
+          ELSE pg_advisory_xact_lock(hashtextextended('projed:runtime-transaction:v1',0)) END`;
+
 export class AiSessions {
   constructor(readonly database: RuntimeDatabase, readonly origin: string, readonly resolveNative: AiNativeResolver,
     readonly administrationReader: ApplicationAdministratorReader = readApplicationAdministrator) {}
-  async transaction<T>(callback: (client: PoolClient) => Promise<T>, readOnly = false): Promise<T> {
+  async transaction<T>(callback: (client: PoolClient) => Promise<T>, mode: boolean | 'prepare' | {admission:string} = false): Promise<T> {
     const lease = await this.database.checkout(); let commitSent = false;
     try {
-      await lease.client.query(readOnly ? 'BEGIN READ ONLY' : 'BEGIN');
-      await lease.client.query(readOnly
+      await lease.client.query(mode===true ? 'BEGIN READ ONLY' : 'BEGIN');
+      if(mode==='prepare'||typeof mode==='object'){
+        // 0057 and 0063 BEFORE INSERT triggers take exclusive: never acquire shared and
+        // attempt an upgrade on that ledger. 0069 and its ledger row commit
+        // together. Order: runtime -> connection -> native account.
+        await lease.client.query(ADMISSION_MUTEX_SQL,['0069_ai_admission_fence_v1']);
+        if(typeof mode==='object')await lease.client.query("SELECT pg_advisory_xact_lock(hashtextextended('projed:ai-admission:' || $1::uuid::text,0))",[mode.admission]);
+      } else await lease.client.query(mode
         ? "SELECT pg_advisory_xact_lock_shared(hashtextextended('projed:runtime-transaction:v1',0))"
         : "SELECT pg_advisory_xact_lock(hashtextextended('projed:runtime-transaction:v1',0))");
       const result = await callback(lease.client);
@@ -55,12 +66,14 @@ export class AiSessions {
   }
   async prepareAdmission() {
     const tokenHash=hash(randomBytes(32).toString('base64url')); const claimHash=hash(randomBytes(32).toString('base64url'));
+    // A fresh intent has a private random key. Share the runtime mutex
+    // with other admissions, but still serialize with principal revocations.
     await this.transaction(async client=>{
       await client.query("SELECT set_config('projed.login_token_hash',$1,true)",[tokenHash]);
       await client.query(`INSERT INTO projed_core.app_login_intents(token_hash,state_hash,entry,public_origin,return_path,code_verifier,expires_at_ms)
         VALUES($1,$2,'main',$3,'/',$4,$5)`,[tokenHash,hash(randomBytes(32).toString('base64url')),this.origin,randomBytes(32).toString('base64url'),Date.now()+60000]);
       await client.query("UPDATE projed_core.app_login_intents SET status='processing',claim_hash=$2 WHERE token_hash=$1",[tokenHash,claimHash]);
-    });
+    },'prepare');
     return {tokenHash,claimHash};
   }
   async establish(proof: AiProof, admission: {tokenHash:string;claimHash:string}) {
@@ -99,7 +112,7 @@ export class AiSessions {
         WHERE token_hash=$1 AND claim_hash=$2 AND status='processing' AND expires_at_ms>$4`,[admission.tokenHash,admission.claimHash,tokenHash,Date.now()]);
       if(consumed.rowCount!==1)throw new AiError('unauthenticated',401);
       return {contractVersion:AI_CONTRACT,appKey:'projed',sessionToken:token,expiresAt:new Date(expiresAtMs).toISOString(),authorizationVersion:version};
-    });
+    },{admission:proof.connectionId});
   }
   async resolve(token: unknown): Promise<ServerActorV1> {
     if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(token)) throw new AiError('unauthenticated',401);
