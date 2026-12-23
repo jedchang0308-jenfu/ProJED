@@ -148,16 +148,37 @@ export function describeAiOperations(visible: Set<string>,audioAvailable=false) 
         {name:'invites.external_publication',status:'available',reason:'Durable native invitation/outbox and original publisher ACK; unknown delivery requires owner receipt readback'},...pendingCoverage]}};
 }
 
+function admissionTiming(requestId:string) {
+  type Phase='input'|'workload'|'contract'|'prepare'|'exchange'|'establish';
+  let phase:Phase='input';
+  let start=performance.now();
+  const elapsedMs:Partial<Record<Phase,number>>={};
+  function mark(next:Phase) {
+    const now=performance.now();
+    elapsedMs[phase]=Math.round(now-start);
+    phase=next;
+    start=now;
+  }
+  return {mark,finish(status:number,code:string) {
+    mark(phase);
+    const outcome=['ok','unauthenticated','invalid_request','contract_mismatch','forbidden','source_unavailable','authorization_pending'].includes(code)?code:'other';
+    // A diagnostic sink must never change the outcome of an established session.
+    try { console.info(JSON.stringify({event:'projed_ai_admission',requestId,phase,status,outcome,elapsedMs})); } catch {}
+  }};
+}
+
 export function createAiHttpDispatcher(config: RuntimeConfig,database: RuntimeDatabase,options?: AiHttpOptions,audioStorage?:MeetingAudioStorage,
  services:AiInvitationServices&{uploads?:MeetingUploadRepository|null}={}) {
   const audio=audioStorage?new MeetingAudioService(database,config,audioStorage):undefined;
   const audioEffects=audio?new AiAudioCommands(config,database,audio):undefined;
   return async (request: IncomingMessage, requestId: string) => {
     if (!request.url?.startsWith('/api/ai/')) return {matched:false};
+    let timing:ReturnType<typeof admissionTiming>|undefined;
     let operationId: string | undefined;
     try {
       if (!options) throw new AiError('not_onboarded',503);
-      uuid(request.headers['x-request-id']);
+      const incomingId=uuid(request.headers['x-request-id']);
+      if(request.url==='/api/ai/v1/sessions') timing=admissionTiming(incomingId);
       if (request.url.includes('?') || request.url.includes('#')) throw new AiError('invalid_request');
       const allowedPaths = ['/api/ai/v1/sessions','/api/ai/v1/describe','/api/ai/v1/invoke','/api/ai/v1/invoke-checked','/api/ai/v1/operations/readback','/api/ai/v1/connections/revoke'];
       if (!allowedPaths.includes(request.url)) throw new AiError('not_found',404);
@@ -169,7 +190,9 @@ export function createAiHttpDispatcher(config: RuntimeConfig,database: RuntimeDa
         for await (const chunk of request) {size+=Buffer.byteLength(chunk); if(size>15*1024*1024) throw new AiError('limit_exceeded',413); chunks.push(Buffer.from(chunk));}
       }
       const raw=Buffer.concat(chunks).toString('utf8');
+      timing?.mark('workload');
       await options.verifyWorkload(request,raw);
+      timing?.mark('contract');
       let body: Record<string,unknown> = {};
       if (!isDescribe) {
         try {body=object(JSON.parse(raw));} catch {throw new AiError('invalid_request');}
@@ -177,9 +200,14 @@ export function createAiHttpDispatcher(config: RuntimeConfig,database: RuntimeDa
         if (body.requestId!==request.headers['x-request-id']) throw new AiError('invalid_request');
       }
       if (request.url==='/api/ai/v1/sessions') {
+        timing?.mark('prepare');
         const admission=await options.sessions.prepareAdmission();
+        timing?.mark('exchange');
         const proof = parseAiProof(await options.exchange(text(body.handoffCode)),options.environment);
-        return {matched:true,status:200,body:await options.sessions.establish(proof,admission)};
+        timing?.mark('establish');
+        const session=await options.sessions.establish(proof,admission);
+        timing?.finish(200,'ok');
+        return {matched:true,status:200,body:session};
       }
       if (request.url==='/api/ai/v1/connections/revoke') {
         const connectionId = uuid(body.connectionId); const generation=body.connectionGeneration;
@@ -338,6 +366,7 @@ export function createAiHttpDispatcher(config: RuntimeConfig,database: RuntimeDa
           : ['RESOURCE_NOT_FOUND','NOT_FOUND'].includes(kernel.code)?'not_found'
           : kernel.httpStatus===400?'invalid_request':'source_unavailable',
         kernel.httpStatus>=500 ? 503 : kernel.httpStatus,kernel.httpStatus>=500);
+      timing?.finish(mapped.status,mapped.aiCode);
       return {matched:true,status:mapped.status,body:{contractVersion:AI_CONTRACT,error:{code:mapped.aiCode,message:mapped.aiCode,requestId,retryable:mapped.retryable,...(operationId?{operationId}:{})}}};
     }
   };
