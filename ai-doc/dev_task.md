@@ -1,5 +1,9 @@
 # ProJet Dev Task Control Board
 
+<a id="acceptance-dev-151"></a>
+
+- **DEV-151 · 待實作與驗證**　[ProJet 外部協作與看板驗收](specs/SPEC-151-external-acceptance.md)。先備三組隔離看板，真實外部入口另待核准。相依及驗收見 [Platform DEV-026](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-026-risk-based-acceptance.md#owners)。
+
 ## DEV-144 AI 連線與原生工作階段
 
 來源 [JENFU/DEV-023#snapshot](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/4773b960/ai-doc/specs/DEV-023-unified-ai-access.md#snapshot)。沿用 DEV-144 測試與原生接線。P0-1 在同一交易內以一次集合查詢讀取所有候選邀請，每筆仍由 OrgMaster v1 函式確認，保留本人、邀請、看板、角色、有效狀態及唯一結果比對。管理員沿用原核定能力，略過未使用的逐能力計算。現有全站鎖保留至 P2-1。

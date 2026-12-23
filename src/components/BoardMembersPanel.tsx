@@ -154,6 +154,7 @@ const ScopedBoardShareDialog: React.FC<BoardShareDialogProps> = ({ open, onOpenC
   const [inviteEmail, setInviteEmail] = React.useState('');
   const [inviteRole, setInviteRole] = React.useState<CollaborationRole>(DEFAULT_INVITE_ROLE);
   const [pendingInvites, setPendingInvites] = React.useState<BoardInvite[]>([]);
+  const [withdrawals, setWithdrawals] = React.useState<BoardInvite[]>([]);
   const [pendingInvitesLoading, setPendingInvitesLoading] = React.useState(false);
   const [pendingInvitesError, setPendingInvitesError] = React.useState(false);
   const [inviteLoading, setInviteLoading] = React.useState(false);
@@ -189,7 +190,8 @@ const ScopedBoardShareDialog: React.FC<BoardShareDialogProps> = ({ open, onOpenC
       const invites = await boardInviteService.listPending(activeWorkspaceId, activeBoardId);
       if (!scopeMounted.current || revision !== pendingRead.current) return;
       setInviteReadAt(Date.now());
-      setPendingInvites(invites);
+      setWithdrawals(invites.filter(row => row.withdrawalPending));
+      setPendingInvites(invites.filter(row => !row.withdrawalPending));
       setRecentInviteLinks(current => Object.fromEntries(invites.flatMap(row => {
         const saved = current[row.id];
         return saved && saved.version === row.linkVersion ? [[row.id, saved]] : [];
@@ -319,6 +321,12 @@ const ScopedBoardShareDialog: React.FC<BoardShareDialogProps> = ({ open, onOpenC
         return next;
       });
       if (latestInviteId === invite.id) setLatestInviteId(null);
+      if (invite.withdrawalPending) {
+        if (receipt?.externalNotificationPending) toast.warning('尚未確認資格撤回，請稍後再試。');
+        else toast.success('已撤回這筆看板資格。');
+        await loadPendingInvites();
+        return;
+      }
       if (receipt?.externalNotificationPending) {
         toast.warning('連結已失效，OrgMaster 尚未收到撤回通知。可再次按撤回重送。');
         return;
@@ -326,7 +334,7 @@ const ScopedBoardShareDialog: React.FC<BoardShareDialogProps> = ({ open, onOpenC
       toast.success('已刪除邀請連結。');
       await loadPendingInvites();
     } catch {
-      if (scopeMounted.current) toast.error('無法刪除邀請連結。');
+      if (scopeMounted.current) toast.error(invite.withdrawalPending ? '無法撤回這筆資格。' : '無法刪除邀請連結。');
     } finally {
       if (scopeMounted.current) setInviteLoading(false);
     }
@@ -347,7 +355,13 @@ const ScopedBoardShareDialog: React.FC<BoardShareDialogProps> = ({ open, onOpenC
     if (!activeWorkspaceId || !activeBoardId || !canManageBoardMembers || member.role === 'owner') return;
 
     try {
-      await removeBoardMember(activeWorkspaceId, activeBoardId, member.userId);
+      const pending = await removeBoardMember(activeWorkspaceId, activeBoardId, member.userId);
+      if (!scopeMounted.current) return;
+      if (pending) {
+        toast.warning('已移除看板成員，外部資格撤回尚未確認。');
+        await loadPendingInvites();
+        return;
+      }
       toast.success('已移除看板成員。');
     } catch {
       toast.error('無法移除看板成員。');
@@ -468,7 +482,7 @@ const ScopedBoardShareDialog: React.FC<BoardShareDialogProps> = ({ open, onOpenC
               <div role="status" className="text-sm font-semibold text-slate-800">
                 邀請已建立
               </div>
-              <div className="text-xs text-slate-600">{latestInvite.email} 可在「設定 → 系統通知」查看邀請，也可分享連結。</div>
+              <div className="text-xs text-slate-600">{latestInvite.email} 可從帳號旁的信封或「設定 → 系統通知」接受邀請，也可使用邀請連結。</div>
               {latestInvite && notificationPending && (
                 <p role="alert" className="mt-1 text-xs leading-5 text-amber-800">
                   邀請已建立。審核通知尚未送達，受邀者接受邀請時會再次送出。
@@ -511,6 +525,13 @@ const ScopedBoardShareDialog: React.FC<BoardShareDialogProps> = ({ open, onOpenC
             </div>
           </div>}
 
+          {canManageBoardMembers && !pendingInvitesError && withdrawals.map(invite => (
+            <div key={invite.id} className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded bg-amber-50 p-3 text-sm" role="status">
+              <span className="break-all">已移除 {invite.email}，外部資格待撤回（{new Date(invite.acceptedAt!).toLocaleString()} 加入）</span>
+              <button type="button" disabled={inviteLoading || pendingInvitesLoading} className="font-semibold text-amber-900 underline"
+                onClick={() => handleRevokeInvite(invite)}>重試撤回資格</button>
+            </div>
+          ))}
           <div className="mt-5 border-b border-slate-200">
             <div className="flex gap-4">
               <button
@@ -743,7 +764,8 @@ export const BoardMembersPanel: React.FC<BoardMembersPanelProps> = () => {
     if (!activeWorkspaceId || !activeBoardId || !canManageBoardMembers || member.role === 'owner') return;
 
     try {
-      await removeBoardMember(activeWorkspaceId, activeBoardId, member.userId);
+      const pending = await removeBoardMember(activeWorkspaceId, activeBoardId, member.userId);
+      if (pending) return void toast.warning('已移除成員，請到分享面板確認外部資格撤回。');
       toast.success('已移除看板成員。');
     } catch {
       toast.error('無法移除看板成員。');

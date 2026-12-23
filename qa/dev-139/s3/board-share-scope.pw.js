@@ -72,6 +72,7 @@ async (page) => {
     }
     if (path.includes('/invites/') && method === 'DELETE') {
       writes.push({ path, method });
+      invites[boardId] = invites[boardId].filter(row => !path.endsWith('/' + row.id));
       if (firstWithdrawal) { firstWithdrawal = false; invites[boardId] = []; await route.fulfill({ json: { data: null, externalNotificationPending: true } }); return; }
       await json(null); return;
     }
@@ -160,10 +161,22 @@ async (page) => {
   await page.setViewportSize({ width: 390, height: 844 });
   record('mobile-share-stays-within-viewport', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.screenshot({ path: 'output/playwright/dev-139-board-share-scope/unavailable-mobile.png', fullPage: false });
+  const removedId = '33333333-3333-4333-8333-333333333333';
+  invites.b = [{ id: removedId, workspaceId: 'ws', boardId: 'b', email: 'removed@example.invalid',
+    status: 'accepted', withdrawalPending: true, external: true, defaultRole: 'member', acceptedAt: Date.now(),
+    createdAt: Date.now(), updatedAt: Date.now(), expiresAt: Date.now() + 60000 }];
   failList = false;
   await dialog.getByRole('button', { name: '重試', exact: true }).click();
   await dialog.getByText('目前沒有待處理的邀請。', { exact: true }).waitFor();
   record('same-scope-list-recovery', await dialog.getByText('無法讀取邀請清單，請重試。', { exact: true }).count() === 0);
+  const retry = dialog.getByRole('button', { name: '重試撤回資格', exact: true });
+  await retry.waitFor();
+  record('mobile-identifies-removed-member', await dialog.getByText(/removed@example.invalid/).isVisible()
+    && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await retry.click();
+  await retry.waitFor({ state: 'detached' });
+  record('single-withdrawal-uses-invite-not-member', writes.at(-1)?.path === '/api/v1/workspaces/ws/boards/b/invites/' + removedId
+    && writes.at(-1).method === 'DELETE' && !await dialog.getByText(/removed@example.invalid/).count());
   record('origin-switch-config-is-read-only-and-bounded', originSwitchConfigReads.length >= 1
     && originSwitchConfigReads.length <= 2
     && originSwitchConfigReads.every(request => request.method === 'GET' && request.body === null));

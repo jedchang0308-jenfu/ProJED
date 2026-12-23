@@ -51,7 +51,7 @@ export interface ProJetCollaborationAdapter {
     role: CollaborationRole,
     signal?: AbortSignal,
   ): Promise<BoardMember>;
-  removeBoardMember(workspaceRef: string, boardRef: string, userId: string, signal?: AbortSignal): Promise<void>;
+  removeBoardMember(workspaceRef: string, boardRef: string, userId: string, signal?: AbortSignal): Promise<boolean>;
   updateRolePermissions(
     workspaceRef: string,
     boardRef: string,
@@ -209,9 +209,10 @@ export function createHttpCollaborationAdapter(client: HttpApiClient): ProJetCol
       return parseHttpBoardMember(data(response, 'MEMBER_UPSERT'));
     },
     async removeBoardMember(workspaceRef, boardRef, userId, signal) {
-      await client.request<unknown>(boardPath(workspaceRef, boardRef, `members/${ref(userId, 'USER_ID')}`), {
+      const response = await client.request<unknown>(boardPath(workspaceRef, boardRef, `members/${ref(userId, 'USER_ID')}`), {
         method: 'DELETE', signal,
       });
+      return record(response, 'MEMBER_DELETE').externalNotificationPending === true;
     },
     async updateRolePermissions(workspaceRef, boardRef, permissions, signal) {
       const response = await client.request<unknown>(boardPath(workspaceRef, boardRef, 'role-permissions'), {

@@ -209,6 +209,7 @@ export interface BoardInvite {
   linkVersion?: number;
   external?: boolean;
   externalNotificationPending?: boolean;
+  withdrawalPending?: boolean;
   id: string;
   workspaceId: string;
   boardId: string;
