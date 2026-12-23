@@ -238,12 +238,39 @@ try {
     const integrate=async (identity:AiProof,approvedPrincipalId?:string)=>{
       try {
         const nativeRead=await nativeReader(identity);
-        const compared=await runIntegration({call,proof:identity,approvedPrincipalId,nativeRead,setExchange:(handler:Exchange)=>{integratedExchange=handler;}});
+        const parity:string[]=[];
+        const compareOpenTasks=async (client:string,actual:unknown[])=>{
+          const {getTaskAssigneeIds}=await import('../../src/utils/taskAssignments.js');
+          const {normalizeManualTaskStatus}=await import('../../src/utils/taskStatus.js');
+          const actor=await nativeRead.actor();
+          const expected=await runActorTransaction(database,config,actor,async port=>{
+            const tasks=[];
+            for(const ws of await reader.listWorkspaces(port)){
+              for(const board of ws.boards)tasks.push(...await reader.listTasks(port,ws.id,board.id));
+            }
+            return tasks.filter(task=>getTaskAssigneeIds(task).includes(actor.localUserId)
+              && normalizeManualTaskStatus(task.status)!=='completed');
+          },{readOnly:true});
+          const rows=actual.map(row=>{
+            const {normalizedStatus,overdue,...native}=row as Record<string,unknown>;
+            assert.notEqual(normalizedStatus,'completed');
+            assert.equal(typeof overdue,'boolean');
+            return native;
+          });
+          const ordered=(rows:unknown[])=>rows.slice().sort((a,b)=>String((a as {id:string}).id).localeCompare(String((b as {id:string}).id)));
+          assert.deepEqual(ordered(rows),ordered(JSON.parse(JSON.stringify(expected))));
+          parity.push(client);
+        };
+        const compared=await runIntegration({call,proof:identity,approvedPrincipalId,nativeRead,compareOpenTasks,setExchange:(handler:Exchange)=>{integratedExchange=handler;}});
         assert.equal(typeof integratedExchange,'function');
         const employee=identity.principal.employeeId!==null;
         const clients=['codex','antigravity','muse'];
         const windows=employee?['finite','persistent']:['finite'];
         assert.deepEqual(compared,windows.flatMap(window=>clients.map(tool=>tool+'-'+window)));
+        if(process.env.DEV023_JOINT_DUTIES==='1'){
+          assert.deepEqual(parity,employee?compared:[]);
+          checks.push(...parity.map(name=>'joint-current-duties-open-tasks-native-'+name));
+        }
         checks.push(...compared.map((name:string)=>(approvedPrincipalId?'approved-':'')+'native-board-task-parity-'+(employee?'employee-':'external-')+name));
       } finally { integratedExchange=undefined; }
     };
