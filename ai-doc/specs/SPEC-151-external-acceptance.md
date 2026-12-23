@@ -65,3 +65,15 @@ Platform 774a91c、OrgMaster 743a88e、ProJet 18eb636b 加本次修正。沿雙�
 沿前節五項旗標執行 npm run verify:dev-144:pg。ProJet efb287c0 加本次測試、Platform f28dcda0、OrgMaster ea871fd。保留既有首問與鎖競爭案例。每個測量用看板各新增一筆本人未完成任務，使用每頁 64 筆的 tasks.open.mine 核對完整 128 組任務與看板編號。同一 AI 工作階段撤權後再使用原游標，須為 403 且無 data、provenance。
 
 首跑資料庫通過，型別檢查發現原回應宣告只有 id。改為先檢查 boardId 存在且為字串。重跑型別、資料庫邊界及雙庫驗證通過，output/qa/dev-139/s3/20261223T192826Z-3b3e64a0/result.json 43 項，browserSmoke NOT_RUN。僅驗本機隔離 API，未測真人、雲端或瀏覽器。
+
+
+### tasks.open.mine 批次查詢成本
+
+沿用上述聯測旗標與 --AiOnly 對應的 npm run verify:dev-144:pg。DEV023_BOARD_PLAN 只計入 tasksOpenMine 透過使用者交易發出的資料查詢，不含登入、交易初始化、分頁 HTTP。另於相同使用者唯讀交易對看板任務 SQL 執行 EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)。初測背景資料異動，改為緊鄰建立測量用看板前取得基準，核對實際列差 128。收據 20261223T193423Z-9036c361 共 44 項通過。
+
+| 新增看板 | 主查詢可見列 | 應用查詢次數 | 主查詢執行時間 ms | shared hit blocks |
+|---|---:|---:|---:|---:|
+| 0 | 3 | 3 | 3.438 | 195 |
+| 128 | 131 | 3 | 201.590 | 4551 |
+
+兩次計畫均使用 actor_scope_access_project_idx、project_members_pkey、projects_tenant_id_id_key、tenant_members_pkey、tenants_pkey 及任務追蹤相關索引。查詢往返未隨看板增加，資料庫運算與緩衝區存取仍增加。單次隔離數值不作雲端延遲、百分位或驗收門檻。未改索引、RLS 或交易期限。

@@ -120,6 +120,37 @@ try {
       ['ai-archive',{assigneeIds:[a],isArchived:true}],['ai-delayed',{assigneeIds:[a],status:'delayed'}],
     ] as Array<[string,Partial<DomainTaskCreate>]>)await writer.createTask(port,'ws-b','board-shared',{id,parentId:null,title:id,status:'todo',order:10,...extra});
   });
+  // Count only application reads inside the same native RLS boundary as the first question.
+  const measureMine=async (who:typeof actor,expected:number)=>{
+    const {tasksOpenMine}=await import('../../server/aiBusiness.js');
+    const reads:Array<{sql:string;args:readonly unknown[]}>=[];
+    const rows=await runActorTransaction(database,config,who,port=>tasksOpenMine({
+      ...port,query:(sql,args=[])=>{
+        reads.push({sql,args});
+        return port.query(sql,args);
+      }
+    },who),{readOnly:true});
+    assert.equal(rows.filter(t=>t.id.startsWith('scope-bench-')).length,expected);
+    const boardReads=reads.filter(r=>r.sql.includes('JOIN projed_core.projects project')&&r.sql.includes('projed_core.wbs_items item'));
+    assert.equal(boardReads.length,1);
+    assert.equal(reads.filter(r=>r.sql.includes('FROM projed_core.wbs_item_tags assignment')).length,1);
+    // Explain the exact read separately, without increasing the measured transaction's budget.
+    assert.ok(boardReads[0]);
+    const {sql,args}=boardReads[0];
+    assert.match(sql,/^\s*SELECT\b/i);
+    const plan=await runActorTransaction(database,config,who,async port=>{
+      const result=await port.query(`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${sql}`,args);
+      assert.ok(result.rows[0]);
+      return result.rows[0]['QUERY PLAN'][0];
+    },{readOnly:true});
+    type Node={'Index Name'?:string;Plans?:Node[]};
+    const indexes=(n:Node):string[]=>[...(n['Index Name']?[n['Index Name']]:[]),...(n.Plans??[]).flatMap(indexes)];
+    console.log('DEV023_BOARD_PLAN',JSON.stringify({extraBoards:expected,reads:reads.length,
+      visible:plan.Plan['Actual Rows'],executionMs:plan['Execution Time'],hits:plan.Plan['Shared Hit Blocks'],
+      indexes:[...new Set(indexes(plan.Plan))]}));
+    return {reads:reads.length,visible:plan.Plan['Actual Rows'] as number};
+  };
+
   const ids:string[]=[];let cursor:string|undefined;
   do {
     const result=await call('invoke',{operation:'tasks.open.mine',input:{pageSize:1,...(cursor?{cursor}:{})}},token);
@@ -583,7 +614,10 @@ try {
     }
   }
   checks.push('checked-reads-version-kind-target-and-no-stale-effect');
+  let baselineReads:{reads:number;visible:number}|undefined;
   if(process.env.DEV023_LOCK_QA==='1'){
+    const baseline=platformRoot?await enroll(proof()):second;
+    baselineReads=await measureMine(await sessions.resolve(baseline),0);
     const {verifyAdmissionLocks}=await import('./verify-admission-locks.js');
     await verifyAdmissionLocks(admin,sessions,proof);
     const seeded=await admin.query(`INSERT INTO projed_core.wbs_items(
@@ -599,6 +633,11 @@ try {
   assert.equal((await call('invoke',{operation:'tasks.open.mine',input:{}},active)).status,200);
   let priorCursor:string|undefined;
   if(process.env.DEV023_LOCK_QA==='1'){
+    const populatedReads=await measureMine(await sessions.resolve(active),128);
+    assert.ok(baselineReads);
+    assert.equal(populatedReads.reads,baselineReads.reads);
+    assert.equal(populatedReads.visible,baselineReads.visible+128);
+    checks.push('open-mine-same-read-count-before-and-after-128-populated-boards');
     const pairs:string[]=[];
     const visited=new Set<string>();
     let next:string|undefined;
