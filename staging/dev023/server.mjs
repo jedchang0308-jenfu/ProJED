@@ -34,15 +34,68 @@ const migrations=config.profile.migrations.map(({version,path})=>{
 assert.equal(migrations.length,72);
 const expected=migrations.map(({version,checksum})=>({version,checksum}));
 
+async function verifyLedger(client,phase){
+ await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+ try{
+  await client.query('SET LOCAL ROLE projed_owner_disposable');
+  const guard=(await client.query(`SELECT
+    current_database()='jenfu_stg' AND shobj_description(oid,'pg_database')=
+      'JENFU_ENVIRONMENT=staging;DEV=DEV-010;SLICE=N1C' AS target,
+    EXISTS(SELECT FROM pg_roles WHERE rolname='jenfu_orgmaster_migrator'
+      AND NOT (rolcanlogin OR rolsuper OR rolbypassrls)) AS consumer,
+    to_regnamespace('projed_core') IS NULL AND to_regnamespace('projed_contract') IS NULL AS fresh,
+    has_database_privilege(current_user,current_database(),'CREATE') AS can_create
+    FROM pg_database WHERE datname=current_database()`)).rows[0];
+  assert(guard?.target,'STG_MARKER_REQUIRED');
+  assert(guard.consumer,'STG_RECEIPT_CONSUMER_REQUIRED');
+  if(phase==='before' && guard.fresh && guard.can_create){
+   await client.query('COMMIT');
+   return 0;
+  }
+  assert.equal(guard.can_create,phase==='bootstrap-result','STG_OWNER_NOT_SEALED');
+  const ledger=await client.query('SELECT version,checksum FROM projed_core.schema_migrations ORDER BY version COLLATE "C"');
+  assert(ledger.rowCount===72||((phase==='before'||phase==='inspect')&&ledger.rowCount===71),'STG_LEDGER_LENGTH');
+  assert.deepEqual(ledger.rows,expected.slice(0,ledger.rowCount).toSorted((a,b)=>a.version<b.version?-1:1));
+  const view='projed_contract.v_external_withdrawal_receipts_v1';
+  const receipt=await client.query(`SELECT c.relkind='v' AND c.relowner=current_user::regrole
+      AND 'security_barrier=true'=ANY(c.reloptions)
+      AND (SELECT array_agg(attname::text ORDER BY attnum) FROM pg_attribute
+        WHERE attrelid=c.oid AND attnum>0 AND NOT attisdropped)=ARRAY['request_id']
+      AND EXISTS(SELECT FROM pg_attribute WHERE attrelid=c.oid AND attname='request_id'
+        AND atttypid='uuid'::regtype AND NOT attisdropped)
+      AND has_schema_privilege('jenfu_orgmaster_migrator',c.relnamespace,'USAGE')
+      AND has_table_privilege('jenfu_orgmaster_migrator',c.oid,'SELECT')
+      AND NOT has_any_column_privilege('jenfu_orgmaster_migrator','projed_core.board_invites','SELECT')
+      AND NOT has_any_column_privilege('projed_runtime_disposable',c.oid,'SELECT') AS valid
+    FROM pg_class c WHERE c.oid=to_regclass($1)`,[view]);
+  if(ledger.rowCount===71)assert.equal(receipt.rowCount,0,'STG_RECEIPT_AHEAD_OF_LEDGER');
+  else assert(receipt.rows[0]?.valid,'STG_RECEIPT_CONTRACT_INVALID');
+  await client.query('COMMIT');
+  return ledger.rowCount;
+ }catch(error){
+  await client.query('ROLLBACK');
+  throw error;
+ }
+}
+
+// The read-only entry accepts only a sealed installation, never an empty bootstrap.
+export async function inspect(client){
+ await prepareManagedDatabaseSession(client,binding,'migrator');
+ await client.query("SET lock_timeout='5s'");
+ return verifyLedger(client,'inspect');
+}
+
 export async function migrate(client){
  await prepareManagedDatabaseSession(client,binding,'migrator');
  await client.query("SET lock_timeout='5s'");
- await client.query("SELECT pg_advisory_lock(hashtextextended('projed:migration:dev139',0))");
- await applySourceMigrations(client,migrations,config.profile.roles.owner);
- await client.query('SET ROLE projed_owner_disposable');
- const result=await client.query('SELECT version,checksum FROM projed_core.schema_migrations ORDER BY version COLLATE "C"');
- assert.deepEqual(result.rows,expected.toSorted((a,b)=>a.version<b.version?-1:1));
- console.log('STG migration ledger verified',result.rowCount);
+ const lock="hashtextextended('projed:migration:dev139',0)";
+ await client.query('SELECT pg_advisory_lock('+lock+')');
+ try{
+  const before=await verifyLedger(client,'before');
+  await applySourceMigrations(client,migrations,config.profile.roles.owner);
+  const count=await verifyLedger(client,before===0?'bootstrap-result':'after');
+  console.log('STG migration ledger and receipt verified',count,before===0?'seal-required':'sealed');
+ }finally{await client.query('SELECT pg_advisory_unlock('+lock+')');}
 }
 
 export async function start(){

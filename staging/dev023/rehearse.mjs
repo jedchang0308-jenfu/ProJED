@@ -16,13 +16,21 @@ await init.query('REVOKE CONNECT ON DATABASE jenfu_dev FROM PUBLIC');
 await init.query('CREATE DATABASE jenfu_stg');
 await init.query('REVOKE CONNECT ON DATABASE jenfu_stg FROM PUBLIC');
 await init.query('CREATE ROLE cloudsqliamserviceaccount NOLOGIN');
-await init.query('CREATE ROLE jenfu_orgmaster_migrator NOLOGIN');
+await init.query("COMMENT ON DATABASE jenfu_stg IS 'JENFU_ENVIRONMENT=staging;DEV=DEV-010;SLICE=N1C'");
 const runtime='dev023-stg-projed-runtime@jenfu-platform-nonprod.iam';
 const migrator='dev023-stg-projed-migrator@jenfu-platform-nonprod.iam';
 for(const user of [runtime,migrator])await init.query('CREATE ROLE "' + user + '" LOGIN IN ROLE cloudsqliamserviceaccount');
 const bootstrap=readFileSync('staging/dev023/bootstrap.sql','utf8');
 await assert.rejects(init.query(bootstrap),/unexpected target/);
 await init.end();
+const creds={host:'127.0.0.1',database:'jenfu_stg',port,password:'isolated-ci-only'};
+const {start,migrate,inspect}=await import('./server.mjs');
+process.env.PGPASSWORD=creds.password;
+async function asMigrator(action){
+ const client=new pg.Client({...creds,user:migrator});
+ await client.connect();
+ try{return await action(client);}finally{await client.end();}
+}
 const db=admin('jenfu_stg');
 await db.connect();
 try {
@@ -40,11 +48,47 @@ try {
     await db.query('SET SESSION AUTHORIZATION "' + migrator + '"');
     await db.query('SET ROLE projed_migrator_disposable');
     await db.query("SELECT pg_advisory_lock(hashtextextended('projed:migration:dev139',0))");
-    await applySourceMigrations(db,migrations,'projed_owner_disposable');
+    await applySourceMigrations(db,round===0?migrations.slice(0,71):migrations,'projed_owner_disposable');
     await db.query('SELECT pg_advisory_unlock_all()');
     await db.query('RESET SESSION AUTHORIZATION');
     await db.query(readFileSync('staging/dev023/seal.sql','utf8'));
     await db.query(bootstrap);
+    if(round===0){
+      for(const user of [runtime,migrator])await db.query('ALTER ROLE "' + user + '" PASSWORD \'isolated-ci-only\'');
+      const ledgerSize=async()=> (await db.query('SELECT version FROM projed_core.schema_migrations')).rowCount;
+      assert.equal(await ledgerSize(),71);
+      await assert.rejects(asMigrator(migrate),/STG_RECEIPT_CONSUMER_REQUIRED/);
+      assert.equal(await ledgerSize(),71);
+      await db.query('CREATE ROLE jenfu_orgmaster_migrator NOLOGIN');
+      assert.equal(await asMigrator(inspect),71);
+      const bridge=await start();
+      try{
+        const url='http://127.0.0.1:'+bridge.addr.port;
+        const check=async()=>{
+          assert.equal((await fetch(url+'/health/ready')).status,200);
+          assert.equal((await fetch(url+'/api/ai/v1/describe',{headers:{'x-request-id':crypto.randomUUID()}})).status,401);
+        };
+        await check();
+        await asMigrator(migrate);
+        assert.equal(await asMigrator(inspect),72);
+        await check();
+        const view='projed_contract.v_external_withdrawal_receipts_v1';
+        await db.query('REVOKE SELECT ON '+view+' FROM jenfu_orgmaster_migrator');
+        await assert.rejects(asMigrator(inspect),/STG_RECEIPT_CONTRACT_INVALID/);
+        await assert.rejects(asMigrator(migrate),/STG_RECEIPT_CONTRACT_INVALID/);
+        assert.equal(await ledgerSize(),72);
+        await db.query('GRANT SELECT ON '+view+' TO jenfu_orgmaster_migrator');
+        assert.equal(await asMigrator(inspect),72);
+        await db.query('GRANT SELECT ON '+view+' TO projed_runtime_disposable');
+        await assert.rejects(asMigrator(inspect),/STG_RECEIPT_CONTRACT_INVALID/);
+        await db.query('REVOKE SELECT ON '+view+' FROM projed_runtime_disposable');
+        await db.query('GRANT SELECT(id) ON projed_core.board_invites TO jenfu_orgmaster_migrator');
+        await assert.rejects(asMigrator(inspect),/STG_RECEIPT_CONTRACT_INVALID/);
+        await db.query('REVOKE SELECT(id) ON projed_core.board_invites FROM jenfu_orgmaster_migrator');
+        assert.equal(await asMigrator(inspect),72);
+        console.log('PASS sealed 71 to 72 same process, missing consumer, lost grant and excess access denied');
+      }finally{await bridge.http.shutdown();}
+    }
   }
   await db.query('SET ROLE jenfu_orgmaster_migrator');
   const receipts=await db.query('SELECT * FROM projed_contract.v_external_withdrawal_receipts_v1');
@@ -60,16 +104,7 @@ try {
   console.log('PASS STG bootstrap, 72 migrations, sealed replay, runtime and isolation');
 }finally {await db.end();}
 
-const creds={host:'127.0.0.1',database:'jenfu_stg',port,password:'isolated-ci-only'};
-const owner=admin('jenfu_stg');
-await owner.connect();
-for(const user of [runtime,migrator])await owner.query('ALTER ROLE "' + user + '" PASSWORD \'isolated-ci-only\'');
-await owner.end();
-const {start,migrate}=await import('./server.mjs');
-const client=new pg.Client({...creds,user:migrator});
-await client.connect();
-try{await migrate(client);}finally{await client.end();}
-process.env.PGPASSWORD=creds.password;
+await asMigrator(migrate);
 const {http,addr}=await start();
 try{
  const origin='http://127.0.0.1:'+addr.port;

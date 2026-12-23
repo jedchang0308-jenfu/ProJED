@@ -2,9 +2,10 @@ import {spawn} from 'node:child_process';
 import {setTimeout as wait} from 'node:timers/promises';
 import {createConnection} from 'node:net';
 import pg from 'pg';
-import {binding,migrate,start} from './server.mjs';
+import {binding,inspect,migrate,start} from './server.mjs';
 
-const job=process.argv[2]==='migrate';
+const readOnly=process.argv[2]==='inspect';
+const job=readOnly||process.argv[2]==='migrate';
 let proxy,http,closing=false;
 async function stop(code){
  if(closing)return;
@@ -38,7 +39,10 @@ try{
  if(job){
   const client=new pg.Client({user:login,database:binding.databaseName,host:'127.0.0.1',port:5432,connectionTimeoutMillis:15000});
   await client.connect();
-  try{await migrate(client);}finally{await client.end();}
+  try{
+   if(readOnly)console.log('STG sealed ledger verified',await inspect(client));
+   else await migrate(client);
+  }finally{await client.end();}
   await stop(0);
  }else ({http}=await start());
 }catch(error){
