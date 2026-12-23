@@ -203,20 +203,23 @@ try {
           authenticatedAtMs:Date.parse(identity.authentication.authenticatedAt),revokedBeforeMs:null,
           issuedAtMs:now-1000,expiresAtMs:now+60000,currentStateExpiresAtMs:now+10000,sourceSessionExpiresAtMs:now+3600000,
           contractVersion:'jenfu.sso-handoff.v4',issuer:'https://platform.example.test/api/sso',audience:'projed',manifestSha256:'a'.repeat(64)}});
-      const read=async (workspaceId?:string,boardId?:string)=>{
+      const actor=async ()=>{
         const current=await store.readSession(established.tokenHash);
         assert(current && current.revokedAtMs===null);
         assert.equal(current.identity.principalId,identity.principal.principalId);
         assert.equal(current.identity.employeeId,identity.principal.employeeId);
         const native={...current.identity,entry:current.entry,contextId:current.contextId,sessionTokenHash:current.tokenHash,
           accountGuardRevision:current.accountGuardRevision,localUserId:current.localUserId,expiresAtMs:current.expiresAtMs};
-        return runActorTransaction(database,config,native,async port=>{
+        return native;
+      };
+      const read=async (workspaceId?:string,boardId?:string)=>{
+        return runActorTransaction(database,config,await actor(),async port=>{
           if(workspaceId && boardId)return reader.listTasks(port,workspaceId,boardId);
           const workspaces=await reader.listWorkspaces(port);
           return workspaces.flatMap(w=>w.boards.map(board=>({...board,workspaceId:w.id})));
         },{readOnly:true});
       };
-      return Object.assign(read,{session:()=>store.readSession(established.tokenHash),hash:established.tokenHash});
+      return Object.assign(read,{actor,session:()=>store.readSession(established.tokenHash),hash:established.tokenHash});
     };
 
     const integrate=async (identity:AiProof)=>{
@@ -297,6 +300,52 @@ try {
       assert.deepEqual(await freshNative(),nativeBoards);
       await assert.rejects(freshNative('ws-b','board-shared'),{code:'RESOURCE_NOT_FOUND'});
       checks.push('native-member-removal-revokes-old-native-and-ai-fresh-retain-owned');
+      // Re-invite through the native repository after the owner removed the old membership.
+      // Only OrgMaster's returned qualification is simulated.
+      const collaboration=new CollaborationWriteRepository();
+      const deadline=Date.now()+3600000;
+      const pending=await runActorTransaction(database,config,owner,port=>
+        collaboration.createInvite(port,'ws-b','board-shared',{email:'a@example.invalid',external:true,
+          defaultRole:'member',tokenHash:sha256(Buffer.from(randomUUID())),expiresAt:deadline}));
+      await admin.query(`
+        DROP FUNCTION orgmaster_contract.read_projed_external_qualification_v1(text,text);
+        CREATE TABLE orgmaster_contract.fixture_reinvite(id uuid, deadline timestamptz, state text, subject text);
+        CREATE FUNCTION orgmaster_contract.read_projed_external_qualification_v1(text,text)
+        RETURNS TABLE(contract_version text,invitation_id text,principal_id text,google_subject text,
+          board_id text,role text,status text,request_id uuid,expires_at timestamptz)
+        LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
+          SELECT 'orgmaster.projed-external-qualification.v1',$1,$2,subject,
+            '22222222-2222-4222-8222-222222222222','member',state,id,deadline
+          FROM orgmaster_contract.fixture_reinvite WHERE id::text=$1 AND $2='principal:a' $$;
+        REVOKE ALL ON FUNCTION orgmaster_contract.read_projed_external_qualification_v1(text,text) FROM PUBLIC;
+        GRANT EXECUTE ON FUNCTION orgmaster_contract.read_projed_external_qualification_v1(text,text) TO projed_runtime_disposable;`);
+      await admin.query("INSERT INTO orgmaster_contract.fixture_reinvite VALUES($1,$2,'PENDING','synthetic-google-a')",
+        [pending.id,new Date(deadline)]);
+      const recipient=await freshNative.actor();
+      const inbox=()=>runActorTransaction(database,config,recipient,port=>collaboration.inbox(port),{readOnly:true});
+      assert.ok((await inbox()).some(item=>item.id===pending.id && item.external));
+      const accept=()=>runActorTransaction(database,config,recipient,port=>
+        collaboration.acceptInvite(port,undefined,recipient,pending.id));
+      await assert.rejects(accept(),{code:'EXTERNAL_APPROVAL_PENDING'});
+      await admin.query("UPDATE orgmaster_contract.fixture_reinvite SET state='ACTIVE',subject='wrong-google'");
+      await assert.rejects(accept(),{code:'ACCESS_DENIED'});
+      await admin.query("UPDATE orgmaster_contract.fixture_reinvite SET subject='synthetic-google-a'");
+      assert.equal((await call('invoke',list,await enroll(personal()))).status,404);
+      const joined=await accept();
+      assert.equal(joined.id,pending.id);
+      assert.equal(joined.status,'accepted');
+      assert.equal((await inbox()).some(item=>item.id===pending.id),false);
+      assert.equal((await call('invoke',list,oldAi)).status,401);
+      const joinedNative=await nativeReader(personal());
+      const joinedAi=await call('invoke',list,await enroll(personal()));
+      assert.equal(joinedAi.status,200);
+      assert.ok(joinedAi.body.data.some(task=>task.id==='ai-own'));
+      assert.deepEqual(joinedAi.body.data,JSON.parse(JSON.stringify(await joinedNative('ws-b','board-shared'))));
+      assert.deepEqual(await runActorTransaction(database,config,owner,port=>
+        collaboration.removeBoardMember(port,'ws-b','board-shared',a)),[pending.id]);
+      await admin.query('DELETE FROM projed_core.board_invites WHERE id=$1',[pending.id]);
+      await admin.query('DROP TABLE orgmaster_contract.fixture_reinvite');
+      checks.push('native-reinvite-inbox-pending-wrong-subject-approved-accept-relogin-parity-no-old-revival');
       checks.push('platform-projed-external-signed-integration-and-local-invite-revocation');
     } finally {
       externalFixture=false;
