@@ -35,3 +35,14 @@ ProJet 0070 的唯讀檢視 `projed_contract.v_external_withdrawal_receipts_v1` 
 取消 STG 旗標，設 DEV023_REQUIRE_CHECKED_INVOKE=1、DEV023_JOINT_INVITE=1，以 DEV023_REVERSE_WITHDRAWAL=0 與 1 分別執行 npm run verify:dev-144:pg。雙庫正常及逆序各 33 項通過，收據目錄分別為 20261223T122807Z-6cb7fa69、20261223T122629Z-5bf0dfe8。實際移除成員後，捨棄 OrgMaster 成功回應。舊 AI 連線 401，舊網頁工作階段已撤銷，新連線讀取看板 404。用原通知查回兩次取得相同收據，錯誤 Google 身分回傳未知。查回期間未重送，另行重送驗冪等。測試直接呼叫原生服務，未驗背景排程或真人 AI 客戶端。
 
 另在雙庫正常順序設 DEV023_CHECKED_REMOVAL=1，從 invoke-checked 發出 board_members.delete。由 AI HTTP 路由與實際交易寫入操作及通知，原生發布後丟棄成功回應。首次回傳 unknown，受移除者以原操作編號查詢為 not_found。發起人以 operations/readback 查回 committed、confirmed 及 complete，第二次直接沿用已存證據。識別碼、種類與摘要須和 OrgMaster 同一筆收據一致。20261223T123357Z-87130308 共 34 項通過。此案例驗證主動查回，不推定工具會自動發起查詢。
+
+### DEV-023｜STG 71 → 72 與收據讀權
+
+只適用既有非正式遷移工作。服務仍以原生判權運作。部署前由 owner 核對受測來源、映像、資料庫標記及能同時接受兩版帳本的回復版本。現役僅認 71 筆的映像不可作為擴充後回復目標。
+
+1. 在已綁定的 projed-stg-migrate 工作使用 inspect 參數。沿用固定遷移身分，唯讀交易核對 STG 標記、OrgMaster 專用角色、已收回建庫內 schema 的權限及完整 71 或 72 筆 checksum。71 筆時不可已有收據檢視。此步不會執行安裝或授權。
+2. 確認相容程序已能在 71 筆工作後才執行 migrate。取得既有遷移鎖後重查前置，原有 0070 提交後核對 72 筆、檢視擁有者、安全屏障、唯一 UUID 欄位、消費端讀權與隔離。中途失聯或後驗失敗先 inspect，禁止假定已回滾、重寫帳本或還原到只支援 71 筆的版本。缺授權另循 owner 核准與修復流程。
+3. OrgMaster owner 以自身身分核對可讀及 STG 014，才套用 015。用原生邀請驗證移除後舊連線拒絕、通知查回和重送冪等。若應用回復，保留已套用的 0070 及 015，重驗撤權邊界。
+4. 空庫首次安裝仍須先有指定角色及 STG 標記，僅在兩個應用 schema 都不存在且已具初始建置權時走首次流程。看到 seal-required 後由既有基礎設施流程收回權限，inspect 通過才可啟用。CI 的本機角色與資料庫僅供演練，不是 Cloud SQL 操作指令。
+
+隔離 CI 51340946753 已驗同一程序在 71 及 72 筆的健康與匿名拒絕、缺少角色、授權遺失、越權及重啟。未套用雲端或正式資料庫。

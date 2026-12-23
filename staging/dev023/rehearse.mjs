@@ -14,6 +14,8 @@ await init.connect();
 await init.query('CREATE DATABASE jenfu_dev');
 await init.query('REVOKE CONNECT ON DATABASE jenfu_dev FROM PUBLIC');
 await init.query('CREATE DATABASE jenfu_stg');
+const fixtureOid=async client=>(await client.query("SELECT oid FROM pg_database WHERE datname='jenfu_stg'")).rows[0].oid;
+const upgradedOid=await fixtureOid(init);
 await init.query('REVOKE CONNECT ON DATABASE jenfu_stg FROM PUBLIC');
 await init.query('CREATE ROLE cloudsqliamserviceaccount NOLOGIN');
 await init.query("COMMENT ON DATABASE jenfu_stg IS 'JENFU_ENVIRONMENT=staging;DEV=DEV-010;SLICE=N1C'");
@@ -137,3 +139,30 @@ try{
  }
  console.log('PASS STG managed app startup, readiness, workload rejection and Main/Quick login intents');
 }finally{await http.shutdown();}
+
+// Keep the upgraded database intact for the rest of this disposable CI job.
+// Only rename the exact fixture created above, after the kernel has shut down.
+const cluster=admin('postgres');
+await cluster.connect();
+try{
+ assert.equal(await fixtureOid(cluster),upgradedOid);
+ await cluster.query('ALTER DATABASE jenfu_stg RENAME TO dev023_ci_upgraded');
+ await cluster.query('CREATE DATABASE jenfu_stg');
+ assert.notEqual(await fixtureOid(cluster),upgradedOid);
+ await cluster.query('REVOKE CONNECT ON DATABASE jenfu_stg FROM PUBLIC');
+}finally{await cluster.end();}
+const fresh=admin('jenfu_stg');
+await fresh.connect();
+try{
+ await fresh.query(bootstrap);
+ await assert.rejects(asMigrator(migrate),/STG_MARKER_REQUIRED/);
+ assert.equal((await fresh.query("SELECT to_regnamespace('projed_core') AS schema")).rows[0].schema,null);
+ await fresh.query("COMMENT ON DATABASE jenfu_stg IS 'JENFU_ENVIRONMENT=staging;DEV=DEV-010;SLICE=N1C'");
+ await asMigrator(migrate);
+ await assert.rejects(asMigrator(inspect),/STG_OWNER_NOT_SEALED/);
+ await assert.rejects(asMigrator(migrate),/STG_OWNER_NOT_SEALED/);
+ await fresh.query(readFileSync('staging/dev023/seal.sql','utf8'));
+ assert.equal(await asMigrator(inspect),72);
+ await asMigrator(migrate);
+ console.log('PASS fresh 72, missing marker and unsealed replay denied, sealed replay verified');
+}finally{await fresh.end();}
