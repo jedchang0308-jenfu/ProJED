@@ -586,16 +586,54 @@ try {
   if(process.env.DEV023_LOCK_QA==='1'){
     const {verifyAdmissionLocks}=await import('./verify-admission-locks.js');
     await verifyAdmissionLocks(admin,sessions,proof);
+    const seeded=await admin.query(`INSERT INTO projed_core.wbs_items(
+      id,tenant_id,project_id,legacy_task_id,title,detail_notes,status,assignee_ids,collaborator_ids,tag_ids,
+      duration_locked,node_type,sort_order,archived,created_at,updated_at)
+      SELECT gen_random_uuid(),tenant_id,id,'scope-'||legacy_board_id,'task-'||legacy_board_id,'[]','todo',
+        ARRAY[$1::uuid],'{}','{}',false,'task',1,false,now(),now()
+      FROM projed_core.projects WHERE title='bench'`,[a]);
+    assert.equal(seeded.rowCount,128);
     checks.push('admission-concurrency-and-writer-fence');
   }
   const active=platformRoot?await enroll(proof()):second;
   assert.equal((await call('invoke',{operation:'tasks.open.mine',input:{}},active)).status,200);
+  let priorCursor:string|undefined;
+  if(process.env.DEV023_LOCK_QA==='1'){
+    const pairs:string[]=[];
+    const visited=new Set<string>();
+    let next:string|undefined;
+    do{
+      const page=await call('invoke',{operation:'tasks.open.mine',input:{pageSize:64,...(next?{cursor:next}:{})}},active);
+      assert.equal(page.status,200);
+      for(const task of page.body.data){
+        if(!task.id.startsWith('scope-bench-'))continue;
+        assert.ok('boardId' in task && typeof task.boardId==='string');
+        pairs.push(task.id+'@'+task.boardId);
+      }
+      next=page.body.completeness.nextCursor;
+      if(next){
+        priorCursor??=next;
+        assert.ok(!visited.has(next)&&visited.size<10);
+        visited.add(next);
+      }
+    }while(next);
+    assert.ok(priorCursor);
+    assert.deepEqual(pairs.sort(),Array.from({length:128},(_,i)=>'scope-bench-'+(i+1)+'@bench-'+(i+1)).sort());
+    checks.push('128-populated-boards-exact-open-task-pagination');
+  }
   const pending=await sessions.prepareAdmission();
   await admin.query('BEGIN');await admin.query('SET LOCAL ROLE projed_owner_disposable');
   await admin.query('SELECT * FROM projed_contract.invalidate_principal_sessions_v1($1,$2,0)',[actor.principalId,randomUUID()]);await admin.query('COMMIT');
   await assert.rejects(sessions.establish(proof(),pending));
   assert.equal((await call('invoke',{operation:'tasks.open.mine',input:{}},active)).status,403);
   assert.equal((await call('invoke-checked',checkedWrite,active)).status,403);
+  if(priorCursor){
+    const revoked=await call('invoke',{operation:'tasks.open.mine',input:{pageSize:64,cursor:priorCursor}},active);
+    assert.equal(revoked.status,403);
+    assert.equal(revoked.body.data,undefined);
+    assert.equal(revoked.body.provenance,undefined);
+    checks.push('revoked-cursor-rejected-without-source-or-data');
+  }
   checks.push('central-app-principal-fence-includes-ai-only-sessions-and-pending-admissions');
   console.log(JSON.stringify({status:'PASS',checks}));
 }catch(error){console.error(error);throw error;}

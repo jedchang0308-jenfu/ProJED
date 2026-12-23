@@ -58,3 +58,10 @@ ProJet 0070 的唯讀檢視 `projed_contract.v_external_withdrawal_receipts_v1` 
 Platform 774a91c、OrgMaster 743a88e、ProJet 18eb636b 加本次修正。沿雙庫聯測同時開啟 DEV023_CHECKED_REMOVAL、DEV023_JOINT_INVITE、DEV023_REQUIRE_CHECKED_INVOKE、DEV023_JOINT_DUTIES、DEV023_LOCK_QA。原版在 128 看板鎖測試後 verify-pg.ts:592 的 tasks.open.mine 回 503。隔離重播定位逐板讀取超過交易期限，guardedClientQuery 拋 TRANSACTION_USAGE_INVALID。診斷已移除。
 
 批次查原生可見工作區、看板及任務，沿用 RLS、排序及任務轉換，保留交易期限。收據 20261223T151403Z-4ceab68d 共 41 項通過，含原 200 後撤權 403、職掌、看板與邀請撤回。型別、AI 單元 36 項、資料庫邊界通過。僅為合成資料與本機整合，未驗雲端同因或真人客戶端。
+
+
+### 128 個含任務的看板與撤權後分頁
+
+沿前節五項旗標執行 npm run verify:dev-144:pg。ProJet efb287c0 加本次測試、Platform f28dcda0、OrgMaster ea871fd。保留既有首問與鎖競爭案例。每個測量用看板各新增一筆本人未完成任務，使用每頁 64 筆的 tasks.open.mine 核對完整 128 組任務與看板編號。同一 AI 工作階段撤權後再使用原游標，須為 403 且無 data、provenance。
+
+首跑資料庫通過，型別檢查發現原回應宣告只有 id。改為先檢查 boardId 存在且為字串。重跑型別、資料庫邊界及雙庫驗證通過，output/qa/dev-139/s3/20261223T192826Z-3b3e64a0/result.json 43 項，browserSmoke NOT_RUN。僅驗本機隔離 API，未測真人、雲端或瀏覽器。
