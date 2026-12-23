@@ -33,3 +33,5 @@ ProJet 0070 的唯讀檢視 `projed_contract.v_external_withdrawal_receipts_v1` 
 配對 Platform 9f6b0e81、OrgMaster d7520fc。上述同庫測試預設載入 OrgMaster 123 及 144。另設 DEV023_STAGING_WITHDRAWAL_QA=1，改用 STG 013 的查回函式與 015 的撤權保護，兩路各 11 項通過。STG SQL 僅在本機測試指定內文，未套用雲端。
 
 取消 STG 旗標，設 DEV023_REQUIRE_CHECKED_INVOKE=1、DEV023_JOINT_INVITE=1，以 DEV023_REVERSE_WITHDRAWAL=0 與 1 分別執行 npm run verify:dev-144:pg。雙庫正常及逆序各 33 項通過，收據目錄分別為 20261223T122807Z-6cb7fa69、20261223T122629Z-5bf0dfe8。實際移除成員後，捨棄 OrgMaster 成功回應。舊 AI 連線 401，舊網頁工作階段已撤銷，新連線讀取看板 404。用原通知查回兩次取得相同收據，錯誤 Google 身分回傳未知。查回期間未重送，另行重送驗冪等。測試直接呼叫原生服務，未驗背景排程或真人 AI 客戶端。
+
+另在雙庫正常順序設 DEV023_CHECKED_REMOVAL=1，從 invoke-checked 發出 board_members.delete。由 AI HTTP 路由與實際交易寫入操作及通知，原生發布後丟棄成功回應。首次回傳 unknown，受移除者以原操作編號查詢為 not_found。發起人以 operations/readback 查回 committed、confirmed 及 complete，第二次直接沿用已存證據。識別碼、種類與摘要須和 OrgMaster 同一筆收據一致。20261223T123357Z-87130308 共 34 項通過。此案例驗證主動查回，不推定工具會自動發起查詢。

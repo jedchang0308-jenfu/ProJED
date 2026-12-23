@@ -57,7 +57,19 @@ const proof=(who='a',connectionId=randomUUID()):AiProof=>({contractVersion:AI_CO
 const exchanges=new Map<string,AiProof>();
 type Exchange=(code:string)=>Promise<AiProof>;
 let integratedExchange: Exchange | undefined;
-const server=createKernelHttpServer(config,database,expected,{ai:{...transport,origin,sessions,exchange:async(code)=>{
+const checkedRemoval=process.env.DEV023_CHECKED_REMOVAL==='1';
+if(checkedRemoval){
+  assert.equal(process.env.DEV023_JOINT_INVITE,'1');
+  assert.ok(process.env.DEV023_PLATFORM_QA_ROOT && process.env.DEV023_REVERSE_WITHDRAWAL!=='1');
+}
+let jointServices:ReturnType<typeof import('../../server/externalBoardInvites.js').createExternalInvitationServices>|undefined;
+const server=createKernelHttpServer(config,database,expected,{
+  ...(checkedRemoval?{publishExternalInvitation:async item=>{
+    if(!jointServices)throw Error('No joint publisher');
+    await jointServices.publishExternalInvitation(item);
+  },
+  readExternalInvitationPublication:async item=>jointServices?jointServices.readExternalInvitationPublication(item):'unknown'}:{}),
+  ai:{...transport,origin,sessions,exchange:async(code)=>{
   if(integratedExchange)return integratedExchange(code);
   const value=exchanges.get(code);exchanges.delete(code);if(!value)throw Error('Consumed');return value;
 }}});
@@ -470,26 +482,56 @@ try {
             return {ai:ai.status,nativeRevoked:!old || old.revokedAtMs!==null};
           };
           if(reversed)assert.deepEqual(await oldAccess(),{ai:200,nativeRevoked:false});
-          assert.deepEqual(await runActorTransaction(database,config,owner,port=>
-            collaboration.removeBoardMember(port,'ws-b','board-shared',a)),[requestId]);
-          await verifyProjection('ACTIVE');
-          assert.deepEqual(await oldAccess(),{ai:401,nativeRevoked:true});
-          assert.equal((await call('invoke',list,await enroll(person))).status,404);
           const withdrawal={action:'withdraw' as const,requestId};
           assert.equal(await readReceipt(withdrawal),'unknown');
           loseResponse=true;
-          await assert.rejects(publish(withdrawal),{code:'IDENTITY_STATE_UNAVAILABLE'});
+          const removalId=randomUUID();
+          let recoveredEvidence:unknown;
+          if(!checkedRemoval){
+            assert.deepEqual(await runActorTransaction(database,config,owner,port=>
+              collaboration.removeBoardMember(port,'ws-b','board-shared',a)),[requestId]);
+            await verifyProjection('ACTIVE');
+            assert.deepEqual(await oldAccess(),{ai:401,nativeRevoked:true});
+            assert.equal((await call('invoke',list,await enroll(person))).status,404);
+            await assert.rejects(publish(withdrawal),{code:'IDENTITY_STATE_UNAVAILABLE'});
+          }else{
+            jointServices={publishExternalInvitation:publish,readExternalInvitationPublication:readReceipt};
+            const removal=await call('invoke-checked',{operationId:removalId,operation:'board_members.delete',
+              expectedDescriptorVersion,expectedKind:'command',input:{workspaceId:'ws-b',boardId:'board-shared',id:a}},bob);
+            assert.equal(removal.status,200,JSON.stringify(removal.body.error));
+            assert.equal((removal.body as unknown as {externalPublication:{state:string}}).externalPublication.state,'unknown');
+            assert.equal((await call('operations/readback',{operationId:removalId},await enroll(person))).body.state,'not_found');
+          }
           assert.equal(loseResponse,false);
           assert.deepEqual(await oldAccess(),{ai:401,nativeRevoked:true});
+          if(checkedRemoval){
+            const recover=async()=>{
+              const res=await call('operations/readback',{operationId:removalId},bob);
+              assert.equal(res.status,200,JSON.stringify(res.body.error));
+              assert.equal(res.body.state,'committed');
+              const result=res.body.result as {externalPublication:{state:string;ownerEvidence:unknown};completeness:{state:string}};
+              assert.equal(result.externalPublication.state,'confirmed');
+              assert.equal(result.completeness.state,'complete');
+              return result.externalPublication.ownerEvidence;
+            };
+            const first=await recover();
+            assert.ok(first);
+            recoveredEvidence=first;
+            assert.deepEqual(await recover(),first);
+            assert.deepEqual(readStatuses,[200,200]);
+            jointServices=undefined;
+            checks.push('checked-member-removal-owner-only-operation-readback-reuses-durable-receipt');
+          }
           const ack=await readReceipt(withdrawal);
           assert.ok(ack!=='unknown' && ack.state==='confirmed' && ack.evidenceKind==='irreversible_withdrawal');
+          if(checkedRemoval)assert.deepEqual(recoveredEvidence,{evidenceId:ack.evidenceId,evidenceKind:ack.evidenceKind,notificationSha256:ack.notificationSha256});
           assert.deepEqual(await readReceipt(withdrawal),ack);
           assert.equal(await readReceipt({...binding,googleSubject:'wrong-subject'}),'unknown');
           for(const item of [submission,binding]){
             const original=await readReceipt(item);
             assert.ok(original!=='unknown' && original.state==='confirmed',item.action);
           }
-          assert.deepEqual(readStatuses,[200,200,200,200,200,200]);
+          assert.deepEqual(readStatuses,Array(checkedRemoval?7:6).fill(200));
           assert.deepEqual(statuses,reversed?[200,200,409,200]:[200,200,200]);
           checks.push('lost-withdrawal-response-original-receipts-no-republish-old-sessions-denied');
           await verifyProjection('WITHDRAWN');
@@ -498,6 +540,7 @@ try {
           await publish({action:'withdraw',requestId});
           assert.deepEqual(statuses,reversed?[200,200,409,200,200]:[200,200,200,200]);
           checks.push(reversed?'premature-withdrawal-rejected-retry-after-local-revocation-idempotent':
+            checkedRemoval?'checked-removal-denies-old-sessions-after-lost-ack':
             'live-qualification-native-removal-denies-old-sessions-before-withdrawal-notification');
           checks.push('signed-local-http-projet-orgmaster-submit-bind-withdraw-invalid-signature-denied');
           jointPrincipal=undefined;
