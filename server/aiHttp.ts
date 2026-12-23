@@ -50,7 +50,7 @@ async function authorizeReplay(port: ActorQueryPort, name: string, input: Record
   if(name.startsWith('preferences.filters.')){await readTaskFilter(port,text(input.boardId));return;}
   // Empty destructive receipts disclose only this Principal's already submitted
   // operation status. The deleted resource need not exist to confirm commit.
-  if(receiptResult&&object(receiptResult).data===null&&(/\.delete$/.test(name)||name==='records.archive'))return;
+  if(name!=='board_members.delete'&&receiptResult&&object(receiptResult).data===null&&(/\.delete$/.test(name)||name==='records.archive'))return;
   if(name==='tasks.place'){await authorizePlacementReplay(port,normalizePlacementCommand(input.value));return;}
   if(name.startsWith('tracking.')){
     const kind=name==='tracking.delete'?'remove':name==='tracking.place'?'place-staged':name.split('.')[1]!;
@@ -306,8 +306,9 @@ export function createAiHttpDispatcher(config: RuntimeConfig,database: RuntimeDa
             if(prior.intent_hash!==intentHash) throw new AiError('operation_conflict',409);
             await authorizeReplay(port,prior.operation,object(prior.input),prior.result); return prior.result;
           }
-          const data=(await (name==='meeting.audio.complete_upload'?executeAiMeetingUpload(port,input.value,services.uploads):handler(port,actor,input))) ?? null;
-          const notificationPending=await journalInvitation(port,actor,operationId!,name,input,data);
+          const mutation=(await (name==='meeting.audio.complete_upload'?executeAiMeetingUpload(port,input.value,services.uploads):handler(port,actor,input))) ?? null;
+          const notificationPending=await journalInvitation(port,actor,operationId!,name,input,mutation);
+          const data=name==='board_members.delete'?null:mutation;
           const envelope={contractVersion:AI_CONTRACT,appKey:'projed',requestId,operationId,data,
             provenance:{queriedAt:new Date().toISOString(),sourceVersion:digest(data),sources:sourceFor(data,name,options.origin)},completeness:notificationPending
               ?{state:'partial',reason:'Native invitation committed; external qualification acknowledgement is pending'}:{state:'complete'}};

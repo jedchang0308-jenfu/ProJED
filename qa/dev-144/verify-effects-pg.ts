@@ -1,6 +1,7 @@
 /** Signed real HTTP + disposable native PG/storage/publisher. No real provider,
  * external mail, managed credentials, or other worktree runtime is touched. */
 import assert from 'node:assert/strict';
+import pg from 'pg';
 import {publishAiTestPrincipals} from '../dev-139/s2/principalStateFixture.js';
 import {readFileSync} from 'node:fs';
 import {createHash,generateKeyPairSync,randomUUID} from 'node:crypto';
@@ -189,6 +190,79 @@ try{
  assert.equal(notifications,attempts+2); // one proven not-sent attempt plus one safe original notification retry
  assert.equal(object(object((await readback(a,retryId)).body.result).externalPublication).state,'confirmed');
  checks.push('authoritative-not-sent-readback-race-keeps-the-other-send-claim-and-retries-original-notification-once');
+ }catch(error){failures.push(error);console.error(error);}
+ try{
+ const target=new URL(process.env.PROJED_QA_MEETING_ADMIN_URL!),runtime=new URL(config.databaseUrl);
+ assert.equal(target.hostname,'127.0.0.1');assert.equal(target.pathname,'/'+config.binding.databaseName);assert.equal(target.port,runtime.port);
+ const admin=new pg.Client({connectionString:target.href});await admin.connect();
+ try{
+ const manager=await sessions.resolve(b),member=await sessions.resolve(a);
+ const raw=async(token:string,path:string,method='DELETE')=>{
+  const actor=token===b?manager:member;
+  const response=await fetch(base+'/api/v1/workspaces/ws-b/boards/'+path,{method,headers:{
+   origin:base,'x-jenfu-ai-session':token,'x-projed-expected-account-id':actor.localUserId,'x-projed-expected-context-id':actor.contextId,
+  }});
+  return {status:response.status,body:object(await response.json())};
+ };
+ const old=randomUUID(),current=randomUUID(),other=randomUUID(),board='22222222-2222-4222-8222-222222222222';
+ await admin.query(`CREATE TABLE orgmaster_contract.fixture_withdrawal(id uuid PRIMARY KEY,status text);
+  CREATE FUNCTION orgmaster_contract.read_projed_external_qualification_v1(text,text)
+  RETURNS TABLE(contract_version text,request_id uuid,invitation_id text,principal_id text,board_id text,status text)
+  LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+   SELECT 'orgmaster.projed-external-qualification.v1'::text,id,id::text,'principal:a'::text,'${board}'::text,status
+   FROM orgmaster_contract.fixture_withdrawal WHERE id::text=$1 AND $2='principal:a'
+  $$;
+  REVOKE ALL ON FUNCTION orgmaster_contract.read_projed_external_qualification_v1(text,text) FROM PUBLIC;
+  GRANT EXECUTE ON FUNCTION orgmaster_contract.read_projed_external_qualification_v1(text,text) TO projed_runtime_disposable`);
+ async function fixture(id:string,removed=false){
+  await admin.query(`INSERT INTO projed_core.board_invites(id,tenant_id,project_id,legacy_workspace_id,legacy_board_id,email,token_hash,default_role,status,invited_by,expires_at,accepted_at,
+   external_inviter_principal_id,external_recipient_principal_id,external_recipient_user_id,external_access_revoked_at)
+   VALUES($1,'12222222-2222-4222-8222-222222222222',$2,'ws-b','board-shared','a@example.invalid',$3,'member','accepted',$4,now()+interval '1 day',now(),
+   'principal:b','principal:a',$5,CASE WHEN $6 THEN now() END)`,[id,board,sha256(id),manager.localUserId,member.localUserId,removed]);
+  await admin.query("INSERT INTO orgmaster_contract.fixture_withdrawal VALUES($1,'ACTIVE')",[id]);
+ }
+ await fixture(old,true);await fixture(current);
+ const list=async()=>{
+  const response=await raw(b,'board-shared/invites','GET');assert.equal(response.status,200,JSON.stringify(response.body));
+  return (response.body.data as Record<string,unknown>[]).filter(item=>item.withdrawalPending).map(item=>item.id).sort();
+ };
+ const start=notifications;
+ assert.deepEqual(await list(),[old]);
+ assert.ok([403,404].includes((await raw(a,'board-shared/invites','GET')).status));
+ assert.ok([403,404].includes((await raw(a,'board-shared/invites/'+old)).status));
+ assert.equal((await raw(b,'board-private/invites/'+old)).status,404);
+ assert.equal((await raw(b,'board-shared/invites/'+current)).status,404);
+ assert.equal((await raw(b,'board-shared/members/'+manager.localUserId)).status,403);
+ assert.equal(notifications,start);
+ rejectBeforeAccept=true;
+ const removed=await raw(b,'board-shared/members/'+member.localUserId);
+ assert.equal(removed.status,200,JSON.stringify(removed.body));assert.deepEqual(removed.body.pendingWithdrawals,[current]);
+ assert.deepEqual(await list(),[current,old].sort());
+ assert.equal((await raw(b,'board-shared/invites/'+old)).status,200);
+ assert.ok(accepted.has(digest({action:'withdraw',requestId:old})));
+ await admin.query("UPDATE orgmaster_contract.fixture_withdrawal SET status='WITHDRAWN' WHERE id=$1",[old]);
+ assert.deepEqual(await list(),[current]);
+ const scope={workspaceId:'ws-b',boardId:'board-shared'};
+ await command(b,'invites.revoke',{...scope,id:current});
+ assert.ok(accepted.has(digest({action:'withdraw',requestId:current})));
+ await admin.query("UPDATE orgmaster_contract.fixture_withdrawal SET status='WITHDRAWN' WHERE id=$1",[current]);
+ assert.deepEqual(await list(),[]);
+ checks.push('manager-only-removed-qualification-list-exact-retry-no-other-board-no-live-invite');
+ await admin.query(`INSERT INTO projed_core.project_members(tenant_id,project_id,user_id,role,member_email,member_display_name)
+  VALUES('12222222-2222-4222-8222-222222222222',$1,$2,'member','a@example.invalid','A')`,[board,member.localUserId]);
+ await admin.query("UPDATE projed_core.actor_scope_access SET active=true WHERE project_id=$1 AND local_user_id=$2",[board,member.localUserId]);
+ const second=randomUUID();
+ await fixture(other);await fixture(second);
+ const op=randomUUID(),before=notifications;
+ dropAck=true;
+ const deleted=await command(b,'board_members.delete',{...scope,id:member.localUserId},op);
+ assert.equal(object(deleted.body.externalPublication).state,'unknown');
+ assert.deepEqual(new Set(object(deleted.body.externalPublication).requestIds as string[]),new Set([other,second]));
+ for(const requestId of [other,second])assert.ok(accepted.has(digest({action:'withdraw',requestId})));
+ assert.equal(object(object((await readback(b,op)).body.result).externalPublication).state,'confirmed');
+ assert.equal(notifications,before+2);
+ checks.push('ai-member-delete-exact-withdraw-lost-ack-owner-readback-no-repeat');
+ }finally{await admin.end();}
  }catch(error){failures.push(error);console.error(error);}
  if(failures.length)throw new AggregateError(failures,'Independent effects scenarios failed');
  console.log(JSON.stringify({status:'PASS',checks,scope:'disposable real native HTTP/PG with existing byte-preserving storage fixture and native publisher fixture',
