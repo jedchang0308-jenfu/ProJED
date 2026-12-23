@@ -96,10 +96,15 @@ jobs:
           ref: d7c025de9b390df06740dab59b0ec1d120a8026a
           path: output/admission-locking
           persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: 90b61e15bcf1f97e6065ccdc8a5de28c79bae3a9
+          path: output/admission-receipt
+          persist-credentials: false
       - name: Install the 70-row rollback runner dependencies
         working-directory: output/admission-bridge
         run: npm ci --no-audit --no-fund
-      - name: Prove the 70 to 71 rollout, rollback and re-entry
+      - name: Prove the 70 to 71 to 72 rollout, rollback and re-entry
         run: '& ./qa/dev-139/s3/verify-isolated.ps1 -AdmissionRecoveryOnly -PostgresBin $env:PGBIN'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
