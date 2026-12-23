@@ -95,13 +95,16 @@ export async function verifyAdmissionLocks(admin:Client,base:AiSessions,proof:(w
         try{
           const p=proof(who);
           const result=await sessions.establish(p,prepared[i]!);
-          const row=(await admin.query(`SELECT count(*)::int n FROM projed_core.ai_sessions ai
+          const row=(await admin.query(`SELECT count(*)::int n,
+            bool_and((s.permission_snapshot->'boards'->(p.id::text)->'capabilities') IS NOT DISTINCT FROM '["read_board"]'::jsonb) AS read_only
+            FROM projed_core.ai_sessions ai
             JOIN projed_core.app_sessions s USING(token_hash) JOIN projed_core.projects p ON s.permission_snapshot->'boards' ? p.id::text
             WHERE ai.connection_id=$1 AND ai.principal_id=$2 AND p.title='bench'`,[p.connectionId,p.principal.principalId])).rows[0];
           assert.equal(typeof result.sessionToken,'string');
           if(who==='a'){
             const count=boards-Number(mode==='writer' && boards>0);
             assert.equal(calls,Number(count>0));assert.equal(row.n,count);
+            if(count)assert.equal(row.read_only,true);
           }
         } catch(error){failures.push(error);}
         return Object.fromEntries(Object.entries(ms).map(([k,v])=>[k,Math.round(v)]));

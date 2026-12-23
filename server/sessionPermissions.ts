@@ -57,27 +57,36 @@ export async function captureSessionPermissions(client: PoolClient, identity: Pi
     external_revoked_at: Date | null;
   }>(`
     SELECT board.id::text, board.tenant_id::text AS workspace_id, direct.role AS board_role,
-           workspace_member.role AS inherited_role, tenant.owner_id=projed_core.current_actor_user_id_v1() AS owns_workspace,
-           board.created_by=projed_core.current_actor_user_id_v1() AS created_board,
+           workspace_member.role AS inherited_role, tenant.owner_id=actor.id AS owns_workspace,
+           board.created_by=actor.id AS created_board,
            invite.id::text AS external_invite_id, invite.default_role AS approved_role,invite.external_access_revoked_at AS external_revoked_at,
            direct_matrix.capabilities AS direct_capabilities, invite_matrix.capabilities AS approved_capabilities,
-           CASE WHEN $3::boolean THEN ARRAY[]::text[] ELSE ARRAY(SELECT capability FROM unnest($1::text[]) capability
-                  WHERE CASE
-                    -- An accepted outside invitation can only narrow native rights.
-                    -- Skip checks that the direct/approved intersection must discard.
-                    WHEN invite.id IS NOT NULL AND tenant.owner_id<>projed_core.current_actor_user_id_v1()
-                      AND (invite.external_access_revoked_at IS NOT NULL OR NOT COALESCE(
-                        capability=ANY(direct_matrix.capabilities) AND capability=ANY(invite_matrix.capabilities),false))
-                      THEN false
-                    ELSE projed_core.actor_has_board_capability_v1(board.tenant_id, board.id, capability)
-                  END
-                 UNION ALL SELECT 'configure_permissions'
-                  WHERE projed_core.actor_can_configure_role_permissions_v1(board.tenant_id, board.id)) END AS capabilities
+           CASE WHEN $3::boolean THEN ARRAY[]::text[] ELSE ARRAY(
+             SELECT capability FROM unnest($1::text[]) capability
+              WHERE CASE
+                WHEN invite.id IS NOT NULL AND tenant.owner_id<>actor.id
+                  AND (invite.external_access_revoked_at IS NOT NULL OR NOT COALESCE(
+                    capability=ANY(direct_matrix.capabilities) AND capability=ANY(invite_matrix.capabilities),false))
+                  THEN false
+                ELSE projed_core.actor_has_board_capability_v1(board.tenant_id, board.id, capability)
+              END
+             UNION ALL SELECT 'configure_permissions'
+              WHERE CASE
+                -- The external branch below intersects both matrices before
+                -- independently handling the approved admin/admin exception.
+                WHEN invite.id IS NOT NULL AND tenant.owner_id<>actor.id
+                  AND NOT COALESCE('configure_permissions'=ANY(direct_matrix.capabilities)
+                    AND 'configure_permissions'=ANY(invite_matrix.capabilities),false)
+                  THEN false
+                ELSE projed_core.actor_can_configure_role_permissions_v1(board.tenant_id, board.id)
+              END
+           ) END AS capabilities
       FROM projed_core.projects board JOIN projed_core.tenants tenant ON tenant.id=board.tenant_id
+      CROSS JOIN (SELECT projed_core.current_actor_user_id_v1() AS id OFFSET 0) actor
       LEFT JOIN projed_core.project_members direct ON direct.project_id=board.id
-       AND direct.user_id=projed_core.current_actor_user_id_v1()
+       AND direct.user_id=actor.id
       LEFT JOIN projed_core.tenant_members workspace_member ON workspace_member.tenant_id=board.tenant_id
-       AND workspace_member.user_id=projed_core.current_actor_user_id_v1() AND workspace_member.status='active'
+       AND workspace_member.user_id=actor.id AND workspace_member.status='active'
       LEFT JOIN LATERAL (SELECT candidate.* FROM projed_core.board_invites candidate
        WHERE candidate.project_id=board.id AND candidate.tenant_id=board.tenant_id
         AND candidate.external_recipient_user_id=direct.user_id AND candidate.external_recipient_principal_id=$2
