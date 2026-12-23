@@ -166,6 +166,14 @@ try {
   const rows=await runActorTransaction(database,config,actor,p=>new DomainReadRepository().listTasks(p,'ws-a','board-a'));
   for(const update of updates)assert.equal(rows.find(row=>row.id===update.id)?.title,update.data.title);
   checks.push('two-task-batch-persistence-replay-conflict-and-readback');
+  const before=nativeResolutions;await call('invoke',{operation:'tasks.open.mine',input:{}},token);assert.equal(nativeResolutions,before);
+  const revoked=await call('connections/revoke',{connectionId:firstProof.connectionId,connectionGeneration:1});assert.equal(revoked.status,200,JSON.stringify(revoked.body));
+  const receipt=await call('connections/revoke',{connectionId:firstProof.connectionId,connectionGeneration:1});assert.deepEqual(receipt.body,revoked.body);
+  assert.equal((await call('invoke',{operation:'tasks.open.mine',input:{}},token)).status,401);
+  assert.equal((await call('invoke',{operation:'tasks.open.mine',input:{}},second)).status,200);
+  assert.equal((await call('invoke-checked',checkedWrite,token)).status,401);
+  const late=await sessions.prepareAdmission();await assert.rejects(sessions.establish(firstProof,late));
+  checks.push('zero-general-upstream-resolution-persistent-stable-revoke-receipt-late-admission-other-connection');
   const platformRoot=process.env.DEV023_PLATFORM_QA_ROOT;
   if(platformRoot) {
     assert.ok(isAbsolute(platformRoot));
@@ -195,7 +203,7 @@ try {
           authenticatedAtMs:Date.parse(identity.authentication.authenticatedAt),revokedBeforeMs:null,
           issuedAtMs:now-1000,expiresAtMs:now+60000,currentStateExpiresAtMs:now+10000,sourceSessionExpiresAtMs:now+3600000,
           contractVersion:'jenfu.sso-handoff.v4',issuer:'https://platform.example.test/api/sso',audience:'projed',manifestSha256:'a'.repeat(64)}});
-      return async (workspaceId?:string,boardId?:string)=>{
+      const read=async (workspaceId?:string,boardId?:string)=>{
         const current=await store.readSession(established.tokenHash);
         assert(current && current.revokedAtMs===null);
         assert.equal(current.identity.principalId,identity.principal.principalId);
@@ -208,6 +216,7 @@ try {
           return workspaces.flatMap(w=>w.boards.map(board=>({...board,workspaceId:w.id})));
         },{readOnly:true});
       };
+      return Object.assign(read,{session:()=>store.readSession(established.tokenHash),hash:established.tokenHash});
     };
 
     const integrate=async (identity:AiProof)=>{
@@ -259,6 +268,35 @@ try {
       assert.equal(aiBoards.status,200);
       assert.deepEqual(aiBoards.body.data,JSON.parse(JSON.stringify(nativeBoards)));
       checks.push('native-external-withdrawal-fresh-sessions-retain-only-own-board');
+
+      // Reset the isolated fixture to its accepted baseline for a separate removal case.
+      await admin.query('UPDATE projed_core.board_invites SET external_access_revoked_at=NULL WHERE id=$1',[invite]);
+      const oldNative=await nativeReader(personal());
+      const oldAi=await enroll(personal());
+      const beforeRemoval=await call('invoke',list,oldAi);
+      assert.equal(beforeRemoval.status,200);
+      assert.deepEqual(beforeRemoval.body.data,JSON.parse(JSON.stringify(await oldNative('ws-b','board-shared'))));
+      assert.ok(beforeRemoval.body.data.some(task=>task.id==='ai-own'));
+      const {CollaborationWriteRepository}=await import('../../server/collaborationWrite.js');
+      const removed=await runActorTransaction(database,config,owner,port=>
+        new CollaborationWriteRepository().removeBoardMember(port,'ws-b','board-shared',a));
+      assert.deepEqual(removed,[invite]);
+      const revokedSession=await admin.query('SELECT revoked_at_ms FROM projed_core.app_sessions WHERE token_hash=$1',[oldNative.hash]);
+      assert.ok(Number(revokedSession.rows[0].revoked_at_ms)>0);
+      const stale=await oldNative.session();
+      assert.ok(stale===null || stale.revokedAtMs!==null);
+      const denied=await call('invoke',list,oldAi);
+      assert.equal(denied.status,401);
+      assert.equal(JSON.stringify(denied.body).includes('ai-own'),false);
+      const freshAi=await enroll(personal());
+      assert.equal((await call('invoke',list,freshAi)).status,404);
+      const freshBoards=await call('invoke',{operation:'boards.list',input:{}},freshAi);
+      assert.equal(freshBoards.status,200);
+      assert.deepEqual(freshBoards.body.data,JSON.parse(JSON.stringify(nativeBoards)));
+      const freshNative=await nativeReader(personal());
+      assert.deepEqual(await freshNative(),nativeBoards);
+      await assert.rejects(freshNative('ws-b','board-shared'),{code:'RESOURCE_NOT_FOUND'});
+      checks.push('native-member-removal-revokes-old-native-and-ai-fresh-retain-owned');
       checks.push('platform-projed-external-signed-integration-and-local-invite-revocation');
     } finally {
       externalFixture=false;
@@ -268,25 +306,19 @@ try {
     }
   }
   checks.push('checked-reads-version-kind-target-and-no-stale-effect');
-  const before=nativeResolutions;await call('invoke',{operation:'tasks.open.mine',input:{}},token);assert.equal(nativeResolutions,before);
-  const revoked=await call('connections/revoke',{connectionId:firstProof.connectionId,connectionGeneration:1});assert.equal(revoked.status,200,JSON.stringify(revoked.body));
-  const receipt=await call('connections/revoke',{connectionId:firstProof.connectionId,connectionGeneration:1});assert.deepEqual(receipt.body,revoked.body);
-  assert.equal((await call('invoke',{operation:'tasks.open.mine',input:{}},token)).status,401);
-  assert.equal((await call('invoke',{operation:'tasks.open.mine',input:{}},second)).status,200);
-  assert.equal((await call('invoke-checked',checkedWrite,token)).status,401);
-  const late=await sessions.prepareAdmission();await assert.rejects(sessions.establish(firstProof,late));
-  checks.push('zero-general-upstream-resolution-persistent-stable-revoke-receipt-late-admission-other-connection');
   if(process.env.DEV023_LOCK_QA==='1'){
     const {verifyAdmissionLocks}=await import('./verify-admission-locks.js');
     await verifyAdmissionLocks(admin,sessions,proof);
     checks.push('admission-concurrency-and-writer-fence');
   }
+  const active=platformRoot?await enroll(proof()):second;
+  assert.equal((await call('invoke',{operation:'tasks.open.mine',input:{}},active)).status,200);
   const pending=await sessions.prepareAdmission();
   await admin.query('BEGIN');await admin.query('SET LOCAL ROLE projed_owner_disposable');
   await admin.query('SELECT * FROM projed_contract.invalidate_principal_sessions_v1($1,$2,0)',[actor.principalId,randomUUID()]);await admin.query('COMMIT');
   await assert.rejects(sessions.establish(proof(),pending));
-  assert.equal((await call('invoke',{operation:'tasks.open.mine',input:{}},second)).status,403);
-  assert.equal((await call('invoke-checked',checkedWrite,second)).status,403);
+  assert.equal((await call('invoke',{operation:'tasks.open.mine',input:{}},active)).status,403);
+  assert.equal((await call('invoke-checked',checkedWrite,active)).status,403);
   checks.push('central-app-principal-fence-includes-ai-only-sessions-and-pending-admissions');
   console.log(JSON.stringify({status:'PASS',checks}));
 }catch(error){console.error(error);throw error;}
