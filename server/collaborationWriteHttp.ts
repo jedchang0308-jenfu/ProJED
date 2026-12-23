@@ -182,6 +182,7 @@ export function createCollaborationWriteHttpDispatcher(
           await publishExternal({ action: 'bind', requestId: invite.requestId, principalId: actor.principalId, googleSubject: actor.googleSubject });
         }
       }
+      let withdrawals: string[] = [];
       let notification: Parameters<ExternalInvitationPublisher>[0] | undefined;
       const data = await runActorTransaction(database, config, actor, async (port) => {
         switch (operation.kind) {
@@ -208,9 +209,11 @@ export function createCollaborationWriteHttpDispatcher(
               port, operation.workspaceRef, operation.boardRef, operation.itemRef, body.role as CollaborationRole,
             );
           }
-          case 'member-delete': return repository.removeBoardMember(
-            port, operation.workspaceRef, operation.boardRef, operation.itemRef,
-          );
+          case 'member-delete':
+            withdrawals = await repository.removeBoardMember(
+              port, operation.workspaceRef, operation.boardRef, operation.itemRef,
+            );
+            return null;
           case 'permissions-update': {
             if (!Object.prototype.hasOwnProperty.call(body, 'permissions')) {
               throw new KernelError('DOMAIN_DATA_INVALID', 'permissions are required', 400);
@@ -249,6 +252,18 @@ export function createCollaborationWriteHttpDispatcher(
           case 'invite-accept': return repository.acceptInvite(port, body.token, actor, id);
         }
       });
+      // Only committed rows supply request IDs. A missing ACK never restores local access.
+      if (withdrawals.length) {
+        const pending: string[] = [];
+        for (const requestId of withdrawals) {
+          try {
+            if (!publishExternal) throw new Error('External qualification publisher is unavailable');
+            await publishExternal({ action: 'withdraw', requestId });
+          } catch { pending.push(requestId); }
+        }
+        if (pending.length) return { matched: true, status: 200,
+          body: { data: null, externalNotificationPending: true, pendingWithdrawals: pending } };
+      }
       if (notification) {
         try {
           if (!publishExternal) throw new Error('External qualification publisher is unavailable');

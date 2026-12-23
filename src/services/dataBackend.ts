@@ -397,7 +397,7 @@ export const memberService = {
       ? supabaseMemberService.upsertBoardMember(workspaceId, boardId, userId, role)
       : Promise.resolve(),
 
-  removeBoardMember: (workspaceId: string, boardId: string, userId: string): Promise<void> =>
+  removeBoardMember: (workspaceId: string, boardId: string, userId: string): Promise<boolean | void> =>
     isHttpBackend
       ? httpCollaborationService.removeBoardMember(workspaceId, boardId, userId)
       : isLocalTestBackend
