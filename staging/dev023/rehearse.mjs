@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import pg from 'pg';
+import {request} from 'node:http';
+import {rememberedDeviceEnabled} from '../../src/services/sessionPolicy.ts';
 import {applySourceMigrations} from '../../scripts/lib/dev139-apply-migrations.mjs';
 assert.equal(process.env.GITHUB_ACTIONS,'true');
 const port=Number(process.env.TEST_PG_PORT);
@@ -65,5 +67,30 @@ try{
  const origin='http://127.0.0.1:'+addr.port;
  assert.equal((await fetch(origin+'/health/ready')).status,200);
  assert.equal((await fetch(origin+'/api/ai/v1/describe',{headers:{'x-request-id':crypto.randomUUID()}})).status,401);
- console.log('PASS STG managed app startup, readiness and workload rejection');
+ // Only use the isolated server and database. Never visit the returned SSO URL.
+ const app='https://projed-stg-1055054506544.asia-east1.run.app';
+ const portal='https://jenfu-platform-stg-1055054506544.asia-east1.run.app';
+ const login=(entry,rememberDevice)=>new Promise((resolve,reject)=>{
+   const payload={entry,returnPath:entry==='main'?'/?boardInviteToken=synthetic-invite':'/quick-task/',
+     ...(rememberDevice?{rememberDevice:true}:{})};
+   const req=request(origin+'/api/v1/session/login',{method:'POST',headers:{
+     host:new URL(app).host,origin:app,'content-type':'application/json'}},res=>{
+     let body='';
+     res.setEncoding('utf8').on('data',part=>{body+=part;}).on('end',()=>resolve({status:res.statusCode,body}));
+     res.on('error',reject);
+   });
+   req.on('error',reject).end(JSON.stringify(payload));
+ });
+ assert.equal(rememberedDeviceEnabled,false);
+ for(const entry of ['main','quick']){
+   assert.equal((await login(entry,true)).status,503);
+   const result=await login(entry,rememberedDeviceEnabled);
+   assert.equal(result.status,200);
+   const sso=new URL(JSON.parse(result.body).data.authorizationUrl);
+   assert.equal(sso.origin+sso.pathname,portal+'/api/sso/authorize');
+   assert.equal(sso.searchParams.get('client_id'),'projed');
+   assert.equal(sso.searchParams.get('redirect_uri'),app+'/api/auth/jenfu-sso/callback');
+   assert(!sso.href.includes('synthetic-invite'));
+ }
+ console.log('PASS STG managed app startup, readiness, workload rejection and Main/Quick login intents');
 }finally{await http.shutdown();}

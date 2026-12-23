@@ -1,4 +1,5 @@
 import { watchAgentStatus, agentSettingsUrls } from '../services/platformLogout'
+import { rememberedDeviceEnabled } from '../services/sessionPolicy';
 import { fromPlatformLaunch } from '../services/platformLogout'
 import { isLinkedPortal, requestPlatformLogout } from '../services/platformLogout'
 import './quick-task.css';
@@ -126,7 +127,7 @@ const draftEditor = installQuickDraftEditor(titleInput, state => {
   draftRetry.textContent = state === 'conflict' ? '另存本機副本' : '重試本機保存';
 });
 draftRetry.addEventListener('click', () => { void draftEditor.retry(); });
-let rememberDeviceOnLogin = true;
+let rememberDeviceOnLogin: boolean = rememberedDeviceEnabled;
 const createRememberDeviceChoice = () => {
   const label = document.createElement('label');
   const input = document.createElement('input');
@@ -166,7 +167,7 @@ const setAuthStatus = (text: string, showLogin: boolean, showLogout = false) => 
   }
   authStatus.append(label);
   if (showLogin) {
-    if (isHttpBackend) authStatus.append(createRememberDeviceChoice());
+    if (isHttpBackend && rememberedDeviceEnabled) authStatus.append(createRememberDeviceChoice());
     const loginButton = document.createElement('button');
     loginButton.type = 'button';
     loginButton.textContent = '登入';
@@ -777,7 +778,7 @@ const renderRecoveryFailure = (record: QuickCaptureRecord) => {
   recoveryContent.hidden = false;
   recoveryContent.innerHTML = `<strong>${writePaused ? '寫入暫停' : '同步未完成'}</strong><span>${escapeHtml(record.title)}</span><span>${explanation}</span><div class="quick-task-actions">${record.state === 'failed_auth' ? '<button type="button" data-recovery-login="true">重新登入</button>' : ''}${needsWorkspace ? '<button type="button" data-workbench="true">前往工作台</button>' : ''}${canRetry ? `<button type="button" data-retry="true">${writePaused ? '恢復後重試' : needsErrorVerification ? '重新確認' : '重試'}</button>` : ''}<button type="button" data-back="true">返回</button></div>`;
   recoveryDetails.open = true;
-  if (record.state === 'failed_auth' && isHttpBackend) recoveryContent.append(createRememberDeviceChoice());
+  if (record.state === 'failed_auth' && isHttpBackend && rememberedDeviceEnabled) recoveryContent.append(createRememberDeviceChoice());
   recoveryContent.querySelector<HTMLButtonElement>('[data-recovery-login]')?.addEventListener('click', () => {
     void getAuthApi().then(auth => auth.startQuickGoogleSignIn(new URL('/quick-task/', window.location.origin).toString(), rememberDeviceOnLogin, true))
       .catch(() => setMessage('目前無法登入，待辦仍保留在本機。'));

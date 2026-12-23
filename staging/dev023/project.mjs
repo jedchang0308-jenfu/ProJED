@@ -6,6 +6,7 @@ assert(!existsSync('.git') && (process.cwd()==='/app'||(process.env.GITHUB_ACTIO
 const profile='config/dev-139/s3-managed.profile.json';
 const origin='https://projed-stg-1055054506544.asia-east1.run.app';
 const pins=[
+ ['rememberedDeviceEnabled: boolean = true;', 'rememberedDeviceEnabled: boolean = false;'],
  ['https://projed-prod-56gnizku7q-de.a.run.app',origin],
  ['https://projed-cc78d.web.app',origin],['https://projed-cc78d.firebaseapp.com',origin],
  ['https://projed-prod-9536592944.asia-east1.run.app',origin],
@@ -19,7 +20,7 @@ const pins=[
 ];
 for(const file of [profile,'shared/dev139ManagedDatabase.mjs','shared/dev139DeploymentTarget.mjs',
  'shared/dev139DeploymentTarget.d.mts','server/config.ts','server/agentStatus.ts','server/externalBoardInvites.ts',
- 'src/features/quickTaskCapture/origins.ts','src/services/platformLogout.ts']){
+ 'src/features/quickTaskCapture/origins.ts','src/services/platformLogout.ts','src/services/sessionPolicy.ts']){
  const input=readFileSync(file,'utf8');
  let text=pins.reduce((t,[from,to])=>t.replaceAll(from,to),input);
  assert.notEqual(text,input,file);
