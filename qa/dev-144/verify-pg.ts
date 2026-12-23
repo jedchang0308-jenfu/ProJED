@@ -353,9 +353,9 @@ try {
           /^(?:https:\/\/github\.com\/|git@github\.com:)jedchang0308-jenfu\/OrgMaster(?:\.git)?$/i);
         const {withExternalDecision}=await import(pathToFileURL(join(org,'scripts/lib/dev075-joint-external.mjs')).href);
         const {createExternalInvitationPublisher}=await import('../../server/externalBoardInvites.js');
-        await withExternalDecision(root,async (decision:{
-          principalId:string;googleSubject:string;notify:(value:unknown)=>Promise<{revision:number}>;
-          approve:(id:string,revision:number)=>Promise<void>;read:(id:string)=>Promise<Record<string,unknown>>;
+        await withExternalDecision(root,publicKey,async (decision:{
+          principalId:string;googleSubject:string;origin:string;
+          approve:(id:string,revision:string)=>Promise<void>;read:(id:string)=>Promise<Record<string,unknown>>;
         })=>{
           const {principalId,googleSubject}=decision;
           assert.equal(googleSubject,'synthetic-google-a');
@@ -382,11 +382,10 @@ try {
           const request=await runActorTransaction(database,config,user,port=>
             collaboration.externalInvitationForRecipient(port,undefined,user,requestId));
           assert.ok(request && request.requestId===requestId);
-          const decisions:{revision:number}[]=[];
-          const publish=createExternalInvitationPublisher(async()=>'isolated',async(url,options)=>{
-            assert.equal(new URL(String(url)).pathname,'/api/internal/projed-external-requests/v1');
-            decisions.push(await decision.notify(JSON.parse(String(options?.body))));
-            return new Response(null,{status:204});
+          assert.equal(decision.origin,'http://localhost:12123');
+          const publish=createExternalInvitationPublisher(async()=>{throw Error('No cloud identity in local QA');},fetch,{
+            PORTAL_AI_ENVIRONMENT:'local',PROJET_EXTERNAL_INVITATION_ORIGIN:decision.origin,
+            JENFU_AI_LOCAL_WORKLOAD_PRIVATE_KEY:privateKey,
           });
           const sync=async(status:string)=>{
             const row=await decision.read(requestId);
@@ -401,7 +400,9 @@ try {
           await publish({action:'bind',requestId,principalId,googleSubject});
           await sync('PENDING');
           await assert.rejects(acceptJoint(),{code:'EXTERNAL_APPROVAL_PENDING'});
-          await decision.approve(requestId,decisions[1]!.revision);
+          const revision=(await decision.read(requestId)).revision;
+          assert.equal(typeof revision,'string');
+          await decision.approve(requestId,String(revision));
           await sync('ACTIVE');
           assert.equal((await call('invoke',list,await enroll(person))).status,404);
           assert.equal((await acceptJoint()).status,'accepted');
@@ -418,6 +419,7 @@ try {
           await sync('WITHDRAWN');
           assert.equal((await call('invoke',list,session)).status,401);
           assert.equal((await call('invoke',list,await enroll(person))).status,404);
+          checks.push('signed-local-http-projet-orgmaster-submit-bind-withdraw-invalid-signature-denied');
           jointPrincipal=undefined;
           checks.push('joint-orgmaster-native-decision-same-invite-accept-ai-parity-withdrawal');
         });
