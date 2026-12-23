@@ -1,5 +1,9 @@
 # ProJet Dev Task Control Board
 
+<a id="acceptance-dev-151"></a>
+
+- **DEV-151 · 待實作與驗證**　[ProJet 外部協作與看板驗收](specs/SPEC-151-external-acceptance.md)。先備三組隔離看板，真實外部入口另待核准。相依及驗收見 [Platform DEV-026](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-026-risk-based-acceptance.md#owners)。
+
 ## DEV-139 站內看板邀請（整合驗證中）
 
 - 分享看板以完整信箱或已可見的協作對象送出邀請，角色及外部邀請權限沿用原契約。連結改為按需分享，重新產生保留原審核、期限及邀請。
