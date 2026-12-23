@@ -355,6 +355,7 @@ try {
         const {createExternalInvitationPublisher}=await import('../../server/externalBoardInvites.js');
         await withExternalDecision(root,publicKey,async (decision:{
           principalId:string;googleSubject:string;origin:string;
+          qualificationSource:{host:string;port:number;database:string};
           approve:(id:string,revision:string)=>Promise<void>;read:(id:string)=>Promise<Record<string,unknown>>;
         })=>{
           const {principalId,googleSubject}=decision;
@@ -367,14 +368,31 @@ try {
             manifestSha256:'a'.repeat(64),issuer:'https://platform.example.test/api/sso',audience:'projed',
             principalKind:'personal',employeeId:null,googleSubject,mappingRevision:'12',authEpoch:1,authenticatedAtMs:now-60000,
             revokedBeforeMs:null,sourceSessionExpiresAtMs:now+3600000,issuedAtMs:now,expiresAtMs:now+60000,currentStateExpiresAtMs:now+10000});
+          // Two nonce clusters, one live, read-only owner contract. The application
+          // role cannot call dblink or supply connection parameters or SQL.
+          const source=decision.qualificationSource;
+          assert.equal(source.host,'127.0.0.1');
+          assert.match(source.database,/^dev014_[a-f0-9]{20}$/);
+          assert.ok(Number.isSafeInteger(source.port) && source.port>0 && source.port<=65535);
+          assert.match(config.binding.databaseName,/^dev139_s3_[a-f0-9]{32}$/);
+          assert.notEqual(source.port,config.binding.databasePort);
           await admin.query(`DROP FUNCTION orgmaster_contract.read_projed_external_qualification_v1(text,text);
-            CREATE TABLE orgmaster_contract.joint_snapshot(contract_version text,request_id uuid,invitation_id text,
-              principal_id text,google_subject text,board_id text,role text,status text,revision bigint,expires_at timestamptz);
+            CREATE SCHEMA joint_qa;
+            REVOKE ALL ON SCHEMA joint_qa FROM PUBLIC;
+            CREATE EXTENSION dblink WITH SCHEMA joint_qa;
+            REVOKE ALL ON ALL FUNCTIONS IN SCHEMA joint_qa FROM PUBLIC;
             CREATE FUNCTION orgmaster_contract.read_projed_external_qualification_v1(text,text)
-              RETURNS SETOF orgmaster_contract.joint_snapshot LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
-              SELECT * FROM orgmaster_contract.joint_snapshot WHERE invitation_id=$1 AND principal_id=$2 $$;
+              RETURNS TABLE(contract_version text,request_id uuid,invitation_id text,principal_id text,google_subject text,
+                board_id text,role text,status text,revision bigint,expires_at timestamptz)
+              LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
+              SELECT * FROM joint_qa.dblink(
+                'host=127.0.0.1 port=${source.port} dbname=${source.database} user=projed_runtime_disposable connect_timeout=3 options=-cdefault_transaction_read_only=on',
+                format('SELECT * FROM orgmaster_contract.read_projed_external_qualification_v1(%L,%L)',$1,$2))
+              AS q(contract_version text,request_id uuid,invitation_id text,principal_id text,google_subject text,
+                board_id text,role text,status text,revision bigint,expires_at timestamptz) $$;
             REVOKE ALL ON FUNCTION orgmaster_contract.read_projed_external_qualification_v1(text,text) FROM PUBLIC;
             GRANT EXECUTE ON FUNCTION orgmaster_contract.read_projed_external_qualification_v1(text,text) TO projed_runtime_disposable;`);
+          assert.equal((await admin.query("SELECT has_schema_privilege('projed_runtime_disposable','joint_qa','USAGE') AS allowed")).rows[0].allowed,false);
           const created=await runActorTransaction(database,config,owner,port=>collaboration.createInvite(port,'ws-b','board-shared',{
             email:'a@example.invalid',external:true,defaultRole:'member',tokenHash:sha256(Buffer.from(randomUUID())),expiresAt:now+3600000}));
           const requestId=created.id;
@@ -387,23 +405,23 @@ try {
             PORTAL_AI_ENVIRONMENT:'local',PROJET_EXTERNAL_INVITATION_ORIGIN:decision.origin,
             JENFU_AI_LOCAL_WORKLOAD_PRIVATE_KEY:privateKey,
           });
-          const sync=async(status:string)=>{
+          const verifyProjection=async(status:string)=>{
             const row=await decision.read(requestId);
             assert.equal(row.status,status);
             assert.equal(row.principal_id,user.principalId);
             assert.equal(row.request_id,requestId);
-            await admin.query('TRUNCATE orgmaster_contract.joint_snapshot');
-            await admin.query('INSERT INTO orgmaster_contract.joint_snapshot SELECT * FROM json_populate_record(NULL::orgmaster_contract.joint_snapshot,$1)',[JSON.stringify(row)]);
+            const projected=await admin.query('SELECT * FROM orgmaster_contract.read_projed_external_qualification_v1($1,$2)',[requestId,principalId]);
+            assert.deepEqual(projected.rows,[row]);
           };
           const acceptJoint=()=>runActorTransaction(database,config,user,port=>collaboration.acceptInvite(port,undefined,user,requestId));
           await publish({action:'submit',...request});
           await publish({action:'bind',requestId,principalId,googleSubject});
-          await sync('PENDING');
+          await verifyProjection('PENDING');
           await assert.rejects(acceptJoint(),{code:'EXTERNAL_APPROVAL_PENDING'});
           const revision=(await decision.read(requestId)).revision;
           assert.equal(typeof revision,'string');
           await decision.approve(requestId,String(revision));
-          await sync('ACTIVE');
+          await verifyProjection('ACTIVE');
           assert.equal((await call('invoke',list,await enroll(person))).status,404);
           assert.equal((await acceptJoint()).status,'accepted');
           await integrate(person,principalId);
@@ -413,12 +431,34 @@ try {
           assert.equal(result.status,200);
           assert.ok(result.body.data.some(task=>task.id==='ai-own'));
           assert.deepEqual(result.body.data,JSON.parse(JSON.stringify(await native('ws-b','board-shared'))));
+          // The native member-removal transaction commits before any notification.
+          // Exercise reversed order only as a separate isolated fault test.
+          const reversed=process.env.DEV023_REVERSE_WITHDRAWAL==='1';
+          if(reversed){
+            await publish({action:'withdraw',requestId});
+            await verifyProjection('WITHDRAWN');
+            assert.equal((await call('invoke',list,await enroll(person))).status,404);
+            const afterCentralWithdrawal=await nativeReader(person);
+            await assert.rejects(afterCentralWithdrawal('ws-b','board-shared'),{code:'RESOURCE_NOT_FOUND'});
+          }
+          const oldAccess=async()=>{
+            const ai=await call('invoke',list,session);
+            const old=await native.session();
+            return {ai:ai.status,nativeRevoked:!old || old.revokedAtMs!==null};
+          };
+          const early=reversed?await oldAccess():undefined;
           assert.deepEqual(await runActorTransaction(database,config,owner,port=>
             collaboration.removeBoardMember(port,'ws-b','board-shared',a)),[requestId]);
-          await publish({action:'withdraw',requestId});
-          await sync('WITHDRAWN');
-          assert.equal((await call('invoke',list,session)).status,401);
+          if(!reversed)await verifyProjection('ACTIVE');
+          assert.deepEqual(await oldAccess(),{ai:401,nativeRevoked:true});
           assert.equal((await call('invoke',list,await enroll(person))).status,404);
+          if(!reversed)await publish({action:'withdraw',requestId});
+          await verifyProjection('WITHDRAWN');
+          assert.deepEqual(await oldAccess(),{ai:401,nativeRevoked:true});
+          assert.equal((await call('invoke',list,await enroll(person))).status,404);
+          if(early)assert.deepEqual(early,{ai:401,nativeRevoked:true},'withdrawal published before membership removal');
+          checks.push(reversed?'reversed-withdrawal-denies-existing-sessions':
+            'live-qualification-native-removal-denies-old-sessions-before-withdrawal-notification');
           checks.push('signed-local-http-projet-orgmaster-submit-bind-withdraw-invalid-signature-denied');
           jointPrincipal=undefined;
           checks.push('joint-orgmaster-native-decision-same-invite-accept-ai-parity-withdrawal');
