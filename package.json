@@ -13,6 +13,7 @@
     "verify:dev-148": "node --import tsx --test qa/dev-148/*.mjs qa/dev-139/s3/backupContract.test.ts && node scripts/verify-dev-145-projet-rebrand.mjs && node scripts/verify-dev-047-backup-package-contract.mjs && npm run verify:dev-047-backup-package-model",
     "verify:dev-144:unit": "tsx --test qa/dev-144/*.test.ts",
     "verify:dev-144:pg": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File qa/dev-139/s3/verify-isolated.ps1 -AiOnly",
+    "verify:dev-144:shared": "node --import tsx qa/dev-144/verify-shared-withdrawal.mjs",
     "verify:dev-144:effects": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File qa/dev-139/s3/verify-isolated.ps1 -AiEffectsOnly",
     "local:host": "node --import tsx scripts/local-host/main.ts",
     "local:prepare": "node --import tsx scripts/local-host/prepare-shared.ts",

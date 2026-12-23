@@ -21,3 +21,9 @@
 ProJet 0070 的唯讀檢視 `projed_contract.v_external_withdrawal_receipts_v1` 僅提供已撤回的外部邀請 UUID。先在原站提交移除、使舊會話失效，再送撤回通知。若通知失敗，保留本機撤權，核對原 ID 後再依原流程重送。不可因上游仍顯示 ACTIVE 恢復本機授權。
 
 先驗證可同時讀取 71、72 筆遷移的候選與回復版本，再套用 0070、驗 OrgMaster 遷移角色可讀，最後才可啟用 OrgMaster 144。僅支援 71 筆的舊程式不得作為擴充後回復版本。共享庫發布及回復演練待驗。隔離聯測以 DEV023_JOINT_INVITE=1 執行，另開 DEV023_REVERSE_WITHDRAWAL=1 驗提前通知 409、移除後舊連線失效及同 ID 重送成功。
+
+### 同庫撤權交易驗收
+
+在 ProJet 專案根目錄設定 DEV023_PLATFORM_QA_ROOT 和 DEV023_ORGMASTER_QA_ROOT 為對應工作樹絕對路徑，執行 `npm run verify:dev-144:shared`。測試使用獨立的本機 PostgreSQL 與 12123 連接埠。依序建立 ProJet 71 筆基線、套用並重播第 72 筆、套用 OrgMaster 144。原生簽章 HTTP 通知由 OrgMaster 接收，直接查同庫檢視。其他邀請、撤權未提交及回滾後均須 409，缺少讀取權須 503，資格與版本維持不變。提交後通知及重送須 200 且只生效一次。
+
+本案以合成邀請及交易直接控制收據提交時間。原生移除、三工具與舊連線拒絕另跑 DEV023_JOINT_INVITE 及逆序案例。尚須確認實際環境角色和發布前後版本。
