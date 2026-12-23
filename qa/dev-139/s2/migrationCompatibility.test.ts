@@ -37,8 +37,8 @@ test('the current runtime accepts only its supported complete ledgers', () => {
     migrationSha256: Object.fromEntries(currentProfile.migrations.map(({ path }, index) => [path, currentExpected[index]!.checksum])) } };
   for (const policy of [undefined, 'strict', 'origin-switch-disabled'] as const) {
     const accepted = acceptedMigrationLedgers(currentExpected, currentConfig, policy);
-    assert.equal(currentExpected.at(-1)?.version, '0069_ai_admission_fence_v1');
-    assert.deepEqual(accepted.map(value => value.length), [71,70,68]);
+    assert.equal(currentExpected.at(-1)?.version, '0070_external_withdrawal_receipt_v1');
+    assert.deepEqual(accepted.map(value => value.length), [72,71,70,68]);
     assert.equal(migrationLedgerMatches(currentExpected, accepted), true);
     assert.equal(migrationLedgerMatches(currentExpected.slice(0,-1), accepted), true);
     const prior = currentExpected.slice(0,68);

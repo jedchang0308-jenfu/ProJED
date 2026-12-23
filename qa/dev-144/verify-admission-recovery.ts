@@ -47,10 +47,10 @@ function source(revision:Revision) {
   assert.equal(git(dir,'status','--porcelain','--untracked-files=no'),'');
   const bytes=readFileSync(join(dir,profilePath));
   const profile=JSON.parse(bytes.toString()) as SourceProfile;
-  assert.equal(profile.migrations.length,revision==='locking'||revision==='checked'?71:70);
+  assert.equal(profile.migrations.length,revision==='checked'?72:revision==='locking'?71:70);
   const hashes=Object.fromEntries(profile.migrations.map(m=>[m.path,sha256(readFileSync(join(dir,m.path)))]));
   for(const [file,checksum] of Object.entries(config.binding.migrationSha256))assert.equal(hashes[file],checksum,file);
-  if(profile.migrations.length===71)assert.equal(hashes['db/migrations/0069_ai_admission_fence_v1.sql'],
+  if(profile.migrations.length>=71)assert.equal(hashes['db/migrations/0069_ai_admission_fence_v1.sql'],
     'e31457f7a1aa30bd525d4699fc77f703b0e98c66a49d13ddbf895f936420dfb3');
   const binding={...config.binding,profileSha256:sha256(bytes),migrationSha256:hashes};
   return {dir,binding,expected:profile.migrations.map(m=>({version:m.version,checksum:hashes[m.path]!}))};

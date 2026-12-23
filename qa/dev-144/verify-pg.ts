@@ -353,7 +353,13 @@ try {
           /^(?:https:\/\/github\.com\/|git@github\.com:)jedchang0308-jenfu\/OrgMaster(?:\.git)?$/i);
         const {withExternalDecision}=await import(pathToFileURL(join(org,'scripts/lib/dev075-joint-external.mjs')).href);
         const {createExternalInvitationPublisher}=await import('../../server/externalBoardInvites.js');
-        await withExternalDecision(root,publicKey,async (decision:{
+        assert.match(config.binding.databaseName,/^dev139_s3_[a-f0-9]{32}$/);
+        const receiptSecret=randomUUID();
+        await admin.query(`CREATE ROLE joint_receipt_reader LOGIN PASSWORD '${receiptSecret}';
+          GRANT CONNECT ON DATABASE ${config.binding.databaseName} TO joint_receipt_reader;
+          GRANT USAGE ON SCHEMA projed_contract TO joint_receipt_reader;
+          GRANT SELECT ON projed_contract.v_external_withdrawal_receipts_v1 TO joint_receipt_reader;`);
+        await withExternalDecision(root,publicKey,{database:config.binding.databaseName,port:config.binding.databasePort,secret:receiptSecret},async (decision:{
           principalId:string;googleSubject:string;origin:string;
           qualificationSource:{host:string;port:number;database:string};
           approve:(id:string,revision:string)=>Promise<void>;read:(id:string)=>Promise<Record<string,unknown>>;
@@ -401,7 +407,12 @@ try {
             collaboration.externalInvitationForRecipient(port,undefined,user,requestId));
           assert.ok(request && request.requestId===requestId);
           assert.equal(decision.origin,'http://localhost:12123');
-          const publish=createExternalInvitationPublisher(async()=>{throw Error('No cloud identity in local QA');},fetch,{
+          const statuses:number[]=[];
+          const publish=createExternalInvitationPublisher(async()=>{throw Error('No cloud identity in local QA');},async(url,init)=>{
+            const response=await fetch(url,init);
+            statuses.push(response.status);
+            return response;
+          },{
             PORTAL_AI_ENVIRONMENT:'local',PROJET_EXTERNAL_INVITATION_ORIGIN:decision.origin,
             JENFU_AI_LOCAL_WORKLOAD_PRIVATE_KEY:privateKey,
           });
@@ -435,29 +446,28 @@ try {
           // Exercise reversed order only as a separate isolated fault test.
           const reversed=process.env.DEV023_REVERSE_WITHDRAWAL==='1';
           if(reversed){
-            await publish({action:'withdraw',requestId});
-            await verifyProjection('WITHDRAWN');
-            assert.equal((await call('invoke',list,await enroll(person))).status,404);
-            const afterCentralWithdrawal=await nativeReader(person);
-            await assert.rejects(afterCentralWithdrawal('ws-b','board-shared'),{code:'RESOURCE_NOT_FOUND'});
+            await assert.rejects(publish({action:'withdraw',requestId}),{code:'IDENTITY_STATE_UNAVAILABLE'});
+            assert.equal(statuses.at(-1),409);
+            await verifyProjection('ACTIVE');
           }
           const oldAccess=async()=>{
             const ai=await call('invoke',list,session);
             const old=await native.session();
             return {ai:ai.status,nativeRevoked:!old || old.revokedAtMs!==null};
           };
-          const early=reversed?await oldAccess():undefined;
+          if(reversed)assert.deepEqual(await oldAccess(),{ai:200,nativeRevoked:false});
           assert.deepEqual(await runActorTransaction(database,config,owner,port=>
             collaboration.removeBoardMember(port,'ws-b','board-shared',a)),[requestId]);
-          if(!reversed)await verifyProjection('ACTIVE');
+          await verifyProjection('ACTIVE');
           assert.deepEqual(await oldAccess(),{ai:401,nativeRevoked:true});
           assert.equal((await call('invoke',list,await enroll(person))).status,404);
-          if(!reversed)await publish({action:'withdraw',requestId});
+          await publish({action:'withdraw',requestId});
           await verifyProjection('WITHDRAWN');
           assert.deepEqual(await oldAccess(),{ai:401,nativeRevoked:true});
           assert.equal((await call('invoke',list,await enroll(person))).status,404);
-          if(early)assert.deepEqual(early,{ai:401,nativeRevoked:true},'withdrawal published before membership removal');
-          checks.push(reversed?'reversed-withdrawal-denies-existing-sessions':
+          await publish({action:'withdraw',requestId});
+          assert.deepEqual(statuses,reversed?[200,200,409,200,200]:[200,200,200,200]);
+          checks.push(reversed?'premature-withdrawal-rejected-retry-after-local-revocation-idempotent':
             'live-qualification-native-removal-denies-old-sessions-before-withdrawal-notification');
           checks.push('signed-local-http-projet-orgmaster-submit-bind-withdraw-invalid-signature-denied');
           jointPrincipal=undefined;

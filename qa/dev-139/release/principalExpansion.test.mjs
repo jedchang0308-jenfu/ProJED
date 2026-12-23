@@ -92,7 +92,7 @@ test('all S3 profiles require the exact ordered paths and matching version names
 
 test('the original complete DEV144 ledger upgrades without reset, duplicate writes or loss of main continuity',async()=>{
  const source=sourceMigrations();
- const excluded=new Set(['0060_local_persistent_session_policy_v1','0061_remembered_device_continuity_v1','0063_ai_session_continuity_compat_v1','0064_board_scope_and_invite_rotation_v1','0065_recipient_inbox_v1','0066_invitation_letter_v1','0067_release_notice_v1','0068_meeting_asr_budget_lookup_v1','0069_ai_admission_fence_v1']);
+ const excluded=new Set(['0060_local_persistent_session_policy_v1','0061_remembered_device_continuity_v1','0063_ai_session_continuity_compat_v1','0064_board_scope_and_invite_rotation_v1','0065_recipient_inbox_v1','0066_invitation_letter_v1','0067_release_notice_v1','0068_meeting_asr_budget_lookup_v1','0069_ai_admission_fence_v1','0070_external_withdrawal_receipt_v1']);
  const original=source.filter(item=>!excluded.has(item.version));assert.equal(original.length,62);
  for(const fault of [undefined,'missing','checksum']){
   const ledger=original.map(item=>({version:item.version,checksum:item.checksum}));const applied=[];
@@ -104,6 +104,6 @@ test('the original complete DEV144 ledger upgrades without reset, duplicate writ
    return {rows:[]};
   }};
   if(fault){await assert.rejects(applySourceMigrations(client,source,'projed_owner_disposable'),/prefix mismatch/);assert.deepEqual(applied,[]);}
-  else{await applySourceMigrations(client,source,'projed_owner_disposable');assert.deepEqual(applied,[...excluded]);assert.equal(ledger.length,71);assert.deepEqual(ledger.filter(row=>!excluded.has(row.version)),original.map(({version,checksum})=>({version,checksum})));}
+  else{await applySourceMigrations(client,source,'projed_owner_disposable');assert.deepEqual(applied,[...excluded]);assert.equal(ledger.length,72);assert.deepEqual(ledger.filter(row=>!excluded.has(row.version)),original.map(({version,checksum})=>({version,checksum})));}
  }
 });
