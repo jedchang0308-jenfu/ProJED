@@ -148,7 +148,7 @@ try {
     console.log('DEV023_BOARD_PLAN',JSON.stringify({extraBoards:expected,reads:reads.length,
       visible:plan.Plan['Actual Rows'],executionMs:plan['Execution Time'],hits:plan.Plan['Shared Hit Blocks'],
       indexes:[...new Set(indexes(plan.Plan))]}));
-    return {reads:reads.length,visible:plan.Plan['Actual Rows'] as number};
+    return {rows,reads:reads.length,visible:plan.Plan['Actual Rows'] as number};
   };
 
   const ids:string[]=[];let cursor:string|undefined;
@@ -637,6 +637,30 @@ try {
     assert.ok(baselineReads);
     assert.equal(populatedReads.reads,baselineReads.reads);
     assert.equal(populatedReads.visible,baselineReads.visible+128);
+    const noise=await admin.query(`INSERT INTO projed_core.wbs_items(
+      id,tenant_id,project_id,legacy_task_id,title,detail_notes,status,assignee_ids,collaborator_ids,tag_ids,
+      duration_locked,node_type,sort_order,archived,created_at,updated_at)
+      SELECT gen_random_uuid(),tenant_id,id,prefix||legacy_board_id,prefix||legacy_board_id,'[]',state,
+        owners,helpers,'{}',false,'task',2,false,now(),now()
+      FROM projed_core.projects CROSS JOIN (VALUES
+        ('other-','todo',ARRAY[$2::uuid],ARRAY[$1::uuid]),
+        ('done-','completed',ARRAY[$1::uuid],'{}'::uuid[])
+      ) AS probe(prefix,state,owners,helpers) WHERE title='bench'`,[a,b]);
+    assert.equal(noise.rowCount,256);
+    const noisy=await measureMine(await sessions.resolve(active),128);
+    assert.equal(noisy.reads,populatedReads.reads);
+    assert.equal(noisy.visible,populatedReads.visible);
+    assert.deepEqual(noisy.rows.map(t=>t.id),populatedReads.rows.map(t=>t.id));
+    const linked=await admin.query(`UPDATE projed_core.wbs_items child SET parent_id=parent.id
+      FROM projed_core.wbs_items parent WHERE child.project_id=parent.project_id
+      AND child.legacy_task_id LIKE 'scope-bench-%'
+      AND parent.legacy_task_id=replace(child.legacy_task_id,'scope-','other-')`);
+    assert.equal(linked.rowCount,128);
+    const nested=await measureMine(await sessions.resolve(active),128);
+    assert.ok(nested.reads<=noisy.reads+1);
+    for(const task of nested.rows.filter(t=>t.id.startsWith('scope-bench-'))){
+      assert.equal(task.parentId,task.id.replace('scope-','other-'));
+    }
     checks.push('open-mine-same-read-count-before-and-after-128-populated-boards');
     const pairs:string[]=[];
     const visited=new Set<string>();

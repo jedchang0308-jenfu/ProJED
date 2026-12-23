@@ -50,7 +50,7 @@ export function businessDay(nowMs=Date.now()){
 
 export async function tasksOpenMine(port: ActorQueryPort, actor: ServerActorV1) {
   const today=businessDay();
-  const tasks: Array<Omit<DomainTask,'storageId'>> = [...await workbench.list(port), ...await read.listVisibleBoardTasks(port)];
+  const tasks: Array<Omit<DomainTask,'storageId'>> = [...await workbench.list(port), ...await read.listOpenBoardTasksForActor(port, actor.localUserId)];
   return tasks.filter(task => getTaskAssigneeIds(task).includes(actor.localUserId)
     && normalizeManualTaskStatus(task.status) !== 'completed')
     .map(task => ({...task, normalizedStatus: normalizeManualTaskStatus(task.status), overdue: isTaskOverdue(task,today)}));

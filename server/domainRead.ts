@@ -352,13 +352,14 @@ export class DomainReadRepository {
 
   // Preserve native workspace, board and task ordering for stable AI cursors.
   // The actor transaction applies RLS to all three relations.
-  listVisibleBoardTasks(port: ActorQueryPort): Promise<DomainTask[]> {
-    return this.readBoardTasks(port, null);
+  listOpenBoardTasksForActor(port: ActorQueryPort, actorId: string): Promise<DomainTask[]> {
+    return this.readBoardTasks(port, { actorId });
   }
 
   private async readBoardTasks(
-    port: ActorQueryPort, board: BoardIdentity | null, filter?: { by: 'legacy' | 'storage'; ids: readonly string[] },
+    port: ActorQueryPort, scope: BoardIdentity | { actorId: string }, filter?: { by: 'legacy' | 'storage'; ids: readonly string[] },
   ): Promise<DomainTask[]> {
+    const board = 'actorId' in scope ? null : scope;
     const result = await port.query<{
       legacy_workspace_id: string; legacy_board_id: string; storage_id: string; legacy_task_id: string; parent_storage_id: string | null; title: string;
       detail_notes: unknown; description: string | null; status: DomainTask['status']; assignee_ids: string[];
@@ -377,23 +378,24 @@ export class DomainReadRepository {
         FROM projed_core.wbs_items item
        ${board ? 'WHERE item.tenant_id = $1::uuid AND item.project_id = $2::uuid' : `
          JOIN projed_core.projects project ON project.id=item.project_id AND project.tenant_id=item.tenant_id
-         JOIN projed_core.tenants tenant ON tenant.id=item.tenant_id`}
+         JOIN projed_core.tenants tenant ON tenant.id=item.tenant_id
+        WHERE $1::uuid = ANY(item.assignee_ids) AND item.status <> 'completed'`}
          ${!filter ? '' : filter.by === 'storage'
            ? 'AND item.id = ANY($3::uuid[])'
            : 'AND item.legacy_task_id = ANY($3::text[])'}
        ORDER BY ${board ? '' : 'tenant.sort_order NULLS LAST, tenant.created_at, tenant.id, project.sort_order NULLS LAST, project.created_at, project.id,'}
                 item.sort_order, item.created_at, item.id
-    `, !board ? [] : filter ? [board.tenantId, board.id, filter.ids] : [board.tenantId, board.id]);
+    `, 'actorId' in scope ? [scope.actorId] : filter ? [scope.tenantId, scope.id, filter.ids] : [scope.tenantId, scope.id]);
     // Load each RLS-protected relation once. A parent self-join and a
     // correlated tag aggregate amplify authorization work for every item.
     const parents = new Map(result.rows.map(row => [row.storage_id, row.legacy_task_id]));
     const missingParents = [...new Set(result.rows.flatMap(row =>
       row.parent_storage_id && !parents.has(row.parent_storage_id) ? [row.parent_storage_id] : []))];
-    if (board && missingParents.length) {
+    if (missingParents.length) {
       const rows = await port.query<{ id: string; legacy_task_id: string }>(`
         SELECT id::text, legacy_task_id FROM projed_core.wbs_items
-         WHERE tenant_id=$1::uuid AND project_id=$2::uuid AND id=ANY($3::uuid[])
-      `, [board.tenantId, board.id, missingParents]);
+         WHERE ${board ? 'tenant_id=$1::uuid AND project_id=$2::uuid AND id=ANY($3::uuid[])' : 'id=ANY($1::uuid[])'}
+      `, board ? [board.tenantId, board.id, missingParents] : [missingParents]);
       for (const row of rows.rows) parents.set(row.id, row.legacy_task_id);
     }
     const tags = new Map<string, string[]>();
