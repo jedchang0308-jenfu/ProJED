@@ -1,9 +1,11 @@
 import type { ActorQueryPort } from './actorTransaction.js';
 import type { CollaborationRole } from './domainRead.js';
 import { resolveBoard } from './domainRead.js';
+import { EXTERNAL_QUALIFICATION_VERSION } from './externalBoardInvites.js';
 import { KernelError } from './errors.js';
 
 export interface DomainBoardInvite {
+  withdrawalPending?: boolean;
   linkVersion?: number;
   external?: boolean;
   id: string;
@@ -84,10 +86,26 @@ export class CollaborationReadRepository {
              floor(extract(epoch FROM invite.created_at) * 1000)::bigint::text AS created_at_ms,
              floor(extract(epoch FROM invite.updated_at) * 1000)::bigint::text AS updated_at_ms
         FROM projed_core.board_invites invite
-       WHERE invite.tenant_id = $1::uuid AND invite.project_id = $2::uuid AND invite.status = 'pending'
+       WHERE invite.tenant_id = $1::uuid AND invite.project_id = $2::uuid AND (invite.status = 'pending' OR
+         (invite.status = 'accepted' AND invite.external_access_revoked_at IS NOT NULL AND invite.external_recipient_user_id IS NOT NULL))
        ORDER BY invite.created_at DESC, invite.id
     `, [board.tenantId, board.id]);
-    return result.rows.map(invite);
+    const pending = result.rows.filter(row => row.status === 'pending').map(invite);
+    if (pending.length === result.rows.length) return pending;
+    // Admission can mask a withdrawn request as INACTIVE. Only explicitly
+    // outstanding qualifications are actionable. Never infer from email.
+    const outstanding = await port.query<{ id: string }>(`
+      SELECT i.id::text AS id FROM projed_core.board_invites i
+       WHERE i.tenant_id=$1::uuid AND i.project_id=$2::uuid AND i.status='accepted'
+         AND i.external_access_revoked_at IS NOT NULL AND i.external_recipient_user_id IS NOT NULL
+         AND EXISTS (SELECT 1 FROM orgmaster_contract.read_projed_external_qualification_v1(
+           i.id::text,i.external_recipient_principal_id) q
+           WHERE q.contract_version=$3 AND q.request_id=i.id AND q.invitation_id=i.id::text
+             AND q.principal_id=i.external_recipient_principal_id AND q.board_id=i.project_id::text
+             AND q.status IN ('ACTIVE','PENDING'))
+    `, [board.tenantId, board.id, EXTERNAL_QUALIFICATION_VERSION]);
+    const ids = new Set(outstanding.rows.map(row => row.id));
+    return pending.concat(result.rows.filter(row => ids.has(row.id)).map(row => ({...invite(row), withdrawalPending:true})));
   }
 
   async listResourceRevisions(port: ActorQueryPort): Promise<DomainResourceRevision[]> {

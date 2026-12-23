@@ -1,5 +1,7 @@
 # ProJet Documentation Map
 
+- [DEV-151 任務](dev_task.md#acceptance-dev-151) · [ProJet 外部協作與看板驗收](specs/SPEC-151-external-acceptance.md) · [共同驗收規則](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#risk-based-acceptance)
+
 - [DEV-148 ProJet 主控](dev_task.md#dev-148-projet) · [更名計畫](specs/SPEC-148-projet-system-rename.md) · [跨專案交接](specs/DEV-148-handoffs.md)
 
 - [DEV-146 手機清單與心智圖](dev_task.md#dev-146-mobile-list-mindmap) · [SPEC-146 需求與驗收案例](specs/SPEC-146-mobile-list-mindmap.md)
