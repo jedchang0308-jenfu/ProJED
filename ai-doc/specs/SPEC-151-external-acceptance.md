@@ -52,3 +52,9 @@ ProJet 0070 的唯讀檢視 `projed_contract.v_external_withdrawal_receipts_v1` 
 首次 inspect 工作 projed-stg-migrate-vxgck 在帳本核對階段失敗。舊工作映像 sha256:a02a4e3886e2a3ce0d28370d47a9205a94a9514c9feefb2094b24c69cd8ffd77 與全 LF 候選有 55 份 SQL 換行差異。98481a48 與 90b61e15 的全 LF 映像均不得用於此庫的升級或回復。
 
 非正式建置先從同一提交匯出不含 db/migrations 的既有來源集合，再以 git -c core.autocrlf=true archive HEAD db/migrations 匯入空白建置目錄的 SQL 部分，遵循 .gitattributes。以舊工作映像的 binding.json 核對 71/71 檔案相符，0070 仍固定 LF。bind.mjs 以路徑排序後的 [路徑, SHA-256] 清單固定歷史輸入。不可更新既有帳本、放寬雜湊或套用到正式建置。候選及回復均須重建，重驗雙版本相容及線上 inspect 後再評估遷移。
+
+### DEV-151／Platform DEV-023 多看板首問 503
+
+Platform 774a91c、OrgMaster 743a88e、ProJet 18eb636b 加本次修正。沿雙庫聯測同時開啟 DEV023_CHECKED_REMOVAL、DEV023_JOINT_INVITE、DEV023_REQUIRE_CHECKED_INVOKE、DEV023_JOINT_DUTIES、DEV023_LOCK_QA。原版在 128 看板鎖測試後 verify-pg.ts:592 的 tasks.open.mine 回 503。隔離重播定位逐板讀取超過交易期限，guardedClientQuery 拋 TRANSACTION_USAGE_INVALID。診斷已移除。
+
+批次查原生可見工作區、看板及任務，沿用 RLS、排序及任務轉換，保留交易期限。收據 20261223T151403Z-4ceab68d 共 41 項通過，含原 200 後撤權 403、職掌、看板與邀請撤回。型別、AI 單元 36 項、資料庫邊界通過。僅為合成資料與本機整合，未驗雲端同因或真人客戶端。
