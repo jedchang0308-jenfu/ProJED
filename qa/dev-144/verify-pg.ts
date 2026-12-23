@@ -177,10 +177,49 @@ try {
     const fixture=join(root,'scripts','dev023-projed-integration.ts');
     assert.equal(realpathSync(fixture),fixture);
     const {runIntegration}=await import(pathToFileURL(fixture).href);
+    // Use the browser login store independently from the delegated AI sessions.
+    // Only the upstream identity and login intent are synthetic.
+    const nativeReader=async (identity:AiProof)=>{
+      const {PostgresAppSessionStore}=await import('../../server/postgresAppSessionStore.js');
+      const store=new PostgresAppSessionStore(database);
+      const hash=()=>sha256(Buffer.from(randomUUID()));
+      const tokenHash=hash(),stateHash=hash(),claimHash=hash(),entry='main';
+      await store.begin({entry,tokenHash,stateHash,publicOrigin:'https://projed.example.invalid',returnPath:'/',
+        codeVerifier:hash(),status:'pending',expiresAtMs:Date.now()+300000,oldSessionHash:null,
+        completedSessionHash:null,claimHash:null,rememberDevice:false});
+      await store.claim(tokenHash,stateHash,claimHash,Date.now());
+      const now=Date.now();
+      const established=await store.complete({entry,tokenHash,stateHash,claimHash,sessionTokenHash:hash(),contextId:randomUUID(),
+        nowMs:now,identity:{...identity.principal,principalKind:identity.principal.employeeId===null?'personal':'employee',
+          googleSubject:'synthetic-google-a',mappingRevision:'12',authEpoch:identity.authEpoch,
+          authenticatedAtMs:Date.parse(identity.authentication.authenticatedAt),revokedBeforeMs:null,
+          issuedAtMs:now-1000,expiresAtMs:now+60000,currentStateExpiresAtMs:now+10000,sourceSessionExpiresAtMs:now+3600000,
+          contractVersion:'jenfu.sso-handoff.v4',issuer:'https://platform.example.test/api/sso',audience:'projed',manifestSha256:'a'.repeat(64)}});
+      return async (workspaceId?:string,boardId?:string)=>{
+        const current=await store.readSession(established.tokenHash);
+        assert(current && current.revokedAtMs===null);
+        assert.equal(current.identity.principalId,identity.principal.principalId);
+        assert.equal(current.identity.employeeId,identity.principal.employeeId);
+        const native={...current.identity,entry:current.entry,contextId:current.contextId,sessionTokenHash:current.tokenHash,
+          accountGuardRevision:current.accountGuardRevision,localUserId:current.localUserId,expiresAtMs:current.expiresAtMs};
+        return runActorTransaction(database,config,native,async port=>{
+          if(workspaceId && boardId)return reader.listTasks(port,workspaceId,boardId);
+          const workspaces=await reader.listWorkspaces(port);
+          return workspaces.flatMap(w=>w.boards.map(board=>({...board,workspaceId:w.id})));
+        },{readOnly:true});
+      };
+    };
+
     const integrate=async (identity:AiProof)=>{
       try {
-        await runIntegration({call,proof:identity,setExchange:(handler:Exchange)=>{integratedExchange=handler;}});
+        const nativeRead=await nativeReader(identity);
+        const compared=await runIntegration({call,proof:identity,nativeRead,setExchange:(handler:Exchange)=>{integratedExchange=handler;}});
         assert.equal(typeof integratedExchange,'function');
+        const employee=identity.principal.employeeId!==null;
+        const clients=['codex','antigravity','muse'];
+        const windows=employee?['finite','persistent']:['finite'];
+        assert.deepEqual(compared,windows.flatMap(window=>clients.map(tool=>tool+'-'+window)));
+        checks.push(...compared.map((name:string)=>'native-board-task-parity-'+(employee?'employee-':'external-')+name));
       } finally { integratedExchange=undefined; }
     };
     await integrate(proof('a'));
@@ -213,6 +252,13 @@ try {
       assert.ok(shared.body.data.some(task=>task.id==='ai-own'));
       await admin.query('UPDATE projed_core.board_invites SET external_access_revoked_at=clock_timestamp() WHERE id=$1',[invite]);
       assert.equal((await call('invoke',list,await enroll(personal()))).status,404);
+      const afterWithdrawal=await nativeReader(personal());
+      const nativeBoards=await afterWithdrawal() as Array<{workspaceId:string;id:string}>;
+      assert.deepEqual(nativeBoards.map(board=>[board.workspaceId,board.id]),[['ws-a','board-a']]);
+      const aiBoards=await call('invoke',{operation:'boards.list',input:{}},await enroll(personal()));
+      assert.equal(aiBoards.status,200);
+      assert.deepEqual(aiBoards.body.data,JSON.parse(JSON.stringify(nativeBoards)));
+      checks.push('native-external-withdrawal-fresh-sessions-retain-only-own-board');
       checks.push('platform-projed-external-signed-integration-and-local-invite-revocation');
     } finally {
       externalFixture=false;
