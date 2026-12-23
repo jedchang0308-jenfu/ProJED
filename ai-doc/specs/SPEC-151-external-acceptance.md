@@ -27,3 +27,9 @@ ProJet 0070 的唯讀檢視 `projed_contract.v_external_withdrawal_receipts_v1` 
 在 ProJet 專案根目錄設定 DEV023_PLATFORM_QA_ROOT 和 DEV023_ORGMASTER_QA_ROOT 為對應工作樹絕對路徑，執行 `npm run verify:dev-144:shared`。測試使用獨立的本機 PostgreSQL 與 12123 連接埠。依序建立 ProJet 71 筆基線、套用並重播第 72 筆、套用 OrgMaster 144。原生簽章 HTTP 通知由 OrgMaster 接收，直接查同庫檢視。其他邀請、撤權未提交及回滾後均須 409，缺少讀取權須 503，資格與版本維持不變。提交後通知及重送須 200 且只生效一次。
 
 本案以合成邀請及交易直接控制收據提交時間。原生移除、三工具與舊連線拒絕另跑 DEV023_JOINT_INVITE 及逆序案例。尚須確認實際環境角色和發布前後版本。
+
+### DEV-023 A7｜撤權成功回應遺失
+
+配對 Platform 9f6b0e81、OrgMaster d7520fc。上述同庫測試預設載入 OrgMaster 123 及 144。另設 DEV023_STAGING_WITHDRAWAL_QA=1，改用 STG 013 的查回函式與 015 的撤權保護，兩路各 11 項通過。STG SQL 僅在本機測試指定內文，未套用雲端。
+
+取消 STG 旗標，設 DEV023_REQUIRE_CHECKED_INVOKE=1、DEV023_JOINT_INVITE=1，以 DEV023_REVERSE_WITHDRAWAL=0 與 1 分別執行 npm run verify:dev-144:pg。雙庫正常及逆序各 33 項通過，收據目錄分別為 20261223T122807Z-6cb7fa69、20261223T122629Z-5bf0dfe8。實際移除成員後，捨棄 OrgMaster 成功回應。舊 AI 連線 401，舊網頁工作階段已撤銷，新連線讀取看板 404。用原通知查回兩次取得相同收據，錯誤 Google 身分回傳未知。查回期間未重送，另行重送驗冪等。測試直接呼叫原生服務，未驗背景排程或真人 AI 客戶端。

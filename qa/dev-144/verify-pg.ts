@@ -352,7 +352,7 @@ try {
         assert.match(execFileSync('git',['-C',org,'remote','get-url','origin'],{encoding:'utf8'}).trim(),
           /^(?:https:\/\/github\.com\/|git@github\.com:)jedchang0308-jenfu\/OrgMaster(?:\.git)?$/i);
         const {withExternalDecision}=await import(pathToFileURL(join(org,'scripts/lib/dev075-joint-external.mjs')).href);
-        const {createExternalInvitationPublisher}=await import('../../server/externalBoardInvites.js');
+        const {createExternalInvitationServices}=await import('../../server/externalBoardInvites.js');
         assert.match(config.binding.databaseName,/^dev139_s3_[a-f0-9]{32}$/);
         const receiptSecret=randomUUID();
         await admin.query(`CREATE ROLE joint_receipt_reader LOGIN PASSWORD '${receiptSecret}';
@@ -408,13 +408,25 @@ try {
           assert.ok(request && request.requestId===requestId);
           assert.equal(decision.origin,'http://localhost:12123');
           const statuses:number[]=[];
-          const publish=createExternalInvitationPublisher(async()=>{throw Error('No cloud identity in local QA');},async(url,init)=>{
-            const response=await fetch(url,init);
-            statuses.push(response.status);
-            return response;
-          },{
+          const readStatuses:number[]=[];
+          let loseResponse=false;
+          const {publishExternalInvitation:publish,readExternalInvitationPublication:readReceipt}=createExternalInvitationServices({
             PORTAL_AI_ENVIRONMENT:'local',PROJET_EXTERNAL_INVITATION_ORIGIN:decision.origin,
             JENFU_AI_LOCAL_WORKLOAD_PRIVATE_KEY:privateKey,
+          },async(url,init)=>{
+            assert.equal(new URL(String(url)).origin,decision.origin);
+            const response=await fetch(url,init);
+            if(new URL(String(url)).pathname.endsWith('/readback')){
+              readStatuses.push(response.status);
+              return response;
+            }
+            statuses.push(response.status);
+            if(loseResponse && response.ok){
+              loseResponse=false;
+              await response.body?.cancel();
+              throw Error('response lost after withdrawal commit');
+            }
+            return response;
           });
           const verifyProjection=async(status:string)=>{
             const row=await decision.read(requestId);
@@ -425,8 +437,10 @@ try {
             assert.deepEqual(projected.rows,[row]);
           };
           const acceptJoint=()=>runActorTransaction(database,config,user,port=>collaboration.acceptInvite(port,undefined,user,requestId));
-          await publish({action:'submit',...request});
-          await publish({action:'bind',requestId,principalId,googleSubject});
+          const submission={action:'submit' as const,...request};
+          const binding={action:'bind' as const,requestId,principalId,googleSubject};
+          await publish(submission);
+          await publish(binding);
           await verifyProjection('PENDING');
           await assert.rejects(acceptJoint(),{code:'EXTERNAL_APPROVAL_PENDING'});
           const revision=(await decision.read(requestId)).revision;
@@ -461,7 +475,23 @@ try {
           await verifyProjection('ACTIVE');
           assert.deepEqual(await oldAccess(),{ai:401,nativeRevoked:true});
           assert.equal((await call('invoke',list,await enroll(person))).status,404);
-          await publish({action:'withdraw',requestId});
+          const withdrawal={action:'withdraw' as const,requestId};
+          assert.equal(await readReceipt(withdrawal),'unknown');
+          loseResponse=true;
+          await assert.rejects(publish(withdrawal),{code:'IDENTITY_STATE_UNAVAILABLE'});
+          assert.equal(loseResponse,false);
+          assert.deepEqual(await oldAccess(),{ai:401,nativeRevoked:true});
+          const ack=await readReceipt(withdrawal);
+          assert.ok(ack!=='unknown' && ack.state==='confirmed' && ack.evidenceKind==='irreversible_withdrawal');
+          assert.deepEqual(await readReceipt(withdrawal),ack);
+          assert.equal(await readReceipt({...binding,googleSubject:'wrong-subject'}),'unknown');
+          for(const item of [submission,binding]){
+            const original=await readReceipt(item);
+            assert.ok(original!=='unknown' && original.state==='confirmed',item.action);
+          }
+          assert.deepEqual(readStatuses,[200,200,200,200,200,200]);
+          assert.deepEqual(statuses,reversed?[200,200,409,200]:[200,200,200]);
+          checks.push('lost-withdrawal-response-original-receipts-no-republish-old-sessions-denied');
           await verifyProjection('WITHDRAWN');
           assert.deepEqual(await oldAccess(),{ai:401,nativeRevoked:true});
           assert.equal((await call('invoke',list,await enroll(person))).status,404);
