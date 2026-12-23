@@ -46,3 +46,9 @@ ProJet 0070 的唯讀檢視 `projed_contract.v_external_withdrawal_receipts_v1` 
 4. 空庫首次安裝仍須先有指定角色及 STG 標記，僅在兩個應用 schema 都不存在且已具初始建置權時走首次流程。看到 seal-required 後由既有基礎設施流程收回權限，inspect 通過才可啟用。CI 的本機角色與資料庫僅供演練，不是 Cloud SQL 操作指令。
 
 隔離 CI 51340946753 已驗同一程序在 71 及 72 筆的健康與匿名拒絕、缺少角色、授權遺失、越權及重啟。未套用雲端或正式資料庫。
+
+#### STG 歷史 SQL 來源綁定
+
+首次 inspect 工作 projed-stg-migrate-vxgck 在帳本核對階段失敗。舊工作映像 sha256:a02a4e3886e2a3ce0d28370d47a9205a94a9514c9feefb2094b24c69cd8ffd77 與全 LF 候選有 55 份 SQL 換行差異。98481a48 與 90b61e15 的全 LF 映像均不得用於此庫的升級或回復。
+
+非正式建置先從同一提交匯出不含 db/migrations 的既有來源集合，再以 git -c core.autocrlf=true archive HEAD db/migrations 匯入空白建置目錄的 SQL 部分，遵循 .gitattributes。以舊工作映像的 binding.json 核對 71/71 檔案相符，0070 仍固定 LF。bind.mjs 以路徑排序後的 [路徑, SHA-256] 清單固定歷史輸入。不可更新既有帳本、放寬雜湊或套用到正式建置。候選及回復均須重建，重驗雙版本相容及線上 inspect 後再評估遷移。

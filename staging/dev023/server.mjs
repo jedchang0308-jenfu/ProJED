@@ -55,7 +55,7 @@ async function verifyLedger(client,phase){
   assert.equal(guard.can_create,phase==='bootstrap-result','STG_OWNER_NOT_SEALED');
   const ledger=await client.query('SELECT version,checksum FROM projed_core.schema_migrations ORDER BY version COLLATE "C"');
   assert(ledger.rowCount===72||((phase==='before'||phase==='inspect')&&ledger.rowCount===71),'STG_LEDGER_LENGTH');
-  assert.deepEqual(ledger.rows,expected.slice(0,ledger.rowCount).toSorted((a,b)=>a.version<b.version?-1:1));
+  assert.deepEqual(ledger.rows,expected.slice(0,ledger.rowCount).toSorted((a,b)=>a.version<b.version?-1:1),'STG_LEDGER_CONTENT_MISMATCH');
   const view='projed_contract.v_external_withdrawal_receipts_v1';
   const receipt=await client.query(`SELECT c.relkind='v' AND c.relowner=current_user::regrole
       AND 'security_barrier=true'=ANY(c.reloptions)

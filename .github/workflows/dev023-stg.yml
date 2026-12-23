@@ -28,7 +28,9 @@ jobs:
       - name: Build isolated STG source and exercise managed kernel
         run: |
           target=$(mktemp -d "$RUNNER_TEMP/stg.XXXXXX")
-          git archive HEAD .dockerignore package.json package-lock.json index.html vite.config.js 'tsconfig*.json' quick-task src public server shared vendor config/dev-139/s3-managed.profile.json db/migrations scripts staging/dev023 | tar -x -C "$target"
+          git archive HEAD .dockerignore package.json package-lock.json index.html vite.config.js 'tsconfig*.json' quick-task src public server shared vendor config/dev-139/s3-managed.profile.json scripts staging/dev023 | tar -x -C "$target"
+          # Reproduce the original STG SQL export. Explicit eol=lf attributes still win.
+          git -c core.autocrlf=true archive HEAD db/migrations | tar -x -C "$target"
           cd "$target"
           npm ci --no-audit --no-fund --ignore-scripts
           DEV139_PROFILE=config/dev-139/s3-managed.profile.json npm run check:db-boundary

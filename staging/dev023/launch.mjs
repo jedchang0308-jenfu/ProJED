@@ -26,7 +26,7 @@ try{
     (job?process.env.CLOUD_RUN_JOB!=='projed-stg-migrate':process.env.K_SERVICE!=='projed-stg'))throw Error('Target mismatch');
  proxy=spawn('/cloud-sql-proxy',['--private-ip','--auto-iam-authn','--address=127.0.0.1','--port=5432',binding.cloudSqlInstance],{stdio:'inherit'});
  proxy.once('exit',()=>void stop(1));
- process.once('SIGTERM',()=>void stop(0));
+ process.once('SIGTERM',()=>void stop(job?1:0));
  for(let i=0;i<100;i++){
   const ready=await new Promise(resolve=>{
    const socket=createConnection(5432,'127.0.0.1');
@@ -46,6 +46,6 @@ try{
   await stop(0);
  }else ({http}=await start());
 }catch(error){
- console.error('STG failed',error.code??error.name,error.stack?.split('\n')[1]?.trim());
+ console.error('STG failed',error.code??error.name,(/^STG_[A-Z_]+$/.test(error.message)?error.message:error.stack?.split('\n').find(line=>line.trim().startsWith('at '))?.trim()));
  await stop(1);
 }
