@@ -16,6 +16,7 @@ await init.query('REVOKE CONNECT ON DATABASE jenfu_dev FROM PUBLIC');
 await init.query('CREATE DATABASE jenfu_stg');
 await init.query('REVOKE CONNECT ON DATABASE jenfu_stg FROM PUBLIC');
 await init.query('CREATE ROLE cloudsqliamserviceaccount NOLOGIN');
+await init.query('CREATE ROLE jenfu_orgmaster_migrator NOLOGIN');
 const runtime='dev023-stg-projed-runtime@jenfu-platform-nonprod.iam';
 const migrator='dev023-stg-projed-migrator@jenfu-platform-nonprod.iam';
 for(const user of [runtime,migrator])await init.query('CREATE ROLE "' + user + '" LOGIN IN ROLE cloudsqliamserviceaccount');
@@ -32,8 +33,9 @@ try {
     const sql=readFileSync(path,'utf8');
     return {version,sql,checksum:createHash('sha256').update(sql).digest('hex')};
   });
-  assert.equal(migrations.length,71);
-  assert.equal(migrations.at(-1).checksum,'e31457f7a1aa30bd525d4699fc77f703b0e98c66a49d13ddbf895f936420dfb3');
+  assert.equal(migrations.length,72);
+  assert.equal(migrations.at(-2).checksum,'e31457f7a1aa30bd525d4699fc77f703b0e98c66a49d13ddbf895f936420dfb3');
+  assert.equal(migrations.at(-1).checksum,'bb11c5e0673bd69f12eefadc37d4c71017a98023e85ef30a11fc8fb79dbd04f7');
   for(let round=0;round<2;round++){
     await db.query('SET SESSION AUTHORIZATION "' + migrator + '"');
     await db.query('SET ROLE projed_migrator_disposable');
@@ -44,12 +46,18 @@ try {
     await db.query(readFileSync('staging/dev023/seal.sql','utf8'));
     await db.query(bootstrap);
   }
+  await db.query('SET ROLE jenfu_orgmaster_migrator');
+  const receipts=await db.query('SELECT * FROM projed_contract.v_external_withdrawal_receipts_v1');
+  assert.deepEqual(receipts.fields.map(field=>field.name),['request_id']);
+  assert.equal(receipts.rowCount,0);
+  await db.query('RESET ROLE');
+  assert.equal((await db.query("SELECT has_table_privilege('projed_runtime_disposable','projed_contract.v_external_withdrawal_receipts_v1','SELECT') AS allowed")).rows[0].allowed,false);
   await db.query('SET SESSION AUTHORIZATION "' + runtime + '"');
   await db.query('SET ROLE projed_runtime_disposable');
-  assert.equal((await db.query('SELECT version FROM projed_core.schema_migrations')).rowCount,71);
+  assert.equal((await db.query('SELECT version FROM projed_core.schema_migrations')).rowCount,72);
   assert.equal((await db.query("SELECT has_database_privilege(current_user,current_database(),'CREATE') AS allowed")).rows[0].allowed,false);
   await assert.rejects(db.query('SET ROLE projed_owner_disposable'),{code:'42501'});
-  console.log('PASS STG bootstrap, 71 migrations, sealed replay, runtime and isolation');
+  console.log('PASS STG bootstrap, 72 migrations, sealed replay, runtime and isolation');
 }finally {await db.end();}
 
 const creds={host:'127.0.0.1',database:'jenfu_stg',port,password:'isolated-ci-only'};

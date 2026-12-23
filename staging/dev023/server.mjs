@@ -31,7 +31,7 @@ const migrations=config.profile.migrations.map(({version,path})=>{
  assert.equal(checksum,binding.migrationSha256[path]);
  return {version,sql,checksum};
 });
-assert.equal(migrations.length,71);
+assert.equal(migrations.length,72);
 const expected=migrations.map(({version,checksum})=>({version,checksum}));
 
 export async function migrate(client){
