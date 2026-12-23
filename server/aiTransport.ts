@@ -49,7 +49,13 @@ export function createAiTransport(env: NodeJS.ProcessEnv,origin:string) {
       const authorization=local ? 'JenfuLocal '+signLocalAiRequest({privateKey:textKey(env.JENFU_AI_LOCAL_WORKLOAD_PRIVATE_KEY),subject:'projed',audience:platformOrigin,method:'POST',url,body:raw})
         : 'Bearer '+await tokenProvider!(platformOrigin);
       const response=await fetch(url,{method:'POST',headers:{authorization,'content-type':'application/json','x-request-id':randomUUID()},body:raw,redirect:'error',signal:AbortSignal.timeout(5000)});
-      if(!response.ok)throw new AiError(response.status===401?'unauthenticated':'source_unavailable',response.status===401?401:503);
+      if(!response.ok){
+        // Only an explicit rejection from the handoff endpoint is an authentication failure.
+        const failure=response.status===400 ? await response.json().catch(()=>null) as {contractVersion?:unknown;error?:{code?:unknown}}|null : null;
+        if(response.status===401 || (failure?.contractVersion===AI_CONTRACT && failure?.error?.code==='invalid_grant'))
+          throw new AiError('unauthenticated',401);
+        throw new AiError('source_unavailable',503);
+      }
       const chunks:Uint8Array[]=[];let size=0;
       if(!response.body)throw new AiError('source_unavailable',503);
       for await(const chunk of response.body){size+=chunk.byteLength;if(size>32768)throw new AiError('source_unavailable',503);chunks.push(chunk);}
