@@ -9,7 +9,7 @@ import {loadRuntimeConfig,sha256} from '../../server/config.js';
 import {RuntimeDatabase} from '../../server/db.js';
 import {verifySnapshotBatch} from './verify-snapshot-batch.js';
 import {AiSessions,type AiProof} from '../../server/aiSessions.js';
-import {publishAiTestPrincipals} from '../dev-139/s2/principalStateFixture.js';
+import {publishAiTestPrincipals,publishSyntheticPrincipalState} from '../dev-139/s2/principalStateFixture.js';
 import {AI_CONTRACT} from '../../server/aiContract.js';
 import {createAiTransport} from '../../server/aiTransport.js';
 import {createKernelHttpServer} from '../../server/http.js';
@@ -25,6 +25,7 @@ const expected=config.profile.migrations.map(m=>({version:m.version,checksum:sha
 const origin='http://127.0.0.1:12024';const checks:string[]=[];
 let nativeResolutions=0;
 let externalFixture=false;
+let jointPrincipal:string|undefined;
 async function admissionDiagnostic<T>(stage:string,run:()=>Promise<T>):Promise<T>{
  try{return await run();}catch(error){
   const safe=error as {code?:unknown;httpStatus?:unknown;cause?:{code?:unknown}};
@@ -39,7 +40,7 @@ class DiagnosticAiSessions extends AiSessions{
 const sessions=new DiagnosticAiSessions(database,origin,async(client,proof)=>{
   nativeResolutions++;
   const who=proof.principal.identitySubject==='firebase-a'?'a':proof.principal.identitySubject==='firebase-b'?'b':null;
-  if(!who||proof.principal.principalId!==`principal:${who}`)throw Error('Fixture mapping mismatch');
+  if(!who||proof.principal.principalId!==(who==='a' && jointPrincipal?jointPrincipal:`principal:${who}`))throw Error('Fixture mapping mismatch');
   const personal=externalFixture && who==='a';
   assert.equal(proof.principal.employeeId,personal?null:`employee-${who}`);
   const mapped=await resolveGoogleMappingInTransaction(client,{...proof.principal,googleSubject:`synthetic-google-${who}`,mappingRevision:'12'});
@@ -222,16 +223,16 @@ try {
       return Object.assign(read,{actor,session:()=>store.readSession(established.tokenHash),hash:established.tokenHash});
     };
 
-    const integrate=async (identity:AiProof)=>{
+    const integrate=async (identity:AiProof,approvedPrincipalId?:string)=>{
       try {
         const nativeRead=await nativeReader(identity);
-        const compared=await runIntegration({call,proof:identity,nativeRead,setExchange:(handler:Exchange)=>{integratedExchange=handler;}});
+        const compared=await runIntegration({call,proof:identity,approvedPrincipalId,nativeRead,setExchange:(handler:Exchange)=>{integratedExchange=handler;}});
         assert.equal(typeof integratedExchange,'function');
         const employee=identity.principal.employeeId!==null;
         const clients=['codex','antigravity','muse'];
         const windows=employee?['finite','persistent']:['finite'];
         assert.deepEqual(compared,windows.flatMap(window=>clients.map(tool=>tool+'-'+window)));
-        checks.push(...compared.map((name:string)=>'native-board-task-parity-'+(employee?'employee-':'external-')+name));
+        checks.push(...compared.map((name:string)=>(approvedPrincipalId?'approved-':'')+'native-board-task-parity-'+(employee?'employee-':'external-')+name));
       } finally { integratedExchange=undefined; }
     };
     await integrate(proof('a'));
@@ -346,6 +347,81 @@ try {
       await admin.query('DELETE FROM projed_core.board_invites WHERE id=$1',[pending.id]);
       await admin.query('DROP TABLE orgmaster_contract.fixture_reinvite');
       checks.push('native-reinvite-inbox-pending-wrong-subject-approved-accept-relogin-parity-no-old-revival');
+      if(process.env.DEV023_JOINT_INVITE==='1'){
+        const org=realpathSync(process.env.DEV023_ORGMASTER_QA_ROOT!);
+        assert.match(execFileSync('git',['-C',org,'remote','get-url','origin'],{encoding:'utf8'}).trim(),
+          /^(?:https:\/\/github\.com\/|git@github\.com:)jedchang0308-jenfu\/OrgMaster(?:\.git)?$/i);
+        const {withExternalDecision}=await import(pathToFileURL(join(org,'scripts/lib/dev075-joint-external.mjs')).href);
+        const {createExternalInvitationPublisher}=await import('../../server/externalBoardInvites.js');
+        await withExternalDecision(root,async (decision:{
+          principalId:string;googleSubject:string;notify:(value:unknown)=>Promise<{revision:number}>;
+          approve:(id:string,revision:number)=>Promise<void>;read:(id:string)=>Promise<Record<string,unknown>>;
+        })=>{
+          const {principalId,googleSubject}=decision;
+          assert.equal(googleSubject,'synthetic-google-a');
+          const person=personal();
+          person.principal.principalId=principalId;
+          jointPrincipal=principalId;
+          const now=Date.now();
+          await publishSyntheticPrincipalState(config,{...person.principal,contractVersion:'jenfu.sso-handoff.v4',
+            manifestSha256:'a'.repeat(64),issuer:'https://platform.example.test/api/sso',audience:'projed',
+            principalKind:'personal',employeeId:null,googleSubject,mappingRevision:'12',authEpoch:1,authenticatedAtMs:now-60000,
+            revokedBeforeMs:null,sourceSessionExpiresAtMs:now+3600000,issuedAtMs:now,expiresAtMs:now+60000,currentStateExpiresAtMs:now+10000});
+          await admin.query(`DROP FUNCTION orgmaster_contract.read_projed_external_qualification_v1(text,text);
+            CREATE TABLE orgmaster_contract.joint_snapshot(contract_version text,request_id uuid,invitation_id text,
+              principal_id text,google_subject text,board_id text,role text,status text,revision bigint,expires_at timestamptz);
+            CREATE FUNCTION orgmaster_contract.read_projed_external_qualification_v1(text,text)
+              RETURNS SETOF orgmaster_contract.joint_snapshot LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
+              SELECT * FROM orgmaster_contract.joint_snapshot WHERE invitation_id=$1 AND principal_id=$2 $$;
+            REVOKE ALL ON FUNCTION orgmaster_contract.read_projed_external_qualification_v1(text,text) FROM PUBLIC;
+            GRANT EXECUTE ON FUNCTION orgmaster_contract.read_projed_external_qualification_v1(text,text) TO projed_runtime_disposable;`);
+          const created=await runActorTransaction(database,config,owner,port=>collaboration.createInvite(port,'ws-b','board-shared',{
+            email:'a@example.invalid',external:true,defaultRole:'member',tokenHash:sha256(Buffer.from(randomUUID())),expiresAt:now+3600000}));
+          const requestId=created.id;
+          const user=await (await nativeReader(person)).actor();
+          const request=await runActorTransaction(database,config,user,port=>
+            collaboration.externalInvitationForRecipient(port,undefined,user,requestId));
+          assert.ok(request && request.requestId===requestId);
+          const decisions:{revision:number}[]=[];
+          const publish=createExternalInvitationPublisher(async()=>'isolated',async(url,options)=>{
+            assert.equal(new URL(String(url)).pathname,'/api/internal/projed-external-requests/v1');
+            decisions.push(await decision.notify(JSON.parse(String(options?.body))));
+            return new Response(null,{status:204});
+          });
+          const sync=async(status:string)=>{
+            const row=await decision.read(requestId);
+            assert.equal(row.status,status);
+            assert.equal(row.principal_id,user.principalId);
+            assert.equal(row.request_id,requestId);
+            await admin.query('TRUNCATE orgmaster_contract.joint_snapshot');
+            await admin.query('INSERT INTO orgmaster_contract.joint_snapshot SELECT * FROM json_populate_record(NULL::orgmaster_contract.joint_snapshot,$1)',[JSON.stringify(row)]);
+          };
+          const acceptJoint=()=>runActorTransaction(database,config,user,port=>collaboration.acceptInvite(port,undefined,user,requestId));
+          await publish({action:'submit',...request});
+          await publish({action:'bind',requestId,principalId,googleSubject});
+          await sync('PENDING');
+          await assert.rejects(acceptJoint(),{code:'EXTERNAL_APPROVAL_PENDING'});
+          await decision.approve(requestId,decisions[1]!.revision);
+          await sync('ACTIVE');
+          assert.equal((await call('invoke',list,await enroll(person))).status,404);
+          assert.equal((await acceptJoint()).status,'accepted');
+          await integrate(person,principalId);
+          const native=await nativeReader(person);
+          const session=await enroll(person);
+          const result=await call('invoke',list,session);
+          assert.equal(result.status,200);
+          assert.ok(result.body.data.some(task=>task.id==='ai-own'));
+          assert.deepEqual(result.body.data,JSON.parse(JSON.stringify(await native('ws-b','board-shared'))));
+          assert.deepEqual(await runActorTransaction(database,config,owner,port=>
+            collaboration.removeBoardMember(port,'ws-b','board-shared',a)),[requestId]);
+          await publish({action:'withdraw',requestId});
+          await sync('WITHDRAWN');
+          assert.equal((await call('invoke',list,session)).status,401);
+          assert.equal((await call('invoke',list,await enroll(person))).status,404);
+          jointPrincipal=undefined;
+          checks.push('joint-orgmaster-native-decision-same-invite-accept-ai-parity-withdrawal');
+        });
+      }
       checks.push('platform-projed-external-signed-integration-and-local-invite-revocation');
     } finally {
       externalFixture=false;
