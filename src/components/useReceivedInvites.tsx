@@ -9,7 +9,7 @@ import { SystemNoticeDetailsDialog } from './SystemNoticeDetailsDialog'
 import { ChevronRight, Mail } from 'lucide-react'
 
 type Invitation = {created:string;id:string; sender:string|null; title:string|null; external:boolean; role:string; expires:string}
-type Result = {message?:string|null;status:string; workspaceId:string; boardId:string}
+type Result = {recipientEmail?:string;message?:string|null;status:string; workspaceId:string; boardId:string}
 type Guard = {accountId:string; contextId:string}
 
 export const InvitationContext = createContext<ReturnType<typeof useReceivedInvites>|null>(null)
@@ -176,9 +176,10 @@ export function useReceivedInvites() {
       {!active || (letter && letter.status!=='pending') ? <p>這封邀請已處理或失效。</p> :
         detailError ? <p>無法讀取邀請，請確認帳號或稍後重試。</p> : !letter ? <p>正在讀取邀請…</p> : <>
         <p className="break-words"><b>{selected.sender || 'ProJet 使用者'}</b> 邀請您以「{selected.role==='admin'?'系統管理員':selected.role==='project_manager'?'專案負責人':selected.role==='viewer'?'檢視者':'成員'}」身分加入看板。</p>
+        {letter.recipientEmail && <p className="mt-2 break-words text-sm">受邀帳號已確認：<bdi>{letter.recipientEmail}</bdi></p>}
         {letter.message && <p data-invitation-letter className="my-4 whitespace-pre-wrap break-words rounded-lg bg-slate-50 p-4 text-base leading-7 text-slate-800" dir="auto">{letter.message}</p>}
         <p className="mt-4 text-xs text-slate-500">有效期限 {new Date(Number(selected.expires)).toLocaleString('zh-TW')}</p>
-        {selected.external && <p className="mt-2 text-amber-800">{waiting.includes(selected.id)?'等待 OrgMaster 核准':'外部協作須經 OrgMaster 核准。'}</p>}
+        {selected.external && <p className="mt-2 text-amber-800">{waiting.includes(selected.id)?'已確認接受意願，等待 OrgMaster 核准。核准後請回到這封邀請加入看板。':'請按「接受邀請」。本人接受且 OrgMaster 核准後才能加入。'}</p>}
         {feedback}
         <div className="mt-5 flex justify-end gap-3 border-t border-slate-100 pt-4">
           <button type="button" disabled={busy} className="min-h-11 rounded-md border border-slate-200 px-5" onClick={()=>act(selected.id,true)}>婉拒</button>

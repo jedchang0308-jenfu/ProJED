@@ -1,0 +1,17 @@
+# DEV-151｜ProJet 外部協作與看板驗收
+
+2026-12-23 · [Platform DEV-026 分工與相依](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-026-risk-based-acceptance.md#sequence)／[共同規則](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#risk-based-acceptance)。規劃已核定，本任務實作與驗收待辦。
+
+**責任**　ProJet 管原生邀請、成員、看板、任務與 AI 交易。依 [SPEC-139](SPEC-139-projed-jenfu-platform-onboarding.md)、[外部邀請判定](../../server/externalBoardInvites.ts)、[裝置效期](SPEC-143-projed-remembered-device-session.md) 及 [DEV-144 隔離驗證](../../qa/dev-144/verify-pg.ts)。既有識別 `projed` 不變。
+
+## P0 · 先驗原生，再驗本人 AI
+
+1. 與 Platform 入口準備並行，建立可重置工作區、受邀看板 A、未授權看板 B、不同工作區 C。放入能逐筆核對的合成任務、成員與附件。一般員工和外部受邀者在 A 有同等檢視能力，另備可編輯者及錯人。原生建立後重開驗 ID、內容和版本。
+2. 接 OrgMaster DEV-075。由有邀請權者送出 A 邀請，OrgMaster 確認人、範圍、角色與期限後核准，受邀本人登入並接受。只讀者能查 A，不能寫入。合格編輯者修改一次後重新載入，核對只有一次有效結果。
+3. 未核准、已拒、撤回、到期、錯 Google 身分、跨工作區與停用者須拒絕。從收件匣、舊連結、Main／Quick、原生 API 與 AI 重送，不能取得 B／C 的名稱、ID、成員、附件或工具資訊。撤權後舊會話及更新憑證不得恢復，其他獨立授權仍有效。
+4. STG 真正外部入口合規可用後，驗 IAP 或等效入口、服務狀態、SSO 回程與原生資格分界。正確回呼能登入並讀 A，錯回呼拒絕。用原生清單對照 [Platform DEV-023 六格](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-026-risk-based-acceptance.md#a1)，確認隔日恢復及改權後拒絕。外部 Google 核身或管理員建立空看板均不足以通過。
+
+## P1–P2 · 自動化與發布
+
+- P1 接 [AI 請求入口](../../server/aiHttp.ts)，依原分母驗 0、1、多看板的並行建連、舊工作、回應遺失後查回、撤權與重登。只能在隔離環境注入逾時。限時入口曾在建置時更換服務名、網址、同源健康檢查。先區分執行設定與編譯輸入，保留精確服務及回呼核對。重建時逐一補驗差異、裝置及冷啟動，不得拿私站版當正式來源。
+- P2 回報邀請狀態、資格版本、實際可見集合與拒絕結果，驗錯回呼、舊分頁及測後入口回收。依 [SPEC-142](SPEC-142-projed-production-data-migration.md) 及現行站點流程確認遷移、相容讀取與回復。未解的跨網域准入阻擋真正外部切片。
