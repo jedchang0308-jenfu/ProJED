@@ -803,7 +803,7 @@ async (page) => {
     const privateTitle = 'Private task created in browser';
     const saveThroughUi = async (path, method, action) => {
       const [response] = await Promise.all([
-        page.waitForResponse(reply => new URL(reply.url()).pathname === path && reply.request().method() === method),
+        page.waitForResponse(reply => new URL(reply.url()).pathname === path && reply.request().method() === method).catch(error => { throw new Error("No matching response for " + method + " " + path, { cause: error }); }),
         action(),
       ]);
       assert(response.ok(), 'normal HTTP operation failed', { path, method, status: response.status() });
