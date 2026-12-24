@@ -477,3 +477,15 @@ test('release notice owner validates before writing and refuses stale generation
   await assert.rejects(changeNotice(client,release,schedule),/NOTICE_CONFLICT/);
   assert.equal(calls,1);
 });
+
+import {maintenanceReader} from '../../../scripts/plan-dev139-maintenance.mjs';
+test('read failures stop planning without leaking credentials or replaying', async () => {
+  for(const status of [401,403,404,503]) {
+    let calls=0;
+    const read=maintenanceReader('hidden',async()=>{ calls++; return new Response('hidden',{status}); });
+    await assert.rejects(read('/jobs/hidden'),e=>e.message.includes('job GET HTTP '+status)&&!e.message.includes('hidden'));
+    assert.equal(calls,1);
+    if(status===404) assert.equal(await read('/jobs/hidden',true),null);
+  }
+  await assert.rejects(maintenanceReader('hidden',async()=>{throw new Error('hidden')})('/'),/transport failure/);
+});
