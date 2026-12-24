@@ -99,7 +99,16 @@ async (page) => {
     await filterPanel.waitFor({ state: 'visible', timeout: 10000 });
     await page.waitForTimeout(250);
     const progressButton = filterPanel.getByRole('button', { name: '進行中', exact: true });
-    const statusBackground = await progressButton.evaluate(element => getComputedStyle(element).backgroundColor);
+    // The status token is solid. The filter uses the shared selected-pill palette.
+    const status = await progressButton.evaluate(element => {
+      const probe = document.createElement('span');
+      probe.style.backgroundColor = 'var(--color-status-in-progress)';
+      document.body.appendChild(probe);
+      const solid = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      const style = getComputedStyle(element);
+      return { solid, background: style.backgroundColor, color: style.color, border: style.borderTopColor };
+    });
     const workbenchEvidence = await page.evaluate(() => {
       const readBackground = selector => {
         const element = document.querySelector(selector);
@@ -110,9 +119,13 @@ async (page) => {
         placedLane: readBackground('[data-task-workbench-placed-board-lane="true"]'),
       };
     });
-    record('QA-064-003', statusBackground === tokenEvidence.primary['600'] &&
+    record('QA-064-003', status.solid === tokenEvidence.primary['600'] &&
+      status.background === tokenEvidence.primary['100'] &&
+      status.color === tokenEvidence.primary['800'] &&
+      status.border === tokenEvidence.primary['200'] &&
+      workbenchEvidence.unplacedLane !== null &&
       workbenchEvidence.unplacedLane === workbenchEvidence.placedLane,
-    { statusBackground, workbenchEvidence });
+    { status, workbenchEvidence });
     await page.screenshot({ path: screenshots.board, fullPage: false });
     await page.keyboard.press('Escape');
 

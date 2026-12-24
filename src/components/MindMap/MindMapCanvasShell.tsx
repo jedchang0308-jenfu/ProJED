@@ -91,7 +91,7 @@ const MindMapCanvasShell: React.FC<MindMapCanvasShellProps> = ({
     <div
       ref={marqueeOverlayRef}
       aria-hidden="true"
-      className="pointer-events-none fixed z-[70] hidden border border-blue-500 bg-blue-400/15 shadow-[0_0_0_1px_rgba(59,130,246,0.12)]"
+      className="pointer-events-none fixed z-[70] hidden border border-blue-500 bg-blue-400/15 ring-1 ring-primary-500/12"
       data-mindmap-marquee-overlay="true"
     />
   </div>
