@@ -8616,3 +8616,5 @@ API、狀態權威、互斥／通知順序與版本可信條件只在 SPEC維護
 - 驗證：DEV-122 static 26/26、DEV-134 static 17/17、真 Workbox A→B browser 10/10（涵蓋 R11）、TypeScript、targeted ESLint、isolated build、DEV-083 sealed release gate、候選環境與 live 部署驗證均 PASS；正式 browser smoke 通過。RD／本地 QA 分階段蒐證，不宣稱獨立 QC。詳見 [驗證與部署紀錄](qa/QA-DEV-134-pwa-recovery-local-verification.md)、[REL-015](release/REL-015-DEV-134-QUICK-TASK-PWA-20261002.md)，證據 `output/qa/dev-134/2026-10-02-quick-update/`、`output/release/dev-083/20261002034352-6ee8fb/`；task-owned browser／runtime 已清理。
 - 發布綁定：產品程式 commit `e9317e66e3cbe5c9163a27a2bf045611ea0760cf`；live release `20261002034352-6ee8fb`；Firebase project/site `projed-cc78d`。`web.app` 與 `firebaseapp.com` 皆回傳 Quick Task route 200，HTML、quick bundle 與延遲 updater bundle hash 均符合 sealed manifest。
 - 完成條件：R01～R11 本地層級證據、同源 live deployment、雙 origin readback 與正式網站 smoke 已完成；手機既有安裝仍需完整關閉舊 app 後重開，確認載入新 shell。不得以本地或網站 browser PASS 覆寫歷史正式 cache failure，也不得宣稱手機實機驗收完成。
+
+[DEV-151 固定帳號驗收](specs/SPEC-151-external-acceptance.md#固定測試帳號驗收待驗) · Platform DEV-026，P0 並行，尚待實測。

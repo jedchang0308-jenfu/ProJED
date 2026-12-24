@@ -91,3 +91,7 @@ Platform 774a91c、OrgMaster 743a88e、ProJet 18eb636b 加本次修正。沿雙�
 針對具有有效請求 UUID 的建連，projed_ai_admission 僅記錄請求編號、最後階段、狀態、白名單結果與各階段毫秒。input 為讀取輸入，workload 為服務驗證，contract 為請求解析，prepare 為入站準備，exchange 含換碼和驗證，establish 為原生建連。未執行階段不填零，容器啟動與網路另查 Cloud Run。不得記錄交接碼、工作階段、身分或原始例外。
 
 38 項 AI 單元、兩組型別及 20261223T213255Z-6b5b83a6 隔離雙庫通過，包含各階段中止、成功與記錄失敗不改結果。Platform 9aeee0fb、OrgMaster 461748b。分段紀錄尚待新版 STG 驗收。
+
+## 固定測試帳號驗收（待驗）
+
+依 [Platform 五帳號共同規則](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#fixed-test-accounts) 與 DEV-026 交接。P0 接 DEV-075 的 TEST-01，原生只授測試板 A，逐筆核對任務及板 B 拒絕。真正外部人員須由原生邀請、核准、接受進入 UI，未受邀及撤權後舊連線拒絕。限時讀取工具不計 UI 驗收。 回報版本、環境、代號、成功與拒絕及回收結果。正式身分未證隔離不啟用。
