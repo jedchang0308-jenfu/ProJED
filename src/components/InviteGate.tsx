@@ -99,6 +99,7 @@ function Invitation({ uid, email, token, target, onOpen }: {
   async function run(action: Action) {
     if (running.current || !current()) return;
     running.current = true;
+    setLetter(null);
     setBusy(true);
     try {
       if (action === 'switch' || action === 'refresh') {
@@ -130,6 +131,7 @@ function Invitation({ uid, email, token, target, onOpen }: {
       } else throw new Error('Invalid invitation status');
     } catch (error) {
       if (!current()) return;
+      setLetter(null);
       if (action === 'switch' || action === 'refresh' || !new URLSearchParams(location.search).has(BOARD_INVITE_TOKEN_PARAM)) {
         setNotice({ message: '未完成登入或權限更新，請稍候再試。', action: action === 'switch' ? 'switch' : 'refresh' });
       } else setNotice(failure(error));
