@@ -159,13 +159,13 @@ async (page) => {
     const modal = await openPlacement('primary:dev098-parent');
     const child = modal.locator('[data-task-surface-frame="true"][data-task-placement-id="primary:dev098-child"] [data-task-surface-source="true"]').first();
     await child.click();
-    await page.waitForTimeout(120);
+    await page.locator('[data-task-details-modal="true"][data-task-id="dev098-child"]').waitFor({ timeout: 5000 });
     if (await details().count() !== 1) throw new Error('navigation created a second modal');
     if (await details().getAttribute('data-task-id') !== 'dev098-child') throw new Error('child navigation did not push');
     if (await details().locator('[data-task-details-title-input="true"]').count() !== 1) throw new Error('child details title editor missing');
     if (await details().getByRole('button', { name: '返回上一個任務詳情' }).count() !== 0) throw new Error('legacy details back button is still visible');
     await details().getByRole('button', { name: '回到上一階任務' }).click();
-    await page.waitForTimeout(120);
+    await page.locator('[data-task-details-modal="true"][data-task-id="dev098-parent"]').waitFor({ timeout: 5000 });
     if (await details().getAttribute('data-task-id') !== 'dev098-parent') throw new Error('Back did not restore parent');
 
     await close();
