@@ -47,9 +47,9 @@ async function inspectImage({target,sourceRevision,releaseId,binding,expected}) 
 export function verifyInstalledBaseline(evidence) {
   const binding=evidence.buildProof[0].binding;
   const count=Object.keys(binding.migrationSha256).length;
-  if(count!==65 && count!==66 && count!==68)return verifyPairedEvidence(evidence);
+  if(count!==65 && count!==66 && count!==68 && count!==70)return verifyPairedEvidence(evidence);
   const paths=S3_MIGRATION_PATHS.slice(0,count);
-  assert.equal(binding.profileSha256,count===68?'289b28676fcbcab9ea2b1e77be03e9323cd4e1c3b5ba052fbcdced3a255ae30a':
+  assert.equal(binding.profileSha256,count===70?'87bf41ce1ca5a244d3af0f9ffc00beba80349a4ef5bd8e8c29ea131e0db663b9':count===68?'289b28676fcbcab9ea2b1e77be03e9323cd4e1c3b5ba052fbcdced3a255ae30a':
     count===66?'77fa27856821bc4592a8360753ce7cc161b4fedfa7e87c297a458748abdd4369':'c0786f1aad997b27248fc19c65b8f07b04cdccebc23a50ef102bbf1e9b6649c9');
   assert.match(evidence.sourceRevision,/^[0-9a-f]{40}$/);
   const read=path=>execFileSync('git',['show',evidence.sourceRevision+':'+path]);
