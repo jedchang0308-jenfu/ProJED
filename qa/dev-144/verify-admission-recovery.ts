@@ -4,7 +4,7 @@ import {generateKeyPairSync,randomUUID} from 'node:crypto';
 import {readFileSync,writeFileSync} from 'node:fs';
 import {dirname,join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {loadRuntimeConfig,sha256,type SourceProfile} from '../../server/config.js';
+import {sha256,type SourceProfile} from '../../server/config.js';
 import type {AiProof} from '../../server/aiSessions.js';
 import {publishAiTestPrincipals} from '../dev-139/s2/principalStateFixture.js';
 import {signLocalAiRequest} from '../../vendor/ai-app-v1/local-workload.mjs';
@@ -12,15 +12,18 @@ import {signLocalAiRequest} from '../../vendor/ai-app-v1/local-workload.mjs';
 // Only the disposable runner supplies this profile, binding and native PG roles.
 // Run the pinned apps' own startup, session, domain and readiness code. Neither
 // the staged fallback nor the former writer may run migrations after expansion.
-const root=process.cwd();
+const bridgeRoot=process.cwd();
+const root=resolve(bridgeRoot,'../..');
 const git=(dir:string,...args:string[])=>execFileSync('git',['-C',dir,...args],{encoding:'utf8'}).trim();
 const sources={
   baseline:'87fc1d55223e2d4744aa58080ee36c400a6fba91',
-  bridge:git(root,'rev-parse','HEAD'),
-  locking:'9198491c86c825d5707bd9a8300bb9a745e4e6b6',
+  bridge:'7815349b7e8e97ffc51c8dd9ecf279f9957960f1',
+  locking:git(root,'rev-parse','HEAD'),
   checked:'ca71d982b4bbcbae53f09936195af6c7d117b77f',
 };
 type Revision=keyof typeof sources;
+assert.equal(git(bridgeRoot,'rev-parse','HEAD'),sources.bridge);
+const {loadRuntimeConfig}=await import(pathToFileURL(join(bridgeRoot,'server/config.ts')).href) as typeof import('../../server/config.js');
 const config=loadRuntimeConfig();
 assert.equal(config.env,'disposable');
 assert.match(config.binding.databaseName,/^dev139_s3_[a-f0-9]{32}$/);
@@ -39,7 +42,7 @@ const markers:string[]=[];
 const contention:{holder:Revision;waiter:Revision;waitingMode:string;elapsedMs:number}[]=[];
 const locks:{revision:Revision;mode:string;elapsedMs:number}[]=[];
 function source(revision:Revision) {
-  const dir=revision==='bridge'?root:resolve(root,'output','admission-'+revision);
+  const dir=revision==='locking'?root:resolve(root,'output','admission-'+revision);
   assert.equal(git(dir,'rev-parse','HEAD'),sources[revision]);
   assert.equal(git(dir,'status','--porcelain','--untracked-files=no'),'');
   const bytes=readFileSync(join(dir,profilePath));
@@ -63,7 +66,7 @@ async function open(revision:Revision,count:70|71,rejected=false) {
   const {createAiTransport}=await module('aiTransport') as typeof import('../../server/aiTransport.js');
   const {resolveGoogleMappingInTransaction}=await module('principalMappings') as typeof import('../../server/principalMappings.js');
   const env={...process.env,PROJED_SOURCE_PROFILE:profilePath,PROJED_RUNTIME_BINDING_FILE:undefined,PROJED_RUNTIME_BINDING_JSON:JSON.stringify(binding)};
-  const runtime=(()=>{process.chdir(dir);try{return load(env);}finally{process.chdir(root);}})();
+  const runtime=(()=>{process.chdir(dir);try{return load(env);}finally{process.chdir(bridgeRoot);}})();
   const db=new RuntimeDatabase(runtime);
   try {
     const lease=await db.checkout();

@@ -37,16 +37,10 @@ test('the current runtime accepts only its supported complete ledgers', () => {
     migrationSha256: Object.fromEntries(currentProfile.migrations.map(({ path }, index) => [path, currentExpected[index]!.checksum])) } };
   for (const policy of [undefined, 'strict', 'origin-switch-disabled'] as const) {
     const accepted = acceptedMigrationLedgers(currentExpected, currentConfig, policy);
-    assert.equal(currentExpected.at(-1)?.version, '0068_meeting_asr_budget_lookup_v1');
-    assert.deepEqual(accepted.map(value => value.length), [70,71,68]);
+    assert.equal(currentExpected.at(-1)?.version, '0069_ai_admission_fence_v1');
+    assert.deepEqual(accepted.map(value => value.length), [71,70,68]);
     assert.equal(migrationLedgerMatches(currentExpected, accepted), true);
-    assert.equal(migrationLedgerMatches(currentExpected.slice(0,-1), accepted), false);
-    const extension = {version:'0069_ai_admission_fence_v1',
-      checksum:'e31457f7a1aa30bd525d4699fc77f703b0e98c66a49d13ddbf895f936420dfb3'};
-    assert.equal(migrationLedgerMatches([...currentExpected,extension],accepted),true);
-    for (const suffix of [[{...extension,checksum:'f'.repeat(64)}],[{...extension,version:'0069_other'}],[extension,extension]]) {
-      assert.equal(migrationLedgerMatches([...currentExpected,...suffix],accepted),false);
-    }
+    assert.equal(migrationLedgerMatches(currentExpected.slice(0,-1), accepted), true);
     const prior = currentExpected.slice(0,68);
     assert.equal(migrationLedgerMatches(prior, accepted), true);
     assert.equal(migrationLedgerMatches(prior.slice(0,-1), accepted), false);

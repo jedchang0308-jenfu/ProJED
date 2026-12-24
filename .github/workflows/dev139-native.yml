@@ -25,6 +25,7 @@ on:
       - db/**
       - config/dev-139/**
       - qa/dev-139/**
+      - qa/dev-144/**
       - qa/dev-148/**
       - scripts/check-db-boundary.mjs
       - scripts/migrate-dev-139-s1.mjs
@@ -87,14 +88,17 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: 9198491c86c825d5707bd9a8300bb9a745e4e6b6
-          path: output/admission-locking
+          ref: 7815349b7e8e97ffc51c8dd9ecf279f9957960f1
+          path: output/admission-bridge
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ca71d982b4bbcbae53f09936195af6c7d117b77f
           path: output/admission-checked
           persist-credentials: false
+      - name: Install the 70-row rollback runner dependencies
+        working-directory: output/admission-bridge
+        run: npm ci --no-audit --no-fund
       - name: Prove the 70 to 71 rollout, rollback and re-entry
         run: '& ./qa/dev-139/s3/verify-isolated.ps1 -AdmissionRecoveryOnly -PostgresBin $env:PGBIN'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -200,6 +204,16 @@ jobs:
           DEV139_BROWSER_SMOKE: ${{ inputs.browser_smoke || contains(github.event.head_commit.message, '[dev139-browser]') }}
           DEV139_QUICK_UPGRADE: ${{ steps.quick_base_dependencies.outcome == 'success' }}
         run: '& ./qa/dev-139/s3/verify-isolated.ps1 -DatabaseOnly:($env:DEV139_BROWSER_SMOKE -ne "true") -PostgresBin $env:PGBIN'
+      - name: AI admission and concurrent revocation
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        env:
+          DEV023_LOCK_QA: '1'
+        run: |
+          npm run verify:dev-144:typecheck
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run verify:dev-144:unit
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & ./qa/dev-139/s3/verify-isolated.ps1 -AiOnly -PostgresBin $env:PGBIN
       - name: Cross-board schedule recovery in the browser
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' && (inputs.browser_smoke || contains(github.event.head_commit.message, '[dev139-browser]')) }}
         run: npm run verify:dependency-schedule-browser

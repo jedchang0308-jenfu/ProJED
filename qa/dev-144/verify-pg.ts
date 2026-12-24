@@ -212,6 +212,11 @@ try {
   assert.equal((await call('invoke',{operation:'tasks.open.mine',input:{}},second)).status,200);
   const late=await sessions.prepareAdmission();await assert.rejects(sessions.establish(firstProof,late));
   checks.push('zero-general-upstream-resolution-persistent-stable-revoke-receipt-late-admission-other-connection');
+  if(process.env.DEV023_LOCK_QA==='1'){
+    const {verifyAdmissionLocks}=await import('./verify-admission-locks.js');
+    await verifyAdmissionLocks(admin,sessions,proof);
+    checks.push('admission-concurrency-and-writer-fence');
+  }
   const pending=await sessions.prepareAdmission();
   await admin.query('BEGIN');await admin.query('SET LOCAL ROLE projed_owner_disposable');
   await admin.query('SELECT * FROM projed_contract.invalidate_principal_sessions_v1($1,$2,0)',[actor.principalId,randomUUID()]);await admin.query('COMMIT');

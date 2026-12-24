@@ -62,7 +62,15 @@ export async function captureSessionPermissions(client: PoolClient, identity: Pi
            invite.id::text AS external_invite_id, invite.default_role AS approved_role,invite.external_access_revoked_at AS external_revoked_at,
            direct_matrix.capabilities AS direct_capabilities, invite_matrix.capabilities AS approved_capabilities,
            CASE WHEN $3::boolean THEN ARRAY[]::text[] ELSE ARRAY(SELECT capability FROM unnest($1::text[]) capability
-                  WHERE projed_core.actor_has_board_capability_v1(board.tenant_id, board.id, capability)
+                  WHERE CASE
+                    -- An accepted outside invitation can only narrow native rights.
+                    -- Skip checks that the direct/approved intersection must discard.
+                    WHEN invite.id IS NOT NULL AND tenant.owner_id<>projed_core.current_actor_user_id_v1()
+                      AND (invite.external_access_revoked_at IS NOT NULL OR NOT COALESCE(
+                        capability=ANY(direct_matrix.capabilities) AND capability=ANY(invite_matrix.capabilities),false))
+                      THEN false
+                    ELSE projed_core.actor_has_board_capability_v1(board.tenant_id, board.id, capability)
+                  END
                  UNION ALL SELECT 'configure_permissions'
                   WHERE projed_core.actor_can_configure_role_permissions_v1(board.tenant_id, board.id)) END AS capabilities
       FROM projed_core.projects board JOIN projed_core.tenants tenant ON tenant.id=board.tenant_id
