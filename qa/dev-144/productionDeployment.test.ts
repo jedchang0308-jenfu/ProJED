@@ -16,6 +16,11 @@ test('only the explicitly AI-disabled binary accepts the complete pinned 61-row 
   for(const n of [61,68,70])assert.equal(migrationLedgerMatches(expected.slice(0,n),accepted),true);
   for(const n of [59,60,62,63,64,65,66,67,69])assert.equal(migrationLedgerMatches(expected.slice(0,n),accepted),false);
   for(const enabled of [true,undefined])assert.equal(migrationLedgerMatches(expected.slice(0,61),acceptedMigrationLedgers(expected,config,runtimeMigrationPolicy(null,enabled))),false);
+  assert.equal(expected[69]?.version,'0068_meeting_asr_budget_lookup_v1');
+  const alteredTail=structuredClone(expected);
+  alteredTail[69].checksum='0'.repeat(64);
+  assert.equal(migrationLedgerMatches(alteredTail,accepted),false);
+  assert.equal(acceptedMigrationLedgers(alteredTail,config,policy).length,1);
   const corrupt=structuredClone(expected);corrupt[60].checksum='0'.repeat(64);
   assert.equal(migrationLedgerMatches(corrupt.slice(0,61),accepted),false);
   assert.equal(acceptedMigrationLedgers(corrupt,config,policy).length,1);
