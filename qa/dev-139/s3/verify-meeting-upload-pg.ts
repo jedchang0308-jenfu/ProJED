@@ -533,6 +533,17 @@ export async function verifyMeetingUploadPostgres(
   outsider: ServerActorV1,
   realSpeech?: MeetingUploadRealSpeechQualification,
 ): Promise<MeetingUploadVerificationEvidence> {
+  // Keep upload history out of settlement RLS scans. Each phase
+  // must close its own workspace and ledger before the next phase starts.
+  await verifyUploadPhase('upload', database, config, owner, reader, outsider);
+  return verifyUploadPhase('settlement', database, config, owner, reader, outsider, realSpeech);
+}
+
+async function verifyUploadPhase(
+  phase: 'upload' | 'settlement',
+  database: RuntimeDatabase, config: RuntimeConfig, owner: ServerActorV1,
+  reader: ServerActorV1, outsider: ServerActorV1, realSpeech?: MeetingUploadRealSpeechQualification,
+): Promise<MeetingUploadVerificationEvidence> {
   const expected: ExpectedMigration[] = migrationSet(config);
   const httpConfig: RuntimeConfig = { ...config, host: '127.0.0.1', port: 0 };
   const adminUrl = adminUrlFor(config);
@@ -727,6 +738,7 @@ export async function verifyMeetingUploadPostgres(
     `, [month, DEFAULT_BUDGET_MICROS, PREEXHAUSTED_BUDGET_MICROS]);
     assert.equal(resetBudget.rowCount, 1, 'only the known helper-created low-budget row may be reset');
     budgetFixtureReset = true;
+    if (phase === 'upload') {
 
     const partialRecordId = await createPrivateMeeting(
       database, config, owner, workspace.id, board.id, 'DEV-139 partial upload fixture',
@@ -1146,6 +1158,7 @@ export async function verifyMeetingUploadPostgres(
     assert.equal(asrCancelled.state,'cancelled');
     assert.equal((await readBudget(admin,month))?.reserved_twd_micros,'0','cancellation refunds only the pending Cloud Speech pool');
 
+    } else {
     const dispatchRecordId=await createPrivateMeeting(database,config,owner,workspace.id,board.id,'DEV-139 ASR dispatch fixture');
     const dispatchCaptureId=await beginAndStopCapture(post,ownerClient,workspace.id,board.id,dispatchRecordId);
     captureIds.push(dispatchCaptureId);
@@ -2291,6 +2304,7 @@ export async function verifyMeetingUploadPostgres(
           realSpeechPublication={transcriptSha256:createHash('sha256').update(rawText).digest('hex'),
             wordCount:words.length,speechRequests:1,discussionComplete:true,llmOutcome};
         },false);
+    }
     }
   } catch (error) {
     failed = true;
