@@ -1903,9 +1903,6 @@ export async function verifyMeetingUploadPostgres(
       assert.equal(result.rowCount,1);return result.rows[0]!;
     };
 
-    // Many settlement fixtures have accumulated since setup. Refresh disposable DB
-    // planner statistics before the RLS-protected reserve-pool trigger runs again.
-    await admin.query('ANALYZE projed_core.meeting_analysis_runs; ANALYZE projed_core.meeting_ai_usage_attempts');
     const pendingRecoveryBudgetBefore=await readBudget(admin,month);
     const pendingRecoveryFixture=await createSettlementFixture('control-expired-pending');
     const pendingRecoveryToken=randomUUID();
