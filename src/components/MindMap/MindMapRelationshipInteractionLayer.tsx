@@ -207,7 +207,7 @@ const MindMapRelationshipInteractionLayer: React.FC<MindMapRelationshipInteracti
                 style={{
                   width: hitHeight(10),
                   height: hitHeight(10),
-                  border: `${2 * inverseScale}px solid #0ea5e9`,
+                  border: `${2 * inverseScale}px solid var(--color-primary-500)`,
                   borderRadius: `${2 * inverseScale}px`,
                 }}
               />
@@ -228,7 +228,7 @@ const MindMapRelationshipInteractionLayer: React.FC<MindMapRelationshipInteracti
                 style={{
                   width: hitHeight(10),
                   height: hitHeight(10),
-                  border: `${2 * inverseScale}px solid #0ea5e9`,
+                  border: `${2 * inverseScale}px solid var(--color-primary-500)`,
                   borderRadius: `${2 * inverseScale}px`,
                 }}
               />

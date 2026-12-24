@@ -40,7 +40,7 @@ RPN = Severity × Occurrence × Detection；RPN ≥ 60 的項目需於 local QC 
 ## 4. 執行命令
 
 ```text
-node scripts/verify-dev-072-global-dialog-keyboard-navigation.mjs
+npm run verify:dev-072-global-dialog-keyboard-navigation
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/run-playwright-code.ps1 -SessionPrefix dev072-dialog-keyboard -Filename scripts/verify-dev-072-global-dialog-keyboard-navigation-browser.pw.js -OutputDirectory output/playwright/dev-072-dialog-keyboard
 npm.cmd exec tsc -- --noEmit
 npm.cmd run build:test
