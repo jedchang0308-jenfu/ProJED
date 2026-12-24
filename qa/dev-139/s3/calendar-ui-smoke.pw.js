@@ -154,8 +154,14 @@ async (page) => {
     await page.getByLabel('訂閱名稱', { exact: true }).fill(finalName);
     const updatedResponse = await uiResponse(itemPath, 'PATCH', () => page.locator('[data-calendar-subscription-submit="true"]').click());
     const updated = (await updatedResponse.json()).data;
-    assert(updated.id === subscriptionId && updated.name === finalName
-      && JSON.stringify(updated.filters) === JSON.stringify(created.subscription.filters), 'normal update changed the subscription identity or filters');
+    assert(updated.id === subscriptionId, 'normal update changed the subscription id');
+    assert(updated.name === finalName, 'normal update did not persist the edited name');
+    // JSON objects have no key ordering. Preserve array order and all values.
+    const canonical = value => JSON.stringify(value, (_, item) =>
+      item && typeof item === 'object' && !Array.isArray(item)
+        ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item);
+    assert(canonical(updated.filters) === canonical(created.subscription.filters),
+      'normal update changed subscription filters');
 
     otherContext = await page.context().browser().newContext({ serviceWorkers: 'block' });
     await otherContext.addCookies([{ name: '__session', value: 'qa-browser-collaborator', url: baseUrl + '/' }]);

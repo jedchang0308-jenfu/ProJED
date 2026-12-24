@@ -1966,6 +1966,9 @@ export async function verifyMeetingUploadPostgres(
     assertBudgetDelta(pendingRecoveryBudgetBefore,await readBudget(admin,month),48_000n,0n,
       'known not-sent recovery leaves only the undispatched pool remainder reserved');
 
+    // Many settlement fixtures have accumulated since setup. Refresh disposable DB
+    // planner statistics before the RLS-protected reserve-pool trigger runs again.
+    await admin.query('ANALYZE projed_core.meeting_analysis_runs; ANALYZE projed_core.meeting_ai_usage_attempts');
     const dispatchedRecoveryBudgetBefore=await readBudget(admin,month);
     const dispatchedRecoveryFixture=await createSettlementFixture('control-expired-dispatched');
     const dispatchedRecoveryToken=randomUUID();
