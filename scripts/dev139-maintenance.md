@@ -64,3 +64,7 @@ gcloud.cmd auth print-access-token --quiet | node scripts/plan-dev139-maintenanc
 受控 68→70 升級先在原 68 筆上驗證本版配對映像並保留為相容回復目標，再以同源 managed-jobs 的 migrate 在同一交易套用第 69、70 筆。任何一筆失敗時兩筆均不提交，核對仍為 68 筆才能依原配對回復。第 70 筆僅將 ASR 預算判斷先按既有 run UUID 查找，保留原權限與月份條件。升級後不得回切不支援該 ledger 的舊映像。若尚無可用的已驗證回復映像，停止遷移。舊 schema 缺表時沿用原服務狀態。首次升級期間舊版不能顯示預告。
 
 沿原 projed-prod-migration 綁定的 managed-jobs 映像，單一模式 notice，環境 PROJED_RELEASE_NOTICE 為 JSON，只有 sourceRevision、releaseId、change 三欄。前兩欄必須等於映像內 http-artifact-manifest.json，change 使用字串 read 讀取 generation 或提供上述操作物件。排程與延期提供 action、generation、eventId、scope、startsAt、expiresAt，取消只提供前三欄。只准在已完成的同源 ledger 經既有身分與鎖執行，不套用任何 DDL。未知結果另核對 /api/service-status 及 Job 回執，不得只憑 generation 推定成功。
+
+## DEV-144 / DEV-151 · 70 → 72
+
+現役 70 筆只作前版核對，pre-admission 綁定既有 profile 與 Git 來源每筆雜湊。候選仍須完整 72 筆與成對映像證明。先準備可讀 70 筆的相容版本，再沿既有維護流程追加 0069、0070。升級後回復僅可使用支援 72 筆的相容映像，禁止降版資料庫。

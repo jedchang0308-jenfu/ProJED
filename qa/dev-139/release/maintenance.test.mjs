@@ -442,6 +442,7 @@ test('65-row installed worker requires complete predecessor profile and cannot r
 
 for (const [count,stage,hash] of [
   [66,'pre-inbox','77fa27856821bc4592a8360753ce7cc161b4fedfa7e87c297a458748abdd4369'],
+  [70,'pre-admission','87bf41ce1ca5a244d3af0f9ffc00beba80349a4ef5bd8e8c29ea131e0db663b9'],
   [68,'pre-notice','289b28676fcbcab9ea2b1e77be03e9323cd4e1c3b5ba052fbcdced3a255ae30a'],
 ]) test(count+'-row installed worker requires complete predecessor profile and cannot replace a current pair',()=>{
   const f=fixture();
