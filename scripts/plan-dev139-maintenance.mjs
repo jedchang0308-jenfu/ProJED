@@ -111,6 +111,26 @@ export function countQuery({ web, analysis }) {
 FROM pg_catalog.pg_stat_activity WHERE usename='${MANAGED_DATABASE.iamLogins.runtime}';`;
 }
 
+export function maintenanceReader(token, request = fetch) {
+  return async (url, allowMissing = false) => {
+    const target = url.startsWith('https://storage.googleapis.com/') ? 'storage' : url === cron ? 'schedule' : url.includes('/revisions') ? 'revision'
+      : url.includes('/executions') ? 'execution' : url.includes('/jobs/') ? 'job' : 'service';
+    const stop = reason => { throw new Error('ProJED maintenance blocked: '+target+' GET '+reason); };
+    let response;
+    try {
+      response = await request(url, { method:'GET', redirect:'error', signal:AbortSignal.timeout(15000),
+        headers:{ Authorization:'Bearer '+token, 'Cache-Control':'no-cache' } });
+    } catch (error) { stop(error?.name === 'TimeoutError' ? 'timeout, check connectivity' : 'transport failure, check connectivity'); }
+    if (allowMissing && response.status === 404) return null;
+    if (response.status !== 200) {
+      const hint = response.status === 401 ? 'refresh login' : response.status === 403 ? 'check IAM'
+        : response.status === 404 ? 'check target' : 'check provider status';
+      stop('HTTP '+response.status+' '+hint);
+    }
+    try { return await response.json(); } catch { stop('invalid JSON, verify provider response'); }
+  };
+}
+
 if (import.meta.main) {
   try {
     const [action, configPath, output, counts] = process.argv.slice(2);
@@ -146,14 +166,8 @@ if (import.meta.main) {
       }
     }
     const token = readFileSync(0, 'utf8').trim();
-    check(token.length > 0 && token.length < 8192 && !/\s/.test(token));
-    const get = async (url, allowMissing = false) => {
-      const response = await fetch(url, { method: 'GET', redirect: 'error', signal: AbortSignal.timeout(15000),
-        headers: { Authorization: 'Bearer ' + token, 'Cache-Control': 'no-cache' } });
-      if (allowMissing && response.status === 404) return null;
-      check(response.status === 200);
-      return response.json();
-    };
+    if (!token || token.length >= 8192 || /\s/.test(token)) throw new Error('ProJED maintenance blocked: refresh login');
+    const get = maintenanceReader(token);
     const probe = probeHolding;
     const input = await collectMaintenance(action, approved, get, probe);
     if (counts) {
