@@ -18,8 +18,8 @@ const git=(dir:string,...args:string[])=>execFileSync('git',['-C',dir,...args],{
 const sources={
   baseline:'87fc1d55223e2d4744aa58080ee36c400a6fba91',
   bridge:'7815349b7e8e97ffc51c8dd9ecf279f9957960f1',
-  locking:git(root,'rev-parse','HEAD'),
-  checked:'ca71d982b4bbcbae53f09936195af6c7d117b77f',
+  locking:'d7c025de9b390df06740dab59b0ec1d120a8026a',
+  checked:git(root,'rev-parse','HEAD'),
 };
 type Revision=keyof typeof sources;
 assert.equal(git(bridgeRoot,'rev-parse','HEAD'),sources.bridge);
@@ -42,7 +42,7 @@ const markers:string[]=[];
 const contention:{holder:Revision;waiter:Revision;waitingMode:string;elapsedMs:number}[]=[];
 const locks:{revision:Revision;mode:string;elapsedMs:number}[]=[];
 function source(revision:Revision) {
-  const dir=revision==='locking'?root:resolve(root,'output','admission-'+revision);
+  const dir=revision==='checked'?root:resolve(root,'output','admission-'+revision);
   assert.equal(git(dir,'rev-parse','HEAD'),sources[revision]);
   assert.equal(git(dir,'status','--porcelain','--untracked-files=no'),'');
   const bytes=readFileSync(join(dir,profilePath));

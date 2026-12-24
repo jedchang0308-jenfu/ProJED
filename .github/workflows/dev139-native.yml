@@ -93,8 +93,8 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ca71d982b4bbcbae53f09936195af6c7d117b77f
-          path: output/admission-checked
+          ref: d7c025de9b390df06740dab59b0ec1d120a8026a
+          path: output/admission-locking
           persist-credentials: false
       - name: Install the 70-row rollback runner dependencies
         working-directory: output/admission-bridge
