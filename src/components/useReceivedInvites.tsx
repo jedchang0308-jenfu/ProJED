@@ -50,7 +50,10 @@ export function useReceivedInvites() {
       setItems(data)
       setError(false)
     } catch {
-      if (current() && ticket===seq.current) setError(true)
+      if (current() && ticket===seq.current) {
+        setItems([])
+        setError(true)
+      }
     }
   },[current,post])
   useEffect(()=>{
@@ -134,6 +137,9 @@ export function useReceivedInvites() {
 
   const rows=items.filter(i=>Number(i.expires)>Date.now())
   const active=selected && rows.some(row=>row.id===selected.id)
+  useEffect(()=>{
+    if (selected && !active) close()
+  },[selected,active,close])
   const feedback=notice && <div role="status" className="px-4 py-3 text-sm text-slate-700">{notice}</div>
   function show(i:Invitation) {
     setNotice('')
@@ -166,7 +172,7 @@ export function useReceivedInvites() {
     </li>)}
     </ul>
   </>
-  const dialog=selected && <SystemNoticeDetailsDialog date={new Date(Number(selected.created)).toLocaleDateString('zh-TW')}
+  const dialog=selected && active && <SystemNoticeDetailsDialog date={new Date(Number(selected.created)).toLocaleDateString('zh-TW')}
       title={selected.title|| (selected.external?'外部協作邀請':'看板邀請')} onClose={close}>
       {active && count>1 && <div className="mb-3 flex items-center justify-between text-xs text-slate-500">
         <span>第 {rows.findIndex(i=>i.id===selected.id)+1} 封，共 {count} 封</span>
