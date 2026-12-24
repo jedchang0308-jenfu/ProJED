@@ -622,6 +622,7 @@ export const runDirectRelease = async (args, services = {
 
 const prepare = async args => {
   await assertCleanWorktree();
+  await checkDeploymentTarget();
   const artifact = await buildProductionArtifact({ previousManifestPath: args.previous_manifest, requirePreviousAssets: true });
   assertLevel3(args, artifact.manifest.source.commit);
   const verified = verifyManifest(artifact.manifestPath, { root });
