@@ -60,9 +60,15 @@ export function acceptedMigrationLedgers(
     &&full.every((item,i)=>/^[a-f0-9]{64}$/.test(item.checksum)&&profile[i]?.version===item.version
       &&profile[i]?.path===`db/migrations/${item.version}.sql`
       &&config.binding.migrationSha256[profile[i]!.path]===item.checksum)) {
+    // Stage before 0069. Keep the exclusive admission writer and accept
+    // only the exact shared-trigger migration from the agreed successor.
+    const afterAdmission = Object.freeze([...full,Object.freeze({
+      version:'0069_ai_admission_fence_v1',
+      checksum:'e31457f7a1aa30bd525d4699fc77f703b0e98c66a49d13ddbf895f936420dfb3',
+    })]);
     const withoutNotice = Object.freeze(full.slice(0,68));
     return Object.freeze(['ai-disabled','origin-switch-and-ai-disabled'].includes(policy)
-      ? [full, withoutNotice, Object.freeze(full.slice(0,61))] : [full, withoutNotice]);
+      ? [full, afterAdmission, withoutNotice, Object.freeze(full.slice(0,61))] : [full, afterAdmission, withoutNotice]);
   }
   const bound = (full.length === 53 || full.length === 54) && profile?.length === full.length
     && full.every((item, index) => item.version.startsWith(`${String(index + 1).padStart(4, '0')}_`)
