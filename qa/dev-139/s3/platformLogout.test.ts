@@ -16,7 +16,7 @@ function fixture(fetch: (path:string, init:RequestInit) => Promise<{ status: num
     setInterval, clearInterval, open: () => null, alert: () => {},
   });
   const document = Object.assign(new EventTarget(),{hidden:false});
-  const portal = runInNewContext(source + '\nportal', { window, document, fetch, AbortController, AbortSignal });
+  const portal = runInNewContext(source + '\nportal', { window, document, navigator: { onLine: true }, fetch, AbortController, AbortSignal });
   return { window, navigation, portal, document };
 }
 

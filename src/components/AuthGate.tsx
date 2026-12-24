@@ -11,6 +11,7 @@
  * 確保後續登入不再重複執行（Idempotent 設計）。
  */
 import { watchSignedOut } from '../services/platformLogout'
+import { rememberedDeviceEnabled } from '../services/sessionPolicy';
 import { fromPlatformLaunch } from '../services/platformLogout'
 import React, { useState, useEffect, useRef } from 'react';
 import { APP_BRAND_NAME } from '../constants/brand';
@@ -74,7 +75,7 @@ export default function AuthGate({ children }: AuthGateProps) {
       return watchSignedOut('/api/v1/session', () => expireSession(actor), actor);
     }
   }, [user])
-  const [rememberDevice, setRememberDevice] = useState(true);
+  const [rememberDevice, setRememberDevice] = useState<boolean>(rememberedDeviceEnabled);
   const userId = user?.uid ?? null;
   const lastAccount = React.useMemo(() => {
     if (userId || !isHttpBackend) return '';
@@ -358,7 +359,7 @@ export default function AuthGate({ children }: AuthGateProps) {
           )}
 
           {/* Login button */}
-          {isHttpBackend && !localIntegrated && <label className="mb-4 flex items-center gap-2 text-sm text-slate-200">
+          {isHttpBackend && !localIntegrated && rememberedDeviceEnabled && <label className="mb-4 flex items-center gap-2 text-sm text-slate-200">
             <input type="checkbox" checked={rememberDevice} onChange={event => setRememberDevice(event.target.checked)} />
             在此裝置保持登入（共用裝置請勿勾選）
           </label>}

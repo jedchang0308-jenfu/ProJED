@@ -308,6 +308,14 @@
     {
       "version": "0068_meeting_asr_budget_lookup_v1",
       "path": "db/migrations/0068_meeting_asr_budget_lookup_v1.sql"
+    },
+    {
+      "version": "0069_ai_admission_fence_v1",
+      "path": "db/migrations/0069_ai_admission_fence_v1.sql"
+    },
+    {
+      "version": "0070_external_withdrawal_receipt_v1",
+      "path": "db/migrations/0070_external_withdrawal_receipt_v1.sql"
     }
   ],
   "objectAllowlist": [
@@ -498,6 +506,7 @@
     "projed_core.claim_meeting_audio_cleanup_v1",
     "projed_core.finish_meeting_audio_cleanup_v1",
     "projed_contract.v_google_session_accounts_v1",
+    "projed_contract.v_external_withdrawal_receipts_v1",
     "projed_contract.v_account_session_guards_v1",
     "projed_contract.invalidate_google_sessions_v1",
     "projed_core.account_session_revocation_guard_v1",

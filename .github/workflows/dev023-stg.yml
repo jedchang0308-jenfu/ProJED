@@ -1,0 +1,42 @@
+name: ProJet staging boundary
+on:
+  push:
+    branches: [codex/dev023-stg]
+permissions:
+  contents: read
+jobs:
+  rehearsal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: isolated-ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 4s --health-retries 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Build isolated STG source and exercise managed kernel
+        run: |
+          target=$(mktemp -d "$RUNNER_TEMP/stg.XXXXXX")
+          git archive HEAD .dockerignore package.json package-lock.json index.html vite.config.js 'tsconfig*.json' quick-task src public server shared vendor config/dev-139/s3-managed.profile.json scripts staging/dev023 | tar -x -C "$target"
+          # Reproduce the original STG SQL export. Explicit eol=lf attributes still win.
+          git -c core.autocrlf=true archive HEAD db/migrations | tar -x -C "$target"
+          cd "$target"
+          npm ci --no-audit --no-fund --ignore-scripts
+          DEV139_PROFILE=config/dev-139/s3-managed.profile.json npm run check:db-boundary
+          node staging/dev023/project.mjs
+          PROJED_RELEASE_ID=stg-$GITHUB_SHA npm run build:dev-139:cloud-run
+          node staging/dev023/bind.mjs
+          node staging/dev023/rehearse.mjs
+        env:
+          TEST_PG_PORT: ${{ job.services.postgres.ports[5432] }}

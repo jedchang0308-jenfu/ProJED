@@ -17,7 +17,7 @@ test('shared UI projection preserves full human evidence, protected block, quick
 
 test('native numbered and legacy quick-note anchors retain identity and reject wrong task / duplicate ambiguity',()=>{
  const source='## 任務討論\n- 09:00 @[會議追蹤](task:task-fixture)：原始補記';
- const appended=appendMeetingTaskQuickNoteToRecordContent('', 'task-fixture','會議追蹤','原始補記',Date.parse('2026-12-01T01:00:00Z'),'note-fixture')!;
+ const appended=appendMeetingTaskQuickNoteToRecordContent('', 'task-fixture','會議追蹤','原始補記',new Date(2026,11,1,9,0).getTime(),'note-fixture')!;
  const metadata=appendMeetingTaskQuickNoteMetadata({},appended.entry).metadata;
  for(const heading of ['## 任務討論','### 任務討論','2. 任務討論與結論']){
   const content=heading+'\n2.1 @[會議追蹤](task:task-fixture)\n- 09:00 @[會議追蹤](task:task-fixture)：原始補記';

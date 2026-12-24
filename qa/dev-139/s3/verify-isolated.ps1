@@ -1,12 +1,24 @@
-param([string]$PostgresBin = '', [switch]$DatabaseOnly, [switch]$CalendarOnly, [switch]$QuickUpgradeOnly, [switch]$RememberedDeviceOnly, [switch]$ReleaseRecoveryOnly, [switch]$HealthOnly, [switch]$CapacityOnly, [switch]$AiOnly, [switch]$AiEffectsOnly, [switch]$AiRecoveryOnly)
+param([string]$PostgresBin = '', [switch]$DatabaseOnly, [switch]$CalendarOnly, [switch]$QuickUpgradeOnly, [switch]$RememberedDeviceOnly, [switch]$ReleaseRecoveryOnly, [switch]$HealthOnly, [switch]$CapacityOnly, [switch]$AiOnly, [switch]$AiEffectsOnly, [switch]$AiRecoveryOnly, [switch]$AdmissionRecoveryOnly)
 
 $ErrorActionPreference = 'Stop'
 if($AiEffectsOnly){$AiOnly=$true}
+if ($AdmissionRecoveryOnly) {
+  if ($AiOnly -or $AiEffectsOnly -or $CalendarOnly -or $QuickUpgradeOnly -or $RememberedDeviceOnly -or $ReleaseRecoveryOnly -or $DatabaseOnly -or $HealthOnly -or $CapacityOnly) {
+    throw 'Admission recovery requires an exclusive nonce database.'
+  }
+  $AiRecoveryOnly=$true
+}
 if($AiRecoveryOnly){$AiOnly=$true}
 if ($HealthOnly -and $CapacityOnly) { throw 'Select one focused verifier.' }
 if (($CapacityOnly -or $HealthOnly) -and ($DatabaseOnly -or $CalendarOnly -or $QuickUpgradeOnly -or $RememberedDeviceOnly -or $ReleaseRecoveryOnly -or $AiOnly)) { throw 'Health and capacity each require their own fixture.' }
 if ($CalendarOnly -and $QuickUpgradeOnly) { throw 'Select one focused verifier.' }
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
+$candidateRoot = $projectRoot
+if ($AdmissionRecoveryOnly) {
+  $projectRoot = (Resolve-Path (Join-Path $candidateRoot 'output/admission-bridge')).Path
+  $bridgeCommit = git -C $projectRoot rev-parse HEAD
+  if ($LASTEXITCODE -ne 0 -or $bridgeCommit -cne '7815349b7e8e97ffc51c8dd9ecf279f9957960f1') { throw 'Unexpected recovery source' }
+}
 Set-Location -LiteralPath $projectRoot
 $profilePath = 'config/dev-139/s3-read-disposable.profile.json'
 $profile = Get-Content -LiteralPath $profilePath -Raw | ConvertFrom-Json
@@ -177,7 +189,7 @@ try {
   $env:PROJED_QA_MEETING_ADMIN_URL = "postgresql://postgres:${adminPassword}@127.0.0.1:$port/$databaseName"
   $env:PROJED_DEV139_BROWSER_SMOKE = if ($CapacityOnly -or $DatabaseOnly -or $CalendarOnly -or $QuickUpgradeOnly -or $RememberedDeviceOnly -or $ReleaseRecoveryOnly -or $AiOnly) { '0' } else { '1' }
   $env:PORT = '0'
-  $verifierPath = if ($AiRecoveryOnly) { 'qa/dev-144/verify-recovery-pg.ts' } elseif ($AiEffectsOnly) { 'qa/dev-144/verify-effects-pg.ts' } elseif ($AiOnly) { 'qa/dev-144/verify-pg.ts' } elseif ($CapacityOnly) { 'qa/dev-139/s3/verify-capacity-pg.ts' } elseif ($HealthOnly) { 'qa/dev-139/s3/verify-health.mjs' } elseif ($ReleaseRecoveryOnly) { 'qa/dev-139/s3/verify-release-recovery-pg.ts' } elseif ($RememberedDeviceOnly) { 'qa/dev-139/s3/verify-remembered-device-only-pg.ts' } elseif ($QuickUpgradeOnly) { 'qa/dev-139/s3/verify-quick-upgrade-only-pg.ts' } elseif ($CalendarOnly) { 'qa/dev-139/s3/verify-calendar-machine-only-pg.ts' } else { 'qa/dev-139/s3/verify-pg.ts' }
+  $verifierPath = if ($AdmissionRecoveryOnly) { Join-Path $candidateRoot 'qa/dev-144/verify-admission-recovery.ts' } elseif ($AiRecoveryOnly) { 'qa/dev-144/verify-recovery-pg.ts' } elseif ($AiEffectsOnly) { 'qa/dev-144/verify-effects-pg.ts' } elseif ($AiOnly) { 'qa/dev-144/verify-pg.ts' } elseif ($CapacityOnly) { 'qa/dev-139/s3/verify-capacity-pg.ts' } elseif ($HealthOnly) { 'qa/dev-139/s3/verify-health.mjs' } elseif ($ReleaseRecoveryOnly) { 'qa/dev-139/s3/verify-release-recovery-pg.ts' } elseif ($RememberedDeviceOnly) { 'qa/dev-139/s3/verify-remembered-device-only-pg.ts' } elseif ($QuickUpgradeOnly) { 'qa/dev-139/s3/verify-quick-upgrade-only-pg.ts' } elseif ($CalendarOnly) { 'qa/dev-139/s3/verify-calendar-machine-only-pg.ts' } else { 'qa/dev-139/s3/verify-pg.ts' }
   $verifierLines = @(& npx.cmd tsx $verifierPath)
   $verifierExitCode = $LASTEXITCODE
   $verifierLines | ForEach-Object { Write-Output $_ }
@@ -191,11 +203,11 @@ try {
   }
 
   $attempt = (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ') + "-$($nonce.Substring(0,8))"
-  $evidenceDir = Join-Path $projectRoot "output/qa/dev-139/s3/$attempt"
+  $evidenceDir = Join-Path $candidateRoot "output/qa/dev-139/s3/$attempt"
   New-Item -ItemType Directory -Path $evidenceDir -Force | Out-Null
   $result = [ordered]@{
     status = 'PASS'
-    evidenceLevel = if ($AiRecoveryOnly) { 'DEV144_61_TO_66_FORWARD_RECOVERY_NATIVE_PG' } elseif ($AiEffectsOnly) { 'DEV144_AI_AUDIO_INVITATION_SYNTHETIC_PG' } elseif ($AiOnly) { 'DEV144_AI_APP_SYNTHETIC_PG' } elseif ($CapacityOnly) { 'DEV139_DISPOSABLE_POOL_CAPACITY' } elseif ($HealthOnly) { 'DEV139_HEALTH_LOCAL_SIMULATED_SSO' } elseif ($ReleaseRecoveryOnly) { 'DEV139_55_TO_59_FORWARD_RECOVERY_NATIVE_PG' } elseif ($RememberedDeviceOnly) { 'DEV143_DEVICE_SESSION_LOCAL_ACCEPTANCE' } elseif ($QuickUpgradeOnly) { 'A06_QUICK_BACKEND_UPGRADE_LOCAL_ACCEPTANCE' } elseif ($CalendarOnly) { 'CALENDAR_MACHINE_LOCAL_ACCEPTANCE' } elseif ($DatabaseOnly) { 'S3_DOMAIN_HTTP_DB_LOCAL_ACCEPTANCE' } else { 'S3_DOMAIN_CORE_LOCAL_ACCEPTANCE' }
+    evidenceLevel = if ($AdmissionRecoveryOnly) { 'DEV144_70_TO_71_TO_72_ADMISSION_RECOVERY_NATIVE_PG' } elseif ($AiRecoveryOnly) { 'DEV144_61_TO_72_FORWARD_RECOVERY_NATIVE_PG' } elseif ($AiEffectsOnly) { 'DEV144_AI_AUDIO_INVITATION_SYNTHETIC_PG' } elseif ($AiOnly) { 'DEV144_AI_APP_SYNTHETIC_PG' } elseif ($CapacityOnly) { 'DEV139_DISPOSABLE_POOL_CAPACITY' } elseif ($HealthOnly) { 'DEV139_HEALTH_LOCAL_SIMULATED_SSO' } elseif ($ReleaseRecoveryOnly) { 'DEV139_55_TO_59_FORWARD_RECOVERY_NATIVE_PG' } elseif ($RememberedDeviceOnly) { 'DEV143_DEVICE_SESSION_LOCAL_ACCEPTANCE' } elseif ($QuickUpgradeOnly) { 'A06_QUICK_BACKEND_UPGRADE_LOCAL_ACCEPTANCE' } elseif ($CalendarOnly) { 'CALENDAR_MACHINE_LOCAL_ACCEPTANCE' } elseif ($DatabaseOnly) { 'S3_DOMAIN_HTTP_DB_LOCAL_ACCEPTANCE' } else { 'S3_DOMAIN_CORE_LOCAL_ACCEPTANCE' }
     browserSmoke = if ($QuickUpgradeOnly) { 'PASS' } elseif ($CapacityOnly -or $DatabaseOnly -or $CalendarOnly -or $RememberedDeviceOnly -or $ReleaseRecoveryOnly -or $AiOnly) { 'NOT_RUN' } else { 'PASS' }
     postgres = $versionText
     node = (& node --version) -join ''
@@ -205,6 +217,7 @@ try {
     migrationSha256 = $migrationHashes
     checks = @('migration-apply', 'migration-idempotent') + $bridgeChecks + @($verifierResult.checks)
   }
+  if ($AdmissionRecoveryOnly) { $result.recovery = $verifierResult.recovery }
   if ($CapacityOnly) { $result.capacity = $verifierResult.capacity }
   $result | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $evidenceDir 'result.json') -Encoding utf8
   Write-Output ("DEV139_S3_RESULT=PASS databaseOnly={0} output={1}" -f [bool]$DatabaseOnly, $evidenceDir)
