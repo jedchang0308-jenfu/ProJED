@@ -18,8 +18,18 @@ export function installServiceStatus() {
   const message = document.createElement('div');
   message.setAttribute('role', 'status');
   message.hidden = true;
-  message.style.cssText = 'position:fixed;z-index:2147483647;top:0;inset-inline:0;background:#fff4cc;color:#302200;padding:10px;text-align:center';
+  message.style.cssText = 'position:fixed;z-index:2147483647;top:var(--view-top,0px);inset-inline:0;box-sizing:border-box;max-height:35dvh;overflow:auto;background:#fff4cc;color:#302200;padding:calc(10px + env(safe-area-inset-top,0px)) 10px 10px;text-align:center';
   document.body.append(message);
+  // Reserve the banner's actual height even after wrapping or rotation.
+  // Its own padding uses the device inset, independent of the content offset.
+  if (typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver(() => {
+      const height = message.offsetHeight;
+      const root = document.documentElement.style;
+      if (height) root.setProperty('--safe-top', height + 'px');
+      else root.removeProperty('--safe-top');
+    }).observe(message, { box: 'border-box' });
+  }
   let dismissed = dismissedSchedule();
   function showSchedule(state: {eventId: string; startsAt: string; updatedAt: string; scope: string}) {
     const key = JSON.stringify([state.eventId, state.startsAt, state.scope, state.updatedAt]);

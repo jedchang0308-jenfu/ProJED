@@ -31,6 +31,7 @@ let renewalStatus = 200;
 let domainStatus = 200;
 let quickCreateStatus = 503;
 const committedCaptures = new Map();
+const receiptReads = new Set();
 let renewals = 0;
 const logins = [];
 const checks = [];
@@ -57,6 +58,13 @@ const server = http.createServer(async (request, response) => {
     response.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     response.end(JSON.stringify(body));
   };
+  if (url.pathname === '/api/service-status') return json(503, { error: 'unavailable' });
+  const receiptPath = /^\/api\/v1\/quick-tasks\/([^/]+)\/receipt$/.exec(url.pathname);
+  if (receiptPath && request.method === 'GET') {
+    receiptReads.add(receiptPath[1]);
+    const receipt = committedCaptures.get(receiptPath[1]);
+    return json(200, { data: receipt?.ownerId === user.localUserId ? { ...receipt, created: false } : null });
+  }
   if (url.pathname.startsWith('/api/')) {
     if (url.pathname === '/api/v1/session/login') {
       let body = '';
@@ -111,7 +119,7 @@ const profile = path.join(output, 'browser-profile');
 let context;
 const diagnostics = [];
 const timings = {};
-const expectedChecks = 22;
+const expectedChecks = 24;
 try {
   const launch = async () => {
     const browserContext = await chromium.launchPersistentContext(profile, { channel: 'msedge', headless: true,
@@ -128,7 +136,7 @@ try {
   const choice = page.getByRole('checkbox', { name: '在此裝置保持登入', exact: false });
   await choice.waitFor();
   check('main-remember-device-default-on', await choice.isChecked());
-  await page.getByRole('button', { name: '透過 Platform 登入' }).click();
+  await page.getByRole('button', { name: '目前帳號登入' }).click();
   await page.waitForURL('**/api/sso/authorize?**');
   check('main-login-reuses-platform-without-account-selection', logins.at(-1)?.accountSelection === undefined && logins.at(-1)?.rememberDevice === true && logins.at(-1)?.entry === 'main');
 
@@ -157,25 +165,40 @@ try {
   const mainRenewal = page.waitForResponse(response => response.url() === origin + '/api/v1/session/renew' && response.status() === 200);
   await page.goto(origin);
   await mainRenewal;
-  check('remembered-main-renews-without-showing-login', await page.getByRole('button', { name: '透過 Platform 登入' }).count() === 0);
+  check('remembered-main-renews-without-showing-login', await page.getByRole('button', { name: '目前帳號登入' }).count() === 0);
   // Measure an actual main screen interaction. Browser assets and the HTTP
   // fixture are local and already warm. Opening the picker proves it responds.
+  const warning = page.getByText('暫時無法確認服務狀態。', {exact:true});
+  await warning.waitFor();
+  const toggle = page.locator('[data-main-sidebar-toggle]');
+  await toggle.waitFor();
+  const bar = await warning.boundingBox();
+  check('service-warning-clears-board-switcher', !!bar && (await toggle.boundingBox()).y >= bar.y + bar.height);
+  await page.setViewportSize({width:1280,height:800});
+  await page.waitForFunction(() => {
+    const banner = [...document.querySelectorAll('[role="status"]')].find(node => node.textContent === '暫時無法確認服務狀態。');
+    const toggle = document.querySelector('[data-main-sidebar-toggle]');
+    return banner && toggle && banner.getBoundingClientRect().bottom <= toggle.getBoundingClientRect().top;
+  });
+  await page.locator('[data-main-sidebar-toggle]').click();
+  await page.getByRole('dialog',{name:'看板',exact:true}).waitFor();
+  await page.setViewportSize({width:390,height:844});
   timings.rememberedMainPickerMs = [];
   for (let sample = 0; sample < 5; sample++) {
     const opened = performance.now();
     await page.goto(origin, { waitUntil: 'commit' });
     await page.locator('[data-main-sidebar-toggle]').click();
-    await page.getByRole('dialog', {name: '工作區與看板'}).waitFor();
+    await page.getByRole('dialog', {name: '看板', exact: true}).waitFor();
     timings.rememberedMainPickerMs.push(Math.round(performance.now() - opened));
   }
   renewalStatus = 503;
   const temporaryFailure = page.waitForResponse(response => response.url() === origin + '/api/v1/session/renew' && response.status() === 503);
   await page.reload();
   await temporaryFailure;
-  check('temporary-main-renewal-failure-keeps-current-session', await page.getByRole('button', { name: '透過 Platform 登入' }).count() === 0);
+  check('temporary-main-renewal-failure-keeps-current-session', await page.getByRole('button', { name: '目前帳號登入' }).count() === 0);
   domainStatus = 401;
   await page.reload();
-  await page.getByRole('button', { name: '透過 Platform 登入' }).waitFor();
+  await page.getByRole('button', { name: '目前帳號登入' }).waitFor();
   check('ordinary-api-identity-failure-returns-main-to-login', await page.getByText('登入已失效，請重新登入。', { exact: true }).isVisible());
   domainStatus = 200;
   renewalStatus = 200;
@@ -306,28 +329,35 @@ try {
     }); } finally { db.close(); }
   });
   const failed = (await readTestCaptures()).find(row => row.title === title);
-  check('quick-actor-change-waits-for-original-account', failed?.state === 'failed_auth' && failed.lastErrorCode === 'ACTOR_CHANGED');
+  check('quick-actor-change-waits-for-original-account', failed?.state === 'failed_auth' && failed.lastErrorCode === 'ACTOR_CHANGED' && failed.receiptPending === false);
+  const uncertainId = 'task_workbench_unplaced_' + randomUUID();
   const legacyId = 'task_workbench_unplaced_' + randomUUID();
   const foreignId = 'task_workbench_unplaced_' + randomUUID();
   const conflictId = 'task_workbench_unplaced_' + randomUUID();
-  await reopened.evaluate(async ({ failed, legacyId, foreignId, conflictId }) => {
+  await reopened.evaluate(async ({ failed, legacyId, foreignId, conflictId, uncertainId }) => {
     const q = indexedDB.open('projed-quick-task-v1');
     const db = await new Promise((resolve, reject) => { q.onsuccess = () => resolve(q.result); q.onerror = () => reject(q.error); });
     try { await new Promise((resolve, reject) => {
       const tx = db.transaction('captures', 'readwrite'), store = tx.objectStore('captures');
       const legacy = { ...failed, state: 'failed_permanent', leaseId: null, leaseExpiresAt: null, nextAttemptAt: null };
+      store.put({ ...failed, captureId: uncertainId, title: 'unconfirmed submission', receiptPending: true });
       store.put({ ...legacy, captureId: legacyId, title: 'legacy owner recovery' });
       store.put({ ...legacy, captureId: foreignId, accountId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', title: 'foreign private capture' });
       store.put({ ...legacy, captureId: conflictId, title: 'permanent conflict', lastErrorCode: 'IDEMPOTENCY_CONFLICT' });
       tx.oncomplete = resolve; tx.onabort = () => reject(tx.error);
     }); } finally { db.close(); }
-  }, { failed, legacyId, foreignId, conflictId });
+  }, { failed, legacyId, foreignId, conflictId, uncertainId });
   quickCreateStatus = 200;
   user.authContextId = '44444444-4444-4444-8444-444444444444';
   await reopened.reload();
   await reopened.locator('#quick-task-auth-status').filter({ hasText: '此快速 App 已登入' }).waitFor();
-  for (let attempt = 0; attempt < 50 && committedCaptures.size < 2; attempt++) await reopened.waitForTimeout(100);
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const rows = await readTestCaptures();
+    if (receiptReads.has(uncertainId) && [failed.captureId, legacyId].every(id => rows.some(row => row.captureId === id && row.state === 'synced'))) break;
+    await reopened.waitForTimeout(100);
+  }
   const recovered = await readTestCaptures();
+  check('uncertain-capture-checks-receipt-without-replay', recovered.find(row => row.captureId === uncertainId)?.receiptPending === true && receiptReads.has(uncertainId) && !committedCaptures.has(uncertainId));
   check('quick-new-session-recovers-auth-failure-with-original-capture-id', recovered.find(row => row.captureId === failed.captureId)?.state === 'synced' && committedCaptures.has(failed.captureId));
   check('quick-legacy-permanent-actor-change-recovers-for-owner', recovered.find(row => row.captureId === legacyId)?.state === 'synced' && committedCaptures.has(legacyId));
   check('quick-recovery-keeps-other-owner-and-real-conflicts-paused', recovered.find(row => row.captureId === foreignId)?.state === 'failed_permanent' && recovered.find(row => row.captureId === conflictId)?.state === 'failed_permanent' && committedCaptures.size === 2);
