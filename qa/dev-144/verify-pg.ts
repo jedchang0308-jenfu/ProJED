@@ -33,6 +33,22 @@ async function admissionDiagnostic<T>(stage:string,run:()=>Promise<T>):Promise<T
  }
 }
 class DiagnosticAiSessions extends AiSessions{
+  beforeReceipt?: ()=>Promise<void>;
+  override async revoke(connectionId:string,generation:number){
+    const receipt=await super.revoke(connectionId,generation);
+    const hook=this.beforeReceipt;
+    this.beforeReceipt=undefined;
+    if(hook)await hook();
+    return receipt;
+  }
+  afterLookup?: (token:unknown)=>Promise<void>;
+  override async resolve(token:unknown){
+    const actor=await super.resolve(token);
+    const hook=this.afterLookup;
+    this.afterLookup=undefined;
+    if(hook)await hook(token);
+    return actor;
+  }
  override async prepareAdmission(){return admissionDiagnostic('prepare',()=>super.prepareAdmission());}
  override async establish(p:AiProof,a:{tokenHash:string;claimHash:string}){return admissionDiagnostic('establish',()=>super.establish(p,a));}
 }
@@ -74,13 +90,14 @@ const server=createKernelHttpServer(config,database,expected,{
   const value=exchanges.get(code);exchanges.delete(code);if(!value)throw Error('Consumed');return value;
 }}});
 let address:{port:number};
-async function call(path:string,body?:Record<string,unknown>,token?:string,signed=true) {
+async function call(path:string,body?:Record<string,unknown>,token?:string,signed=true,dropBody=false) {
   const requestId=typeof body?.requestId==='string'?body.requestId:randomUUID();const payload=body?JSON.stringify({contractVersion:AI_CONTRACT,requestId,...body}):'';
   const method=body?'POST':'GET';const url=origin+'/api/ai/v1/'+path;
   const headers:Record<string,string>={'x-request-id':requestId,'content-type':'application/json'};
   if(signed)headers.authorization='JenfuLocal '+signLocalAiRequest({privateKey,subject:'platform',audience:origin,method,url,body:payload});
   if(token)headers['x-jenfu-ai-session']=token;
   const response=await fetch(`http://127.0.0.1:${address.port}/api/ai/v1/${path}`,{method,headers,body:body?payload:undefined});
+  if(dropBody){assert.equal(response.status,200);await response.body?.cancel();throw Error('synthetic response lost');}
   const parsed=await response.json() as {descriptorVersion:string;checkedInvoke:boolean;sessionToken:string;data:Array<{id:string}>;provenance:{sources:Array<{url:string}>};
     completeness:{nextCursor?:string};error:{code:string};state:string;result:unknown};
   return {status:response.status,body:parsed};
@@ -210,6 +227,60 @@ try {
   const rows=await runActorTransaction(database,config,actor,p=>new DomainReadRepository().listTasks(p,'ws-a','board-a'));
   for(const update of updates)assert.equal(rows.find(row=>row.id===update.id)?.title,update.data.title);
   checks.push('two-task-batch-persistence-replay-conflict-and-readback');
+  // A7: use the real HTTP session lookup and a separate signed revocation.
+  // Control ordering explicitly instead of depending on scheduling or sleeps.
+  {
+    const title=async()=> (await runActorTransaction(database,config,actor,
+      p=>reader.listTasks(p,'ws-a','board-a'),{readOnly:true})).find(row=>row.id==='ai-update')?.title;
+    const effects=async(id:string)=>(await admin.query(
+      'SELECT 1 FROM projed_core.ai_operations WHERE operation_id=$1',[id])).rowCount;
+    const makeWrite=(title:string)=>({...checkedWrite,operationId:randomUUID(),input:{...input,value:{title}}});
+    const before=await title();
+    const interrupted=proof(),old=await enroll(interrupted),blocked=makeWrite('must not commit');
+    const revoke=(p:AiProof)=>call('connections/revoke',{connectionId:p.connectionId,connectionGeneration:p.connectionGeneration});
+    let receiptStatus=0;
+    sessions.afterLookup=async value=>{
+      assert.ok(value===old,'unexpected synthetic session');
+      receiptStatus=(await revoke(interrupted)).status;
+    };
+    const denied=await call('invoke-checked',blocked,old);
+    assert.equal(receiptStatus,200);
+    assert.ok([401,403].includes(denied.status),'expected denial after lookup, got '+denied.status);
+    assert.equal(denied.body.data,undefined);
+    assert.equal(await effects(blocked.operationId),0);
+    assert.equal(await title(),before);
+    assert.equal((await call('operations/readback',{operationId:blocked.operationId},second)).body.state,'not_found');
+    checks.push('revoke-after-lookup-before-command-no-mutation-or-receipt');
+
+    const submitted=proof(),originToken=await enroll(submitted),write=makeWrite('committed before disconnect');
+    // Drop the response body at the client. Never dispatch the command again.
+    await assert.rejects(call('invoke-checked',write,originToken,true,true),/synthetic response lost/);
+    const lookup={operationId:write.operationId};
+    // The transaction is durable, but the caller has not received its acknowledgement yet.
+    let duringReceipt=false;
+    sessions.beforeReceipt=async()=>{
+      const stale=await call('operations/readback',lookup,originToken);
+      assert.equal(stale.status,401);
+      assert.equal(stale.body.result,undefined);
+      const deniedRead=await call('invoke-checked',checkedRead,originToken);
+      assert.equal(deniedRead.status,401);
+      assert.equal(deniedRead.body.data,undefined);
+      assert.equal((await call('invoke-checked',checkedRead,second)).status,200);
+      duringReceipt=true;
+    };
+    const ack=await revoke(submitted);
+    assert.equal(ack.status,200);
+    assert.ok(duringReceipt);
+    assert.deepEqual((await revoke(submitted)).body,ack.body);
+    checks.push('revocation-effective-before-ack-other-session-still-readable-stable-receipt');
+    assert.equal((await call('operations/readback',lookup,bob)).body.state,'not_found');
+    const recovered=await call('operations/readback',lookup,second);
+    assert.equal(recovered.status,200);
+    assert.equal(recovered.body.state,'committed');
+    assert.equal(await title(),write.input.value.title);
+    assert.equal(await effects(write.operationId),1);
+    checks.push('committed-response-lost-revoke-same-person-independent-session-readback-once');
+  }
   const before=nativeResolutions;await call('invoke',{operation:'tasks.open.mine',input:{}},token);assert.equal(nativeResolutions,before);
   const revoked=await call('connections/revoke',{connectionId:firstProof.connectionId,connectionGeneration:1});assert.equal(revoked.status,200,JSON.stringify(revoked.body));
   const receipt=await call('connections/revoke',{connectionId:firstProof.connectionId,connectionGeneration:1});assert.deepEqual(receipt.body,revoked.body);
