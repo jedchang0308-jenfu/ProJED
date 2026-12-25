@@ -64,13 +64,21 @@ export async function verifyAdmissionLocks(admin:Client,base:AiSessions,proof:(w
       SELECT gen_random_uuid(),tenant_id,id,'ws-b',legacy_board_id,'bench@example.invalid',repeat(md5(id::text),2),'member','accepted',$1,now()+interval '1 day',now(),
       'principal:b','principal:a',$2 FROM projed_core.projects p WHERE title='bench'
         AND NOT EXISTS(SELECT FROM projed_core.board_invites i WHERE i.project_id=p.id)`,[b,a]);
-    for(const mode of ['serial','pair','triple','writer','slow-triple']){
+    for(const mode of ['serial','pair','triple','writer','mixed-writer','slow-triple']){
       if(mode==='slow-triple' && boards!==128)continue;
       const actors=mode==='pair'?['a','b']:mode==='writer'?['a']:['a','a','b'];
       const prepared=await Promise.all(actors.map(()=>base.prepareAdmission()));
       const total=performance.now();
-      if(mode==='writer'){
+      const mixed=mode==='mixed-writer';
+      const writing=mixed || mode==='writer';
+      const setBoardRead=async(enabled:boolean)=>admin.query(`UPDATE projed_core.board_role_permissions m
+        SET capabilities=CASE WHEN $1 THEN ARRAY['read_board']::text[] ELSE ARRAY[]::text[] END
+        FROM projed_core.projects p WHERE p.id=m.project_id AND p.title='bench'
+        AND p.legacy_board_id='bench-2' AND m.role='member'`,[enabled]);
+      if(writing){
+        // Keep the cancellation and matrix change in the same writer transaction.
         await admin.query("BEGIN; SELECT pg_advisory_xact_lock(hashtextextended('projed:runtime-transaction:v1',0))");
+        if(mixed && boards>=2)assert.equal((await setBoardRead(false)).rowCount,1);
         await admin.query("UPDATE projed_core.board_invites SET external_access_revoked_at=clock_timestamp() WHERE legacy_board_id='bench-1'");
       }
       const run=async(who:string,i:number)=>{
@@ -95,15 +103,19 @@ export async function verifyAdmissionLocks(admin:Client,base:AiSessions,proof:(w
         try{
           const p=proof(who);
           const result=await sessions.establish(p,prepared[i]!);
-          const row=(await admin.query(`SELECT count(*)::int n,
+          const row=(await admin.query(`SELECT count(*)::int n, array_agg(p.legacy_board_id) AS ids,
             bool_and((s.permission_snapshot->'boards'->(p.id::text)->'capabilities') IS NOT DISTINCT FROM '["read_board"]'::jsonb) AS read_only
             FROM projed_core.ai_sessions ai
             JOIN projed_core.app_sessions s USING(token_hash) JOIN projed_core.projects p ON s.permission_snapshot->'boards' ? p.id::text
             WHERE ai.connection_id=$1 AND ai.principal_id=$2 AND p.title='bench'`,[p.connectionId,p.principal.principalId])).rows[0];
           assert.equal(typeof result.sessionToken,'string');
           if(who==='a'){
-            const count=boards-Number(mode==='writer' && boards>0);
-            assert.equal(calls,Number(count>0));assert.equal(row.n,count);
+            const qualified=boards-Number(writing && boards>0);
+            const expected=Array.from({length:boards},(_,i)=>'bench-'+(i+1))
+              .filter(id=>!(writing && id==='bench-1') && !(mixed && id==='bench-2'));
+            const count=expected.length;
+            assert.equal(calls,Number(qualified>0));assert.equal(row.n,count);
+            assert.deepEqual((row.ids??[]).sort(),expected.sort());
             if(count)assert.equal(row.read_only,true);
           }
         } catch(error){failures.push(error);}
@@ -113,11 +125,24 @@ export async function verifyAdmissionLocks(admin:Client,base:AiSessions,proof:(w
       if(mode==='serial'){for(const [i,actor] of actors.entries())values.push(await run(actor,i));}
       else {
         const jobs=actors.map(run);
-        if(mode==='writer')await admin.query('SELECT pg_sleep(0.1); COMMIT');
+        if(writing){
+          // Confirm an actual waiting reader before committing. Only observe this disposable database.
+          let blocked=false;
+          try {
+            for(let attempt=0;attempt<40 && !blocked;attempt++){
+              const wait=await admin.query(`SELECT EXISTS(SELECT FROM pg_stat_activity
+                WHERE datname=current_database() AND pg_backend_pid()=ANY(pg_blocking_pids(pid))) AS blocked`);
+              blocked=wait.rows[0].blocked;
+              if(!blocked)await new Promise(resolve=>setTimeout(resolve,10));
+            }
+          } finally { await admin.query('COMMIT'); }
+          if(!blocked)failures.push(Error('writer did not overlap admission: '+mode+' '+boards));
+        }
         values.push(...await Promise.all(jobs));
       }
       reports.push({boards,mode,elapsed:Math.round(performance.now()-total),values,failures:failures.length});
-      if(mode==='writer')await admin.query("UPDATE projed_core.board_invites SET external_access_revoked_at=NULL WHERE legacy_board_id='bench-1'");
+      if(mixed && boards>=2)assert.equal((await setBoardRead(true)).rowCount,1);
+      if(writing)await admin.query("UPDATE projed_core.board_invites SET external_access_revoked_at=NULL WHERE legacy_board_id='bench-1'");
     }
   }
   console.log(JSON.stringify({event:'admission-locks',reports}));

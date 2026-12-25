@@ -95,3 +95,7 @@ Platform 774a91c、OrgMaster 743a88e、ProJet 18eb636b 加本次修正。沿雙�
 ## 固定測試帳號驗收（待驗）
 
 依 [Platform 五帳號共同規則](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#fixed-test-accounts) 與 DEV-026 交接。P0 接 DEV-075 的 TEST-01，原生只授測試板 A，逐筆核對任務及板 B 拒絕。真正外部人員須由原生邀請、核准、接受進入 UI，未受邀及撤權後舊連線拒絕。限時讀取工具不計 UI 驗收。 回報版本、環境、代號、成功與拒絕及回收結果。正式身分未證隔離不啟用。
+
+## 2026-12-25　Platform DEV-023 A3 並行准入
+
+ProJet 基底 b7d9caad、Platform 39dfbb69、OrgMaster 58cee45f，隔離驗收 20261225T062816Z-53f23fde 通過。合成身分 A 兩筆與 B 一筆同時准入，先在拋棄式 PostgreSQL 確認有讀取等待本交易，再提交邀請撤權（有板時）及第二板角色讀權移除（至少兩板時）。逐筆核對 A 的板號與讀權，B 驗證成功准入。0、1、10、128 板各耗時 41、42、53、311 毫秒。A 有待驗資格時僅一趟批次查詢。單次本機數字未代表正式延遲；未使用真人或正式資料。
