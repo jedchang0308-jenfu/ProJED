@@ -629,7 +629,14 @@ try {
     assert.equal(seeded.rowCount,128);
     checks.push('admission-concurrency-and-writer-fence');
   }
-  const active=platformRoot?await enroll(proof()):second;
+  // Admission snapshots cannot acquire boards seeded after the session began.
+  // Keep the old session as a negative control and measure the new grant separately.
+  if (baselineReads && !platformRoot) {
+    const previous = await measureMine(await sessions.resolve(second), 0);
+    assert.deepEqual(previous, baselineReads);
+    checks.push('pre-seed-session-does-not-expand-to-benchmark-boards');
+  }
+  const active = platformRoot || baselineReads ? await enroll(proof()) : second;
   assert.equal((await call('invoke',{operation:'tasks.open.mine',input:{}},active)).status,200);
   let priorCursor:string|undefined;
   if(process.env.DEV023_LOCK_QA==='1'){
