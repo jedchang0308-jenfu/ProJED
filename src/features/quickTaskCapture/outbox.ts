@@ -287,6 +287,7 @@ export const finishQuickCaptureLease = async (
   lastErrorCode: string | null = null,
   retryAfterMs = 0,
   receipt?: QuickCaptureReceipt,
+  refusedBeforeCreate = false,
 ) => {
   const frozen = state === 'synced' ? await getQuickCapture(captureId) : null;
   const receiptMatches = state !== 'synced' || Boolean(frozen && receipt && await hasMatchingReceiptHash({ ...frozen, receipt }));
@@ -317,7 +318,8 @@ export const finishQuickCaptureLease = async (
       next = {
         ...record,
         state: nextState,
-        ...(record.receiptPending && (state === 'synced' || lastErrorCode === 'NOT_DISPATCHED') ? { receiptPending: false } : {}),
+        ...(record.receiptPending && (state === 'synced' || lastErrorCode === 'NOT_DISPATCHED'
+          || (refusedBeforeCreate && state === 'failed_auth' && lastErrorCode === 'ACTOR_CHANGED')) ? { receiptPending: false } : {}),
         lastErrorCode: nextErrorCode,
         nextAttemptAt,
         leaseId: null,

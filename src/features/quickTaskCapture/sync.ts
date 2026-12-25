@@ -1,4 +1,5 @@
 import { isHttpBackend } from '../../services/backendMode';
+import { HttpApiError } from '../../services/httpApi/httpApiClient';
 import { writesPaused } from '../../services/httpApi/serviceAvailability';
 import {
   acquireQuickCaptureLease,
@@ -61,6 +62,11 @@ export const flushQuickTaskOutbox = async (
       if (finished?.state === 'synced' && await allowed()) onProgress?.(leased.captureId, 'synced');
     } catch (error) {
       const state = classifyQuickSyncError(error);
+      // The server checks the expected actor before creating the task. A local
+      // binding change has no request ID and may follow an actual commit.
+      const refusedBeforeCreate = isHttpBackend && !leased.receiptPending
+        && error instanceof HttpApiError && error.status === 409
+        && error.code === 'ACTOR_CHANGED' && !!error.requestId?.trim();
       const writePaused = isQuickSourceWritePaused(error);
       const unavailable = !leased.receiptPending && error instanceof Error && error.message === 'SERVICE_MAINTENANCE';
       const retryAfter = unavailable ? 60000 : parseRetryAfter(error && typeof error === 'object' && 'retryAfter' in error ? (error as { retryAfter?: unknown }).retryAfter : null);
@@ -70,7 +76,7 @@ export const flushQuickTaskOutbox = async (
         state,
         unavailable ? 'NOT_DISPATCHED' : writePaused ? QUICK_SOURCE_WRITE_PAUSED
           : error && typeof error === 'object' && 'code' in error ? String((error as { code?: unknown }).code) : 'SYNC_FAILED',
-        retryAfter,
+        retryAfter, undefined, refusedBeforeCreate,
       );
       if (await allowed()) onProgress?.(leased.captureId, state);
       if (state === 'failed_auth') return true;
