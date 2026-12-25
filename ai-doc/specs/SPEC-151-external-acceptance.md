@@ -110,3 +110,12 @@ ProJet d83fb89a 加本次測試，搭配 Platform bfb38847、OrgMaster 58cee45�
 - 未重送命令。另一人查不到操作，同人另一連線以原操作編號查回 committed，核對原生標題及唯一操作紀錄。
 
 本輪沒有在寫入交易內插入停權或全域登出，其他站交易與真人測試另驗。
+
+
+## 2026-12-25　DEV-026 檢視者的同工作區隔離與回收
+
+ProJet 0d1c2d5e 加本次案例，Platform c6a439fd，OrgMaster 58cee45。指定 DEV023_PLATFORM_QA_ROOT、DEV023_ORGMASTER_QA_ROOT 及 DEV026_VIEWER_CLEANUP=1，執行 npm run verify:dev-144:pg。隔離執行 20261225T130141Z-1954c93c 共 30 項通過。須見 viewer-no-residual-scope-after-board-removal-preserves-unrelated-sessions 及 dev026-native-isolated-viewer-accept-ai-parity-deny-workspace-cleanup，未啟用旗標的一般套件不算此驗收。
+
+- 同一拋棄式工作區放兩張合成板。原生與 AI 都只增加受邀板，另一板任務 404，改寫受邀板任務及建立看板均 403，任務不變且查無操作。移板後原工作階段失效，舊 AI 401，新 AI 讀原任務 404。
+- 首次要求刪除工作區時一併註銷移板後登入，該斷言失敗。比對原生及 AI 權限快照，名冊仍有 active 成員，但兩者均無該工作區可見權、工作區授權或看板權。依實際權限損失核對，清理前後均只見原有看板，無關登入正常。
+- 由建立者刪除合成工作區，再查工作區、成員、範圍、邀請、看板及任務皆無殘留。此為本機合成身分及資料，未寄信，未執行 STG TEST-02 或 TEST-03。
