@@ -119,7 +119,7 @@ const profile = path.join(output, 'browser-profile');
 let context;
 const diagnostics = [];
 const timings = {};
-const expectedChecks = 24;
+const expectedChecks = 25;
 try {
   const launch = async () => {
     const browserContext = await chromium.launchPersistentContext(profile, { channel: 'msedge', headless: true,
@@ -210,6 +210,17 @@ try {
   await page.getByRole('button', {name: '重試', exact: true}).click();
   await page.locator('[data-main-sidebar-toggle]').waitFor();
   check('unavailable-bootstrap-recovers-same-session-without-login', logins.length === loginCountBeforeRetry);
+  status = 503;
+  await page.goto(origin + '/quick-task/', {waitUntil:'commit'});
+  const quickStatus = page.locator('#quick-task-auth-status');
+  await quickStatus.filter({hasText:'登入狀態待確認'}).waitFor({timeout:10000});
+  const waitingTitle = page.getByRole('textbox', {name:'任務名稱'});
+  await waitingTitle.fill('temporary failure draft');
+  status = 200;
+  await quickStatus.filter({hasText:'此快速 App 已登入'}).waitFor({timeout:12000});
+  check('quick-first-read-recovers-without-focus-login-or-submit', logins.length === loginCountBeforeRetry &&
+    await waitingTitle.inputValue() === 'temporary failure draft' && committedCaptures.size === 0);
+  await waitingTitle.fill('');
   const before = renewals;
   timings.rememberedQuickInputMs = [];
   for (let sample = 0; sample < 5; sample++) {

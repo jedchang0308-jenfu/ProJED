@@ -254,8 +254,22 @@ const setAuthStatus = (text: string, showLogin: boolean, showLogout = false) => 
     authStatus.append(logoutButton);
   }
 };
+// Cold start and renewal share one foreground-only retry budget and timer.
+const scheduleAuthRetry = (expected: typeof authSnapshot) => {
+  if (retryTimer !== null || !pageActive || !navigator.onLine || authRetryCount >= 7) return;
+  const delay = 5_000 * 2 ** authRetryCount++;
+  retryTimer = window.setTimeout(() => {
+    retryTimer = null;
+    if (!pageActive || document.visibilityState !== 'visible' || !navigator.onLine) return;
+    if (expected) {
+      if (authSnapshot?.authEpoch === expected.authEpoch) void verifyAndFlush(authSnapshot);
+    } else if (!authSnapshot) void refreshAuthAndSync();
+  }, delay);
+};
 const showMissingQuickSession = (state: ReturnType<QuickAuthApi['getQuickSessionLoadState']>) => {
+  if (isHttpBackend && state === 'unreachable') scheduleAuthRetry(null);
   if (state === 'unauthenticated') {
+    clearRetryTimer();
     setAuthStatus('此快速 App 尚未登入', true);
     return;
   }
@@ -342,14 +356,7 @@ const verifyAndFlush = async (expected: NonNullable<typeof authSnapshot>) => {
         : verification.status === 'unreachable' ? '登入狀態待確認；服務恢復後自動同步'
           : '登入狀態已變更，請重新確認';
       setAuthStatus(label, verification.status === 'unauthenticated', false);
-      // Initial verification plus seven retries is the eight-check event budget.
-      if (verification.status === 'unreachable' && navigator.onLine && authRetryCount < 7) {
-        authRetryCount += 1;
-        retryTimer = window.setTimeout(() => {
-          retryTimer = null;
-          if (pageActive && document.visibilityState === 'visible' && authSnapshot?.authEpoch === expected.authEpoch) void verifyAndFlush(authSnapshot);
-        }, Math.min(15 * 60_000, 5_000 * 2 ** (authRetryCount - 1)));
-      }
+      if (verification.status === 'unreachable') scheduleAuthRetry(expected);
       return;
     }
     const verified = verification.snapshot;
