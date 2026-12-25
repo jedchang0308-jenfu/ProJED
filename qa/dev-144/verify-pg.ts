@@ -219,6 +219,7 @@ try {
   const late=await sessions.prepareAdmission();await assert.rejects(sessions.establish(firstProof,late));
   checks.push('zero-general-upstream-resolution-persistent-stable-revoke-receipt-late-admission-other-connection');
   const platformRoot=process.env.DEV023_PLATFORM_QA_ROOT;
+  if(process.env.DEV026_VIEWER_CLEANUP==='1')assert.ok(platformRoot,'Platform integration is required for viewer cleanup');
   if(platformRoot) {
     assert.ok(isAbsolute(platformRoot));
     const root=realpathSync(platformRoot);
@@ -307,6 +308,59 @@ try {
     };
     await integrate(proof('a'));
     checks.push('platform-projed-signed-integration');
+    if(process.env.DEV026_VIEWER_CLEANUP==='1'){
+      assert.match(config.binding.databaseName,/^dev139_s3_[a-f0-9]{32}$/);
+      const {CollaborationWriteRepository}=await import('../../server/collaborationWrite.js');
+      const manage=new CollaborationWriteRepository();
+      const adminActor=async()=>sessions.resolve(await enroll(proof('b')));
+      const boardIds=async()=> (await (await nativeReader(proof('a')))()).map(row=>row.id).sort();
+      const baseline=await boardIds();
+      assert.ok(baseline.includes('board-a'));
+      const title='DEV026-'+randomUUID().replaceAll('-','').slice(0,16);
+      const ws=await runActorTransaction(database,config,await adminActor(),p=>manage.createWorkspace(p,{title}));
+      const board=await runActorTransaction(database,config,await adminActor(),p=>manage.createBoard(p,ws.id,{title}));
+      const key=[ws.id,board.id] as const;
+      const creator=await adminActor();
+      await runActorTransaction(database,config,creator,p=>writer.createTask(p,...key,
+        {id:'viewer-proof',parentId:null,title:'isolated viewer proof',status:'todo',order:1}));
+      const invite=await runActorTransaction(database,config,creator,p=>manage.createInvite(p,...key,{
+        email:'a@example.invalid',external:false,defaultRole:'viewer',tokenHash:sha256(Buffer.from(randomUUID())),expiresAt:Date.now()+600000}));
+      const recipient=await (await nativeReader(proof('a'))).actor();
+      const accepted=await runActorTransaction(database,config,recipient,p=>manage.acceptInvite(p,undefined,recipient,invite.id));
+      assert.equal(accepted.defaultRole,'viewer');
+      const native=await nativeReader(proof('a'));
+      const rows=await native(...key);
+      assert.deepEqual(rows.map(row=>row.id),['viewer-proof']);
+      const ai=await enroll(proof('a'));
+      const tasks={operation:'tasks.list',input:{workspaceId:ws.id,boardId:board.id}};
+      const result=await call('invoke',tasks,ai);
+      assert.equal(result.status,200);
+      assert.deepEqual(result.body.data,JSON.parse(JSON.stringify(rows)));
+      await runActorTransaction(database,config,creator,p=>manage.removeBoardMember(p,...key,a));
+      const fresh=await nativeReader(proof('a'));
+      const stale=await native.session();
+      assert.ok(stale===null || stale.revokedAtMs!==null);
+      const expired=await call('invoke',tasks,ai);
+      assert.equal(expired.status,401);
+      assert.equal(JSON.stringify(expired.body).includes('viewer-proof'),false);
+      const stillMember=await runActorTransaction(database,config,creator,p=>reader.listWorkspaceMembers(p,ws.id));
+      assert.ok(stillMember.some(row=>row.userId===a && row.status==='active'));
+      assert.equal((await fresh()).some(row=>row.id===board.id),false);
+      const denied=await call('invoke',tasks,await enroll(proof('a')));
+      assert.ok([403,404].includes(denied.status),'expected native permission denial: '+denied.status);
+      assert.equal(JSON.stringify(denied.body).includes('viewer-proof'),false);
+      console.log('DEV026_VIEWER_REMOVED',expired.status,denied.status);
+      await runActorTransaction(database,config,creator,p=>manage.deleteWorkspace(p,ws.id));
+      for(const table of ['tenant_members','project_members','actor_scope_access','board_invites','projects']){
+        const remaining=await admin.query('SELECT 1 FROM projed_core.'+table+' WHERE tenant_id=$1',[ws.id]);
+        assert.equal(remaining.rowCount,0,table);
+      }
+      assert.deepEqual(await boardIds(),baseline);
+      const restored=await call('invoke',{operation:'boards.list',input:{}},await enroll(proof('a')));
+      assert.equal(restored.status,200);
+      assert.deepEqual(restored.body.data.map((row:{id:string})=>row.id).sort(),baseline);
+      checks.push('dev026-native-isolated-viewer-accept-ai-parity-deny-workspace-cleanup');
+    }
     // Reuse the same local actor and board. Only the employment and invitation facts change.
     const invite=randomUUID();
     await admin.query(`
