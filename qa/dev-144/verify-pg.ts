@@ -390,10 +390,13 @@ try {
       const title='DEV026-'+randomUUID().replaceAll('-','').slice(0,16);
       const ws=await runActorTransaction(database,config,await adminActor(),p=>manage.createWorkspace(p,{title}));
       const board=await runActorTransaction(database,config,await adminActor(),p=>manage.createBoard(p,ws.id,{title}));
+      const sibling=await runActorTransaction(database,config,await adminActor(),p=>manage.createBoard(p,ws.id,{title:'private-'+randomUUID()}));
       const key=[ws.id,board.id] as const;
       const creator=await adminActor();
       await runActorTransaction(database,config,creator,p=>writer.createTask(p,...key,
         {id:'viewer-proof',parentId:null,title:'isolated viewer proof',status:'todo',order:1}));
+      await runActorTransaction(database,config,creator,p=>writer.createTask(p,ws.id,sibling.id,
+        {id:'sibling-proof',parentId:null,title:'private sibling proof',status:'todo',order:1}));
       const invite=await runActorTransaction(database,config,creator,p=>manage.createInvite(p,...key,{
         email:'a@example.invalid',external:false,defaultRole:'viewer',tokenHash:sha256(Buffer.from(randomUUID())),expiresAt:Date.now()+600000}));
       const recipient=await (await nativeReader(proof('a'))).actor();
@@ -407,6 +410,36 @@ try {
       const result=await call('invoke',tasks,ai);
       assert.equal(result.status,200);
       assert.deepEqual(result.body.data,JSON.parse(JSON.stringify(rows)));
+      const viewer=await native.actor();
+      const allowed=[...baseline,board.id].sort();
+      assert.deepEqual((await native()).map(row=>row.id).sort(),allowed);
+      const listed=await call('invoke',{operation:'boards.list',input:{}},ai);
+      assert.equal(listed.status,200);
+      assert.deepEqual(listed.body.data.map(row=>row.id).sort(),allowed);
+      assert.ok(!JSON.stringify(listed.body).includes(sibling.title));
+      await assert.rejects(native(ws.id,sibling.id),{httpStatus:404});
+      const invisible=await call('invoke',{operation:'tasks.list',input:{workspaceId:ws.id,boardId:sibling.id}},ai);
+      assert.equal(invisible.status,404);
+      assert.equal(invisible.body.data,undefined);
+      for(const marker of [sibling.id,sibling.title,'sibling-proof'])assert.ok(!JSON.stringify(invisible.body).includes(marker));
+      checks.push('viewer-native-ai-hide-other-board-in-same-workspace');
+
+      const value={title:'viewer update must be denied'};
+      await assert.rejects(runActorTransaction(database,config,viewer,p=>writer.updateTask(p,...key,'viewer-proof',value)),{httpStatus:403});
+      await assert.rejects(runActorTransaction(database,config,viewer,p=>manage.createBoard(p,ws.id,{title:'denied'})),{httpStatus:403});
+      for(const [operation,input] of [
+        ['tasks.update',{...tasks.input,id:'viewer-proof',value}],
+        ['boards.create',{workspaceId:ws.id,value:{title:'denied'}}],
+      ] as const){
+        const operationId=randomUUID();
+        const refused=await call('invoke',{operation,input,operationId},ai);
+        assert.equal(refused.status,403,operation+' '+refused.status);
+        assert.equal(refused.body.data,undefined);
+        assert.equal((await call('operations/readback',{operationId},ai)).body.state,'not_found');
+      }
+      assert.deepEqual(await native(...key),rows);
+      assert.equal((await admin.query('SELECT 1 FROM projed_core.projects WHERE tenant_id=$1',[ws.id])).rowCount,2);
+      checks.push('viewer-native-ai-deny-task-write-and-board-create-no-effect');
       await runActorTransaction(database,config,creator,p=>manage.removeBoardMember(p,...key,a));
       const fresh=await nativeReader(proof('a'));
       const stale=await native.session();
@@ -417,12 +450,44 @@ try {
       const stillMember=await runActorTransaction(database,config,creator,p=>reader.listWorkspaceMembers(p,ws.id));
       assert.ok(stillMember.some(row=>row.userId===a && row.status==='active'));
       assert.equal((await fresh()).some(row=>row.id===board.id),false);
-      const denied=await call('invoke',tasks,await enroll(proof('a')));
+      const memberOnly=await enroll(proof('a'));
+      const denied=await call('invoke',tasks,memberOnly);
       assert.ok([403,404].includes(denied.status),'expected native permission denial: '+denied.status);
       assert.equal(JSON.stringify(denied.body).includes('viewer-proof'),false);
       console.log('DEV026_VIEWER_REMOVED',expired.status,denied.status);
+      const snapshot=async(hash:string)=>{
+        const row=(await admin.query(`SELECT revoked_at_ms IS NOT NULL AS revoked,
+          (effective->'visibleWorkspaces') ? $2::text AS visible,
+          (effective->'workspaces') ? $2::text AS scoped,
+          (effective->'boards') ? $3::text AS board
+          FROM (SELECT revoked_at_ms,projed_core.session_effective_permissions_v1(permission_snapshot,created_resource_permissions) AS effective
+            FROM projed_core.app_sessions WHERE token_hash=$1) s`,[hash,ws.id,board.id])).rows[0];
+        assert.ok(row);
+        return row;
+      };
+      const aiHash=(await sessions.resolve(memberOnly)).sessionTokenHash!;
+      const priorNative=await snapshot(fresh.hash),priorAi=await snapshot(aiHash);
+      const noAccess={revoked:false,visible:false,scoped:false,board:false};
+      assert.deepEqual(priorNative,noAccess);
+      assert.deepEqual(priorAi,noAccess);
+      const assertBaseline=async()=>{
+        assert.deepEqual((await fresh()).map(row=>row.id).sort(),baseline);
+        const spaces=await runActorTransaction(database,config,await fresh.actor(),p=>reader.listWorkspaces(p),{readOnly:true});
+        assert.ok(!spaces.some(space=>space.id===ws.id));
+        const formerMember=await call('invoke',{operation:'boards.list',input:{}},memberOnly);
+        assert.equal(formerMember.status,200);
+        assert.deepEqual(formerMember.body.data.map(row=>row.id).sort(),baseline);
+        assert.ok(!JSON.stringify(formerMember.body).includes(ws.id));
+      };
+      // An active roster row is not a scoped session grant. Unrelated boards must remain usable.
+      await assertBaseline();
       await runActorTransaction(database,config,creator,p=>manage.deleteWorkspace(p,ws.id));
-      for(const table of ['tenant_members','project_members','actor_scope_access','board_invites','projects']){
+      assert.deepEqual(await snapshot(fresh.hash),noAccess);
+      assert.deepEqual(await snapshot(aiHash),noAccess);
+      await assertBaseline();
+      assert.equal((await admin.query('SELECT 1 FROM projed_core.tenants WHERE id=$1',[ws.id])).rowCount,0);
+      checks.push('viewer-no-residual-scope-after-board-removal-preserves-unrelated-sessions');
+      for(const table of ['tenant_members','project_members','actor_scope_access','board_invites','projects','wbs_items']){
         const remaining=await admin.query('SELECT 1 FROM projed_core.'+table+' WHERE tenant_id=$1',[ws.id]);
         assert.equal(remaining.rowCount,0,table);
       }
