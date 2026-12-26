@@ -136,3 +136,8 @@ ProJet 0d1c2d5e 加本次案例，Platform c6a439fd，OrgMaster 58cee45。指定
 原本跨分頁換人等待新帳號逾時，前景檢查可能先將有效新身分當作登出。改為先隔離舊編輯，再透過既有登入讀取確認新身分。401 仍登出，暫時故障不代表登出。原測試沒有收據 GET，且誤要求多次建立。現要求同筆只建立一次，按原 ID 讀回，僅允許已建立收據及已核對的狀態與入口設定路徑。
 
 以 28bf5e37 為基底，TypeScript 及變更檔 ESLint 通過，快記與登出 24 項通過。HTTP 建置包、合成身分、無視窗 Edge 及實際 Service Worker 54 項通過，涵蓋離線重開、換人、重新核身、跨頁衝突、遺失回應及相同標題的獨立意圖。未模擬正式寫入，未替代原手機跨夜。
+
+
+## [角色單次發布與驗收](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#role-authority)
+
+看板與快速記事沿用原生資格。驗受邀者僅見指定看板，撤權後真人及 AI 均拒絕，禁止中央角色取代成員檢查。
