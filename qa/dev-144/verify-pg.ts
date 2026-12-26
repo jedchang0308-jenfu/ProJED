@@ -1,3 +1,4 @@
+import {AiError} from '../../server/aiContract.js';
 import assert from 'node:assert/strict';
 import {readFileSync,realpathSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
@@ -290,6 +291,7 @@ try {
   const late=await sessions.prepareAdmission();await assert.rejects(sessions.establish(firstProof,late));
   checks.push('zero-general-upstream-resolution-persistent-stable-revoke-receipt-late-admission-other-connection');
   const platformRoot=process.env.DEV023_PLATFORM_QA_ROOT;
+  if(process.env.DEV026_BOARD_EXPIRY==='1')assert.ok(platformRoot,'Platform integration is required for early expiry');
   if(process.env.DEV026_VIEWER_CLEANUP==='1')assert.ok(platformRoot,'Platform integration is required for viewer cleanup');
   if(platformRoot) {
     assert.ok(isAbsolute(platformRoot));
@@ -364,12 +366,30 @@ try {
           assert.deepEqual(ordered(rows),ordered(JSON.parse(JSON.stringify(expected))));
           parity.push(client);
         };
-        const compared=await runIntegration({call,proof:identity,approvedPrincipalId,nativeRead,compareOpenTasks,setExchange:(handler:Exchange)=>{integratedExchange=handler;}});
+        const expired=new Set<string>();
+        const expireBoardSession=process.env.DEV026_BOARD_EXPIRY==='1'?async (connection:string)=>{
+          assert.ok(!expired.has(connection));
+          assert.equal(sessions.afterLookup,undefined);
+          // Inject a one-shot native expiry after lookup, never edit a live session row.
+          sessions.afterLookup=async token=>{
+            assert.ok(typeof token==='string');
+            const match=await admin.query('SELECT 1 FROM projed_core.ai_sessions WHERE token_hash=$1 AND connection_id=$2 AND principal_id=$3',
+              [sha256(Buffer.from(token)),connection,identity.principal.principalId]);
+            assert.equal(match.rowCount,1);
+            expired.add(connection);
+            throw new AiError('session_expired',401);
+          };
+        }:undefined;
+        const compared=await runIntegration({call,proof:identity,approvedPrincipalId,nativeRead,compareOpenTasks,expireBoardSession,setExchange:(handler:Exchange)=>{integratedExchange=handler;}});
         assert.equal(typeof integratedExchange,'function');
         const employee=identity.principal.employeeId!==null;
         const clients=['codex','antigravity','muse'];
         const windows=employee?['finite','persistent']:['finite'];
         assert.deepEqual(compared,windows.flatMap(window=>clients.map(tool=>tool+'-'+window)));
+        if(expireBoardSession){
+          assert.equal(expired.size,compared.length);
+          checks.push(...compared.map((name:string)=>(approvedPrincipalId?'approved-':'')+'early-board-session-expiry-'+(employee?'employee-':'external-')+name));
+        }
         if(process.env.DEV023_JOINT_DUTIES==='1'){
           assert.deepEqual(parity,employee?compared:[]);
           checks.push(...parity.map(name=>'joint-current-duties-open-tasks-native-'+name));
