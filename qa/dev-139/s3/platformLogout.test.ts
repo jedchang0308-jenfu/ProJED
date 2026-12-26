@@ -27,7 +27,7 @@ test('focus checks stay in ProJet and only expire a live watch on 401', async ()
     if (!status) throw new Error('offline');
     return { status };
   });
-  const stop = portal.watchSignedOut('/api/v1/session', () => expired++);
+  const stop = portal.watchSignedOut('/api/v1/session', (reason:string) => { assert.equal(reason,'denied'); expired++; });
   try {
     for (status of [0, 503, 200, 401]) {
       window.dispatchEvent(new Event('focus'));
@@ -101,7 +101,7 @@ test('A06 a successful session for another account or context closes the old edi
   let expired = 0;
   let data:unknown;
   const {window,portal,navigation} = fixture(async () => Response.json({data}));
-  const stop = portal.watchSignedOut('/api/v1/session', () => expired++, {accountId:'company',contextId:'old'});
+  const stop = portal.watchSignedOut('/api/v1/session', (reason:string) => { assert.equal(reason,'changed'); expired++; }, {accountId:'company',contextId:'old'});
   try {
     for (const [account, context, expected] of [
       ['company','old',0], ['personal',null,0], ['personal','new',1], ['company','new',2],

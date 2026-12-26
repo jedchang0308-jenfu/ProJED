@@ -55,7 +55,7 @@ export async function requestPlatformLogout(accountId: string, contextId: string
 }
 
 type SessionBinding = Readonly<{accountId: string; contextId: string}>
-export function watchSignedOut(path: string, onSignedOut: () => void, bound?: SessionBinding | (() => SessionBinding | null)) {
+export function watchSignedOut(path: string, onSignedOut: (reason: "denied" | "changed") => void, bound?: SessionBinding | (() => SessionBinding | null)) {
   // Quick already owns its agent listener and can change accounts without remounting.
   const stopAgent = typeof bound === 'function' ? () => {} : watchAgentStatus()
   let flight: AbortController | undefined
@@ -81,7 +81,7 @@ export function watchSignedOut(path: string, onSignedOut: () => void, bound?: Se
       const session = actor && result.status === 200 ? parseSession(await result.json()) : undefined
       if (signal.aborted || document.hidden || (typeof bound === 'function' && actor !== bound())) return
       if (result.status === 401 || (session && actor && (session.uid !== actor.accountId ||
-          session.authContextId !== actor.contextId))) onSignedOut()
+          session.authContextId !== actor.contextId))) onSignedOut(result.status === 401 ? "denied" : "changed")
     } catch { /* A network error does not prove logout. */ }
     finally { if (flight === request) flight = undefined }
   }

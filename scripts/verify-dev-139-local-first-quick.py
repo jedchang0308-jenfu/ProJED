@@ -109,6 +109,16 @@ class Fixture(SimpleHTTPRequestHandler):
                 "email": Fixture.account + '@example.invalid', "displayName": None,
             }} if Fixture.session_status == 200 else {"error": {"code": "AUTH_REQUIRED"}})
             return
+        if path.startswith("/api/v1/quick-tasks/") and path.endswith("/receipt"):
+            if Fixture.session_status != 200 or self.headers.get("x-projed-expected-account-id") != Fixture.account:
+                self.respond(401, {"error": {"code": "AUTH_REQUIRED"}})
+                return
+            capture = path.split("/")[-2]
+            Fixture.reads.append(capture)
+            saved = Fixture.receipts.get(capture)
+            self.respond(200, {"data": {**saved, "created": False}
+                if saved and saved["ownerId"] == Fixture.account else None})
+            return
         if path.startswith("/api/"):
             self.respond(404, {"error": {"code": "NOT_FOUND"}})
             return
@@ -224,6 +234,7 @@ async def behavior(browser, origin, checks):
     Fixture.session_status = 200
     Fixture.receipts = {}
     Fixture.posts = []
+    Fixture.reads = []
     Fixture.requests = []
     context = await browser.new_context(viewport={"width": 390, "height": 844})
     context.set_default_timeout(12000)
@@ -383,7 +394,7 @@ async def behavior(browser, origin, checks):
         Fixture.outcome = "committed"
         resolved = await wait_capture(page, unknown["title"], "synced")
         calls = [post for post in Fixture.posts if post["captureId"] == unknown["captureId"]]
-        check("unknown-result-reconciles-original-receipt-without-duplicate", len(calls) >= 2
+        check("unknown-result-reconciles-original-receipt-without-duplicate", len(calls) == 1 and unknown["captureId"] in Fixture.reads
             and resolved["captureId"] == unknown["captureId"] and len(Fixture.receipts) == 2)
         # A separate explicit create is a new intent, even with the same title.
         # It must not mutate/reuse the success record from the preceding form.
@@ -434,7 +445,10 @@ async def behavior(browser, origin, checks):
         check('fresh-login-does-not-silently-claim-unbound-input', unbound['accountId'] is None
             and not any(post['captureId']==unbound['captureId'] for post in Fixture.posts))
         check("quick-start-does-not-download-boards-or-call-models", not external
-            and all(not path.startswith("/api/") or path in ("/api/v1/session", "/api/v1/quick-tasks") for path in Fixture.requests))
+            and all(not path.startswith("/api/") or path in ("/api/v1/session", "/api/v1/quick-tasks",
+                    "/api/service-status", "/api/v1/origin-switch/config")
+                or path in {f"/api/v1/quick-tasks/{capture}/receipt" for capture in Fixture.receipts}
+                for path in Fixture.requests))
         if errors:
             print('Quick browser errors: ' + json.dumps(errors, ensure_ascii=False), flush=True)
         check("no-uncaught-browser-errors", not errors)
