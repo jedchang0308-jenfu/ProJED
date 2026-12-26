@@ -1371,6 +1371,33 @@ async function rememberedLogin(f: Fixture, entry: 'main' | 'quick' = 'main') {
   assert.equal(completed.status,303);
   return cookieValue(completed);
 }
+for (const entry of ['main','quick'] as const) test('DEV-151 '+entry+' cancels account selection at 72h without extending identity or bypassing logout',async()=>{
+  const f=fixture()
+  const cookie=await rememberedLogin(f,entry)
+  const token=tokensFromCookie(cookie).sessionToken!
+  const original=f.store.sessions.get(digest(token))!
+  const origin=f.origins[entry]
+  f.setNow(f.now()+72*60*60_000)
+  assert.ok(original.identity.sourceSessionExpiresAtMs<f.now())
+  const read=()=>f.service.resolveActor(request('GET','/api/v1/session',{host:host(origin),cookie}))
+  await read()
+  const login=await f.service.dispatchAuth(request('POST','/api/v1/session/login',{
+    origin,host:host(origin),cookie,'content-type':'application/json',
+  },JSON.stringify({entry,accountSelection:true,rememberDevice:true})),'switch')
+  const destination=authorizationFrom(login)
+  const state=new URL(destination.searchParams.get('returnTo')!,destination.origin).searchParams.get('state')!
+  assert.ok(state)
+  const cancelled=await f.service.dispatchAuth(callbackCancelRequest(origin,cookieValue(login),state),'cancel')
+  assert.equal(cancelled.status,303)
+  assert.equal(tokensFromCookie(cookieValue(cancelled)).sessionToken,token)
+  await read()
+  assert.equal(f.store.calls.includes('renewSession'),false)
+  assert.equal(f.store.sessions.get(digest(token))!.identity.sourceSessionExpiresAtMs,original.identity.sourceSessionExpiresAtMs)
+  f.setState(stateFor(identityAt(f.now(),{authEpoch:original.identity.authEpoch+1}),f.now()))
+  f.store.guardRevision=String(Number(f.store.guardRevision)+1)
+  await assert.rejects(read(),{code:'IDENTITY_MAPPING_CONFLICT'})
+})
+
 test('only newly issued v4 sessions defer foreground renewal, and a read never extends the window', async () => {
   const f = fixture();
   const cookie = await rememberedLogin(f);

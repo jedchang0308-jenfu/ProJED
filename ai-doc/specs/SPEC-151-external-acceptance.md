@@ -7,6 +7,8 @@
 <a id="on-demand-ai"></a>
 ### 2026-12-26　外部 Muse 與快速記事按需驗收
 
+**候選自查**　合成主站及快記的記住裝置工作階段在 72 小時仍可讀，取消選帳保留原工作階段，不延長來源登入。模擬全域登入世代與本地撤權版本變動後，兩者均拒絕讀取。外部核准收回時即使成員列仍在，重建權限也無法讀板。首次模擬誤取外層 state 而回 401，依原登入協定改讀 returnTo 內的 state 後，S2 單元 651/651、AI 單元 38/38、AI 型別通過。未新增本站保活。三站隔離與真實 Muse 跨日仍待驗。
+
 依 [Platform DEV-023 按需判定](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-023-unified-ai-access.md#on-demand-ai) 及 [AI 與真人同進同出](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#ai-follows-human)。本輪為核定工作，未舉證項維持待驗。
 
 優先配合 Platform 重現外部本人跨日沿用原 Muse，核對原生仍可見的同一張板與既有任務。驗證時只讀，不重送歷史記事。原生裝置保持登入與共同登入分別取證，任一方不能替另一方續期。
