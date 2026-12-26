@@ -60,6 +60,7 @@ test('AI personal admission requires an exact personal state, active mapping and
 test('personal AI permissions intersect native and invited roles on the one active approved board',async()=>{
  const {captureSessionPermissions}=await import('../../server/sessionPermissions.js');
  const identity={principalKind:'personal' as const,principalId:'external',googleSubject:'subject'};
+ let granted=true;
  const board={id:'approved',workspace_id:'shared',board_role:'editor',inherited_role:'admin',
   capabilities:['read_board','edit_task'],approved_capabilities:['read_board'],direct_capabilities:['read_board','edit_task'],
   owns_workspace:false,created_board:false,external_invite_id:'accepted',approved_role:'viewer',external_revoked_at:null};
@@ -74,7 +75,7 @@ test('personal AI permissions intersect native and invited roles on the one acti
   assert.equal(args[1],identity.principalId);assert.equal(args[3],identity.googleSubject);
   assert.deepEqual(args[0],['accepted','pending']);assert.deepEqual(args[4],['approved','pending']);
   assert.deepEqual(args[5],['viewer','viewer']);
-  return {rows:[{position:1}]};
+  return {rows:granted?[{position:1}]:[]};
  }} as unknown as PoolClient;
  const permissions=await captureSessionPermissions(client,identity);
  assert.deepEqual(permissions.workspaces,{});
@@ -82,4 +83,9 @@ test('personal AI permissions intersect native and invited roles on the one acti
  assert.ok(permissions.boards.approved);
  assert.deepEqual(permissions.boards.approved.capabilities,['read_board']);
  assert.equal(permissions.boards.approved.inheritedRole,null);
+ // The native membership row can outlive withdrawal. No new session may inherit it.
+ granted=false;
+ const after=await captureSessionPermissions(client,identity);
+ assert.deepEqual(after.boards,{});
+ assert.deepEqual(after.workspaces,{});
 });
