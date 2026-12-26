@@ -310,7 +310,7 @@ export const completeQuickOAuthCallback = async () => undefined;
 export const consumeQuickOAuthClaimIntent = () => null;
 export const subscribeQuickAuth = async (onChange: (snapshot: QuickAuthSnapshot | null) => void) => {
   let active = true;
-  const rejectActor = (actor: {accountId:string;contextId:string}) => {
+  const rejectActor = (actor: {accountId:string;contextId:string}, changed = false) => {
     const expected = getQuickAuthSnapshot();
     if (!expected || expected.accountId !== actor.accountId || expected.accessToken !== sessionIdentity(actor.contextId)) return;
     const revision = sessionLoadRevision;
@@ -321,13 +321,20 @@ export const subscribeQuickAuth = async (onChange: (snapshot: QuickAuthSnapshot 
           || currentActor?.accountId !== actor.accountId || currentActor.contextId !== actor.contextId) return;
       httpApiClient.clearExpectedActor(actor);
       await rejectSession(observed?.sessionId === expected.accessToken ? observed : undefined);
-      if (active && locallyStopped) onChange(null);
+      if (!active || !locallyStopped) return;
+      onChange(null);
+      // A verified actor change is not a logout. Fence the old editor first,
+      // then read the new cookie through the normal revision-checked path.
+      if (changed && active && locallyStopped && revision === sessionLoadRevision) {
+        const next = await loadQuickSession();
+        if (active && next && next === getQuickAuthSnapshot()) onChange(next);
+      }
     })();
   };
   const unsubscribeFailure = httpApiClient.subscribeSessionFailure(rejectActor);
-  const stopWatch = watchSignedOut('/api/v1/session', () => {
+  const stopWatch = watchSignedOut('/api/v1/session', reason => {
     const actor = httpApiClient.getExpectedActor();
-    if (actor) rejectActor(actor);
+    if (actor) rejectActor(actor, reason === "changed");
   }, httpApiClient.getExpectedActor);
   const stop = installForegroundSessionRenewal(async signal => {
     const expected = getQuickAuthSnapshot();
