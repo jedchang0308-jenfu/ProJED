@@ -2,7 +2,7 @@
 
 <a id="acceptance-dev-151"></a>
 
-- **DEV-151 · 待實作與驗證**　[ProJet 外部協作與看板驗收](specs/SPEC-151-external-acceptance.md)。先備三組隔離看板，真實外部入口另待核准。相依及驗收見 [Platform DEV-026](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-026-risk-based-acceptance.md#owners)。
+- **DEV-151 · [按需驗收](specs/SPEC-151-external-acceptance.md#on-demand-ai)**　[ProJet 外部協作與看板驗收](specs/SPEC-151-external-acceptance.md)。先備三組隔離看板，真實外部入口另待核准。相依及驗收見 [Platform DEV-026](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-026-risk-based-acceptance.md#owners)。
 
 ## DEV-144 AI 連線與原生工作階段
 

@@ -4,6 +4,15 @@
 
 **責任**　ProJet 管原生邀請、成員、看板、任務與 AI 交易。依 [SPEC-139](SPEC-139-projed-jenfu-platform-onboarding.md)、[外部邀請判定](../../server/externalBoardInvites.ts)、[裝置效期](SPEC-143-projed-remembered-device-session.md) 及 [DEV-144 隔離驗證](../../qa/dev-144/verify-pg.ts)。既有識別 `projed` 不變。
 
+<a id="on-demand-ai"></a>
+### 2026-12-26　外部 Muse 與快速記事按需驗收
+
+依 [Platform DEV-023 按需判定](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-023-unified-ai-access.md#on-demand-ai) 及 [AI 與真人同進同出](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#ai-follows-human)。本輪為核定工作，未舉證項維持待驗。
+
+優先配合 Platform 重現外部本人跨日沿用原 Muse，核對原生仍可見的同一張板與既有任務。驗證時只讀，不重送歷史記事。原生裝置保持登入與共同登入分別取證，任一方不能替另一方續期。
+
+區分正常換登入、選錯帳號、取消與主動登出。全域登出後快記、主站及原 AI 全拒絕。移除板權後驗搜尋、附件及工作區資格來源，保留其他獨立合法權利。合成記事回覆遺失只查原操作，不新增第二筆。不加本站專屬喚醒或保活。
+
 ## P0 · 先驗原生，再驗本人 AI
 
 1. 與 Platform 入口準備並行，建立可重置工作區、受邀看板 A、未授權看板 B、不同工作區 C。放入能逐筆核對的合成任務、成員與附件。一般員工和外部受邀者在 A 有同等檢視能力，另備可編輯者及錯人。原生建立後重開驗 ID、內容和版本。
