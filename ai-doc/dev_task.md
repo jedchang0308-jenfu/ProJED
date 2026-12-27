@@ -2,7 +2,7 @@
 
 <a id="acceptance-dev-151"></a>
 
-- **DEV-151 · [解除固定相依](specs/SPEC-151-external-acceptance.md#autonomy-p0) · [STG 與 PROD 等效任務](specs/SPEC-151-external-acceptance.md#stg-prod-parity) · [按需驗收](specs/SPEC-151-external-acceptance.md#on-demand-ai)**　[ProJet 外部協作與看板驗收](specs/SPEC-151-external-acceptance.md)。先備三組隔離看板，真實外部入口另待核准。相依及驗收見 [Platform DEV-026](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-026-risk-based-acceptance.md#owners)。
+- **[DEV-151　看板、快速記事與 AI](specs/SPEC-151-external-acceptance.md#autonomy-p0)**　優先核對外部准入、跨日續用及撤權。
 
 ## DEV-144 AI 連線與原生工作階段
 

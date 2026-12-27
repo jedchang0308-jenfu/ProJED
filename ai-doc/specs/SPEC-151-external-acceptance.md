@@ -1,42 +1,34 @@
 # DEV-151｜ProJet 外部協作與看板驗收
 
-2026-12-23 · [Platform DEV-026 分工與相依](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-026-risk-based-acceptance.md#sequence)／[共同規則](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#risk-based-acceptance)。規劃已核定，本任務實作與驗收待辦。
-
 **責任**　ProJet 管原生邀請、成員、看板、任務與 AI 交易。依 [SPEC-139](SPEC-139-projed-jenfu-platform-onboarding.md)、[外部邀請判定](../../server/externalBoardInvites.ts)、[裝置效期](SPEC-143-projed-remembered-device-session.md) 及 [DEV-144 隔離驗證](../../qa/dev-144/verify-pg.ts)。既有識別 `projed` 不變。
 
 <a id="autonomy-p0"></a>
 
-## P0　依操作縮減相依（待驗收）
+## 本站工作與驗收
 
-依[共同架構原則](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#architecture-principles)與[Platform 分工](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-026-risk-based-acceptance.md#autonomy-p0)執行。只在 ProJet 路徑要求專屬准入，看板、任務與快速記事沿用原生判權。一般登入不授看板權。以員工與外部核對 AI 和原生可見集合，專站資格故障時本站拒絕且不牽連一般登入。未選 PDM／FMS 時不呼叫兩站。真人登出後同一連線立即拒絕。
+專站准入只在 ProJet 入口核對，通用登入不授看板權。員工與外部比對原生及 AI 可見集合。專站資格故障時拒絕本站，不影響一般登入。未選 PDM 或 FMS 時不呼叫該站。
+
+[七站分工與順序](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-026-risk-based-acceptance.md#autonomy-p0) · [共同規則](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#architecture-principles)
 
 <a id="stg-prod-parity"></a>
 
-### STG 與 PROD 功能等效（待落實）
-
-依 [共同規則](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#stg-prod-parity)與 [Platform DEV-026](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-026-risk-based-acceptance.md#parity-p0)，本站兩個環境共用部署定義，分別注入環境參數，沿既有流程自動比對生效設定與產物。
-
-核對建置時注入的網址、回呼、健康檢查、記住裝置、全域登出與原生看板判權。既有 STG 建置替換若改變行為，先補驗差異再沿用證據。員工及核准外部本人在授權內可用看板及快速記事，AI 所見依原生權限與同意。從 ProJet 或 Platform 登出後，舊網頁、快記與 AI 皆須拒絕，撤銷看板後重登也不得取回。原手機 Muse 隔日首問另列待驗。
-
 <a id="on-demand-ai"></a>
-### 2026-12-26　外部 Muse 與快速記事按需驗收
 
-**候選自查**　合成主站及快記的記住裝置工作階段在 72 小時仍可讀，取消選帳保留原工作階段，不延長來源登入。模擬全域登入世代與本地撤權版本變動後，兩者均拒絕讀取。外部核准收回時即使成員列仍在，重建權限也無法讀板。首次模擬誤取外層 state 而回 401，依原登入協定改讀 returnTo 內的 state 後，S2 單元 651/651、AI 單元 38/38、AI 型別通過。未新增本站保活。三站隔離與真實 Muse 跨日仍待驗。
+| 核對項目 | 本站條件 |
+| --- | --- |
+| 環境 | 比對建置網址、回呼、健康檢查、記住裝置及原生判權。從任一入口登出後，主站、快記與 AI 均拒絕。移除板權後重登不恢復。建置替換改變行為時先補驗。 |
+| 續用與拒絕 | 原手機及原 Muse 隔日唯讀同一看板及任務，待本人補驗。原生裝置及 Platform 登入各自取證，不互相續期。選錯帳號或取消須保留原有效工作階段，合成記事失聯只查原操作。移除板權後驗搜尋、附件與工作區資格，保留其他獨立權利。 |
+| 身分 | 接 DEV-075 的 TEST-01，原生只授測試板 A，逐筆核對任務及板 B 拒絕。真正外部人員須由原生邀請、核准、接受進入 UI，未受邀及撤權後舊連線拒絕。限時讀取工具不計 UI 驗收。 |
+| 原生權限 | 看板與快速記事沿用原生資格。驗受邀者僅見指定看板，撤權後真人及 AI 均拒絕，禁止中央角色取代成員檢查。 |
 
-依 [Platform DEV-023 按需判定](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-023-unified-ai-access.md#on-demand-ai) 及 [AI 與真人同進同出](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#ai-follows-human)。本輪為核定工作，未舉證項維持待驗。
-
-優先配合 Platform 重現外部本人跨日沿用原 Muse，核對原生仍可見的同一張板與既有任務。驗證時只讀，不重送歷史記事。原生裝置保持登入與共同登入分別取證，任一方不能替另一方續期。
-
-區分正常換登入、選錯帳號、取消與主動登出。全域登出後快記、主站及原 AI 全拒絕。移除板權後驗搜尋、附件及工作區資格來源，保留其他獨立合法權利。合成記事回覆遺失只查原操作，不新增第二筆。不加本站專屬喚醒或保活。
-
-## P0 · 先驗原生，再驗本人 AI
+### 先驗原生，再驗本人 AI
 
 1. 與 Platform 入口準備並行，建立可重置工作區、受邀看板 A、未授權看板 B、不同工作區 C。放入能逐筆核對的合成任務、成員與附件。一般員工和外部受邀者在 A 有同等檢視能力，另備可編輯者及錯人。原生建立後重開驗 ID、內容和版本。
 2. 接 OrgMaster DEV-075。由有邀請權者送出 A 邀請，OrgMaster 確認人、範圍、角色與期限後核准，受邀本人登入並接受。只讀者能查 A，不能寫入。合格編輯者修改一次後重新載入，核對只有一次有效結果。
 3. 未核准、已拒、撤回、到期、錯 Google 身分、跨工作區與停用者須拒絕。從收件匣、舊連結、Main／Quick、原生 API 與 AI 重送，不能取得 B／C 的名稱、ID、成員、附件或工具資訊。撤權後舊會話及更新憑證不得恢復，其他獨立授權仍有效。
 4. STG 真正外部入口合規可用後，驗 IAP 或等效入口、服務狀態、SSO 回程與原生資格分界。正確回呼能登入並讀 A，錯回呼拒絕。用原生清單對照 [Platform DEV-023 六格](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-026-risk-based-acceptance.md#a1)，確認隔日恢復及改權後拒絕。外部 Google 核身或管理員建立空看板均不足以通過。
 
-## P1–P2 · 自動化與發布
+### 自動化與發布
 
 - P1 接 [AI 請求入口](../../server/aiHttp.ts)，依原分母驗 0、1、多看板的並行建連、舊工作、回應遺失後查回、撤權與重登。只能在隔離環境注入逾時。限時入口曾在建置時更換服務名、網址、同源健康檢查。先區分執行設定與編譯輸入，保留精確服務及回呼核對。重建時逐一補驗差異、裝置及冷啟動，不得拿私站版當正式來源。
 - P2 回報邀請狀態、資格版本、實際可見集合與拒絕結果，驗錯回呼、舊分頁及測後入口回收。依 [SPEC-142](SPEC-142-projed-production-data-migration.md) 及現行站點流程確認遷移、相容讀取與回復。未解的跨網域准入阻擋真正外部切片。
@@ -46,6 +38,9 @@
 ProJet 0070 的唯讀檢視 `projed_contract.v_external_withdrawal_receipts_v1` 僅提供已撤回的外部邀請 UUID。先在原站提交移除、使舊會話失效，再送撤回通知。若通知失敗，保留本機撤權，核對原 ID 後再依原流程重送。不可因上游仍顯示 ACTIVE 恢復本機授權。
 
 先驗證可同時讀取 71、72 筆遷移的候選與回復版本，再套用 0070、驗 OrgMaster 遷移角色可讀，最後才可啟用 OrgMaster 144。僅支援 71 筆的舊程式不得作為擴充後回復版本。共享庫發布及回復演練待驗。隔離聯測以 DEV023_JOINT_INVITE=1 執行，另開 DEV023_REVERSE_WITHDRAWAL=1 驗提前通知 409、移除後舊連線失效及同 ID 重送成功。
+
+<details>
+<summary>A7 同庫交易、遷移前置與收據回復</summary>
 
 ### 同庫撤權交易驗收
 
@@ -77,6 +72,11 @@ ProJet 0070 的唯讀檢視 `projed_contract.v_external_withdrawal_receipts_v1` 
 首次 inspect 工作 projed-stg-migrate-vxgck 在帳本核對階段失敗。舊工作映像 sha256:a02a4e3886e2a3ce0d28370d47a9205a94a9514c9feefb2094b24c69cd8ffd77 與全 LF 候選有 55 份 SQL 換行差異。98481a48 與 90b61e15 的全 LF 映像均不得用於此庫的升級或回復。
 
 非正式建置先從同一提交匯出不含 db/migrations 的既有來源集合，再以 git -c core.autocrlf=true archive HEAD db/migrations 匯入空白建置目錄的 SQL 部分，遵循 .gitattributes。以舊工作映像的 binding.json 核對 71/71 檔案相符，0070 仍固定 LF。bind.mjs 以路徑排序後的 [路徑, SHA-256] 清單固定歷史輸入。不可更新既有帳本、放寬雜湊或套用到正式建置。候選及回復均須重建，重驗雙版本相容及線上 inspect 後再評估遷移。
+
+</details>
+
+<details>
+<summary>多看板回歸、並行及建連量測</summary>
 
 ### DEV-151／Platform DEV-023 多看板首問 503
 
@@ -117,9 +117,12 @@ Platform 774a91c、OrgMaster 743a88e、ProJet 18eb636b 加本次修正。沿雙�
 
 38 項 AI 單元、兩組型別及 20261223T213255Z-6b5b83a6 隔離雙庫通過，包含各階段中止、成功與記錄失敗不改結果。Platform 9aeee0fb、OrgMaster 461748b。分段紀錄尚待新版 STG 驗收。
 
-## 固定測試帳號驗收（待驗）
+</details>
 
-依 [Platform 五帳號共同規則](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#fixed-test-accounts) 與 DEV-026 交接。P0 接 DEV-075 的 TEST-01，原生只授測試板 A，逐筆核對任務及板 B 拒絕。真正外部人員須由原生邀請、核准、接受進入 UI，未受邀及撤權後舊連線拒絕。限時讀取工具不計 UI 驗收。 回報版本、環境、代號、成功與拒絕及回收結果。正式身分未證隔離不啟用。
+<details>
+<summary>跨日登入、主站與快記驗收歷程</summary>
+
+**候選自查**　合成主站及快記的記住裝置工作階段在 72 小時仍可讀，取消選帳保留原工作階段，不延長來源登入。模擬全域登入世代與本地撤權版本變動後，兩者均拒絕讀取。外部核准收回時即使成員列仍在，重建權限也無法讀板。首次模擬誤取外層 state 而回 401，依原登入協定改讀 returnTo 內的 state 後，S2 單元 651/651、AI 單元 38/38、AI 型別通過。未新增本站保活。三站隔離與真實 Muse 跨日仍待驗。
 
 ## 2026-12-25　Platform DEV-023 A3 並行准入
 
@@ -151,7 +154,4 @@ ProJet 0d1c2d5e 加本次案例，Platform c6a439fd，OrgMaster 58cee45。指定
 
 以 28bf5e37 為基底，TypeScript 及變更檔 ESLint 通過，快記與登出 24 項通過。HTTP 建置包、合成身分、無視窗 Edge 及實際 Service Worker 54 項通過，涵蓋離線重開、換人、重新核身、跨頁衝突、遺失回應及相同標題的獨立意圖。未模擬正式寫入，未替代原手機跨夜。
 
-
-## [角色單次發布與驗收](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#role-authority)
-
-看板與快速記事沿用原生資格。驗受邀者僅見指定看板，撤權後真人及 AI 均拒絕，禁止中央角色取代成員檢查。
+</details>
