@@ -2,7 +2,7 @@
 
 <a id="acceptance-dev-151"></a>
 
-- **[DEV-151　看板、快速記事與 AI](specs/SPEC-151-external-acceptance.md#autonomy-p0)**　優先核對外部准入、跨日續用及撤權。
+- **[DEV-151　看板、快速記事與 AI](specs/SPEC-151-external-acceptance.md#autonomy-p0)**　優先核對外部准入、跨日續用及撤權。 · [過往變更](https://github.com/jedchang0308-jenfu/ProJED/blob/ddbd1ddbc615897e453e8c99442c93e5cfd2bbcc/ai-doc/dev_task.md)
 
 ## DEV-144 AI 連線與原生工作階段
 
@@ -23,14 +23,7 @@
 - 0069 同步修正 0057 登入意圖與 0063 工作階段兩處 INSERT 觸發器。僅改應用的初次並行準備在 0057 因升鎖死結，已將兩處納入同一次前向遷移。中央撤銷寫入仍需獨占，登入時照常核對 cursor。禁止先用舊版應用承接 71 列。未來發布先讓相容執行檔在 70 列使用舊獨占模式，備妥可接受 71 列的回復版本再遷移。此處僅隔離測試，未正式發布或演練正式回復。
 - 執行 `DEV023_LOCK_QA=1` 搭配 `npm run verify:dev-144:pg`，測 0、1、10、128 筆已接受邀請，驗同一 intent 競爭只生效一次、在途建連與撤銷、改權等待後可見集合縮減，以及新舊鎖 SQL 分支。CI 同步執行。舊分支用不存在的版本測鎖，未實際啟動舊映像。完整輸出含 queue、lock、boards、qualification、commit，單位毫秒。
 - 128 筆合成邀請的本機對照如下。三筆為 A、A、B 不同連線，pair 為 A、B。時間自準備完成至快照讀回，不含 Platform。鎖欄為每筆鎖 SQL 合計四捨五入，0 表示低於 0.5 ms。每格單次，失敗組不作等量效能比例推論。只改查詢組採新板權限查詢配 #147 應用獨占鎖，資料庫雖已含 0069，外層獨占仍持續到提交。
-
-| 版本 | 依序 ms | pair ms | 三並行 ms | 三並行鎖 ms | 55P03 次數 | 各注入 540 ms 後失敗 |
-| --- | ---: | ---: | ---: | --- | ---: | ---: |
-| #147 87fc1d55 | 2537 | 1451 | 1276 | 0/1005/1005 | 2 | 2 |
-| 只改查詢 | 1891 | 953 | 1431 | 1/739/1008 | 1 | 2 |
-| 查詢及鎖 | 789 | 383 | 499 | 0/0/0 | 0 | 0 |
-
-改權先取得獨占並保留約 100 ms，候選等待 106 ms，確認已撤銷看板未入快照。同次 Platform 9ab9310b 另跑員工及個人簽章接入、拒絕、撤銷。這些合成測試不涵蓋正式真人流量。
+[鎖等待與改權隔離量測](https://github.com/jedchang0308-jenfu/ProJED/blob/ddbd1ddbc615897e453e8c99442c93e5cfd2bbcc/ai-doc/dev_task.md#L26-L34)
 
 ### DEV-144 / Platform DEV-023 第 70、71 列回復演練
 
@@ -207,145 +200,13 @@ Active repo：`C:\VIBE CODING\ProJED\ProJED`。不要從 `C:\VIBE CODING\ProJED`
 
 ### 2026-12-03 · JENFU/DEV-021 本機接入
 
-**2026-12-09 strict cold solo 完成。** PG severity-only 日誌確認兩次 idle-in-transaction FATAL，postmaster17416未重啟。正常登入的安全 phase 量測為交易12264 ms／event-loop lag3150 ms；預熱候選耗時191461 ms，已撤回，沒有延長任何 PG／production timeout。改將本機 native kernel 置於獨立子程序，沿原來源／runtime role／ledger／登入及權限檢查，Vite 僅 proxy；子程序正常 shutdown／父端 IPC 斷線均關閉自己的 HTTP／pool。相同登入量測284 ms／lag16 ms。主控三輪新程序1041，在其他五 App 關閉且原資料庫綁定不變下，正常登入、保護資料讀取與重整、登出、舊 cookie401及停止全通過；第2／3輪關閉診斷。原 EOF、ECONNRESET、idle timeout及未採用預熱首敗均留存，不將後來成功改寫成首次通過。沒有業務寫入／DDL／正式操作，並恢復原1011／1021／1031服務。證據見 Platform `output/dev021-entry-retirement-20261209/strict-solo-accepted-six.json`，source hashes見同目錄readback.json。
-
-最後回歸：原`verify:dev-local`納入kernel生命週期與診斷測試後27/27通過，local-host型別及相關lint通過。首輪父端IPC斷線未留下正常清理標記，已補實際host及kernel controller的disconnect清理，保留原stopped=true／PID消失／port重綁斷言後5/5通過；CPU阻塞5500 ms時API子程序9～15 ms回應。原三輪cold證據維持其版本範圍，最後lifecycle修正版另做一次strict solo確認。
-
-診斷僅明示 `PROJED_LOCAL_TRACE_PHASES=1` 時啟用，預設使用原 client、不建立 Proxy／event-loop monitor，不輸出 SQL／參數／身分／session。原生 leased Client error 修補與其驗證見下一段。此為本機測試身分 HTTP 驗收，不擴張為正式／Google／瀏覽器端到端驗收。
-
-**2026-12-09 DEV-139 leased Client 斷線修補。** 主控 normal solo 1041 的 config GET 200／匿名 session 401 已通過，首次 admin 登入 POST 30 秒 timeout 後 native PID34556 因未處理 pg Client `ECONNRESET` exit1；此為獨立於先前 PID25176 Vite stdin EOF 的首敗，reset 網路原因仍未知。唯讀核對現行 target=`127.0.0.1:51870/jenfu_local_shared_daily`，login=`projed_local_runtime_login`／runtime=`projed_runtime_disposable`，app marker=projed/v1、現行 profile ledger59/59完全一致；未證實錯庫或來源漂移。
-
-`server/db.ts` 現在從 checkout 至 release 持有專用 Client error listener；只記安全 event/code，錯誤保留交由原 query／transaction 回傳，標記 broken lease 並在原 release 強制銷毀，release 冪等且移除 listener，不作 transaction／login retry，也不更動 auth、grants 或 schema。managed transport 的隔離 fake Client 補上 EventEmitter 行為。新 `runtimeClientError.test.ts` 修補前0/3、修補後3/3 PASS；連同 readiness、managed transport、actor COMMIT outcome、PostgresAppSessionStore 的 focused DB 回歸共49/49 PASS，`tsc -p tsconfig.server.s2.json --noEmit` PASS；皆不對共享DB注入故障。
-
-首次未知登入結果另以同一 runtime role、READ ONLY 交易查回：FORCE RLS、無 bypass／owner membership、無該次 session context，可見admin session數0／expiry與revocation時間null；這不證明未提交，結果維持 `UNKNOWN_RLS_RESTRICTED`，未讀取token/hash或繞過RLS。owner未重啟daily runtime、未重送登入／業務資料或調整權限。主控可依這次已修正且測試通過的來源前提，做一次有界的新normal1041登入／read／logout驗證；live 尚未通過，不以來源測試代替。
-
-**2026-12-04 正式發布前置／55→59 forward recovery。** 人類已解除發布限制；整體跨系統驗收閉合前仍不改正式 runtime／SQL／IAM／traffic。正式 provider 只讀確認 `jenfu-platform-prod / asia-east1 / projed-prod` 的現役為 `projed-prod-db-lock-20261204-r3`，image `sha256:5f57985bc8fabf8885f0822189a1f06dad5a0c860cdcd139026f81e74a1c936d`；HTTP metadata source為 `57f2ec0d1097c4202c43c60a4e3e524ff48c9656`、managed binding55筆。保留其DB-lock修正與當前proxy／origin／SA，不能用舊revision label代替實際source。main `d818d9f4bce1078a47f87b61d86ccefb877209ef` 的 [CI47309735958](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/47309735958) isolated／OCI皆SUCCESS；本輪follow-up以該main為base，只修原migration executor、其Docker jobs依賴與必要驗證，不變更既有SQL、checksum、runtime guard或業務實作。
-
-現行55與59 runtime皆嚴格拒絕另一ledger；0059亦會拒絕缺少原生Principal fence的舊登入，因此不放寬ledger或拆除fence。既有executor將精確checksum釘定的0056～0059合成單一交易，先取得既有App exclusive advisory lock，lock timeout5秒／statement timeout30秒；失敗全批rollback，仍可由舊55版本服務，成功後只能forward到合格59版本，不再把55 image當復原來源。既有nonce PG入口新增 `-ReleaseRecoveryOnly`，以真實舊55 source、restricted runtime／migrator、正常CLI驗證：0058注入真SQL除零錯誤後DDL／ledger／資料完全回滾、舊登入讀寫仍成功；正常遷移59及冪等通過；舊55 intent拒絕、59新登入／讀寫、fresh pool延續Session、原生撤權／新登入恢復／無關人保留、20並行受保護讀取皆PASS。收據 `output/qa/dev-139/s3/20261204T101408Z-1288b68b/result.json`、`output/local-host/release-preflight/forward-recovery-first.log`；自有nonce port63006已釋放、temp移除。這是合成身分＋真原生SQL證據，未冒充Google或正式image功能驗收。
-
-可執行順序：先完成protected source／必要CI與immutable runtime59＋migration Job artifact；沿既有發布包保留現役template／proxy／origins／SA，以正常migrator交易套55→59，再以正常zero-traffic candidate／驗證／activate流程接入59。DDL前失敗可維持現役55；DDL後若candidate失敗，保留59 ledger與資料，沿既有executor用預先釘定的合格59 artifact重建／修復candidate，不切回55、不down migration、不覆回資料副本。這是forward recovery，不是獨立舊功能rollback；artifact digest與實際candidate／正式功能讀回尚待正常build及後續發布窗口，未標READY。版本化Org Appadmin投影／definition與既有Principal state／employee-link／caller須先具備；App SQL hook先於Org App-only發布，無正式人員任用寫入或IAM擴權。本機synthetic people、`central-authority-v2.sql`及本機caller不納入正式DDL。
-
-首輪 [CI47320344833](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/47320344833) OCI及其他安全套件完成，但新增原子遷移案例FAIL，原始失敗保留 `output/local-host/release-preflight/pr89-ci-first-failure.log`。CI artifact證明0056／57／59的CRLF checksum與正式LF不同，導致tail選擇錯誤退回逐檔；修正為四檔明示 `eol=lf`，59 tail不符精確checksum時任何SQL前即拒絕，並加CRLF／篡改拒絕回歸。測具改在同一migrator交易用try-lock直接證明業務shared lock的排他性，僅匹配精確SELECT，避免誤攔migration內的function body。首輪及後續測具自身失敗不改記PASS；本機先前成功範圍與新CI分開。
-
-**2026-12-04 main 正常同步（209e9be，PR85／86 等合法更新）**。PR80 live mergeability 發現衝突後，先保存實測證據為8667130，再正常 merge origin/main，不 force／rebase。唯一文字衝突在 `sessionPermissions.ts`：保留 Appadmin 全權快照，合併 main 的 typed employeeLink 與既有邀請／Session recovery／Quick 更新；兩種快照欄位可共存。local central-test 使用 employee-kind，employee-link reader 分支不執行，上游計數及原 guard／global epoch／publication floor 路徑等價；已完成真中央撤回鏈不重跑。另補 personal/null-Employee wire 的明示 Appadmin grant 解析，沿既有 Calendar 的 exact-Principal typed owner 投影解析 Employee，不換 Principal／UUID／wire，不做同名連結；無投影／錯人／跨App／撤回仍拒絕。Org task source仍f401312、087 reader bytes／既有hash／ABI未變，沒有改其他 owner source 或新增consumer grants。型別及11個受影響單元案例通過，新增 nonce 真PG personal-v4 原生 Store／Appadmin 撤權的本機18案PASS（`output/local-host/main-sync-personal-admin-pg-first.log`）。合併來源 `8ac288e57680dee7ebf50f6ba2966c8062e505e6` 的 [run47289506209](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/47289506209) isolated／OCI皆SUCCESS；去敏 artifacts `output/local-host/ci-47289506209` 包含native80、remembered／authority21、Principal fence16、snapshot67、OCI23及正常owned runtime／DB停止。`main-sync-input-equivalence.json` 列11個未變的中央鏈關鍵檔案及原59 migrations／profile不變，並明列Session capture／personal分支差異；不宣稱整個checkout逐位元組等價。此後僅回填本DEV證據，產品／測試／workflow inputs沿已驗8ac288e，不重跑已接受真中央鏈；沒有把合成proof當真人Google。
-
-**2026-12-04 15:17 +08：真 Org synthetic Appadmin 撤回／恢復 CLOSED PASS。** sole writer 為 Org source `f401312163e11c4e5da1bc30153bf5ff21d763bc`／PID33552，正常 preview→commands→ACK，run=`projed-appadmin-20261204-01`。撤回 command `87446203-62de-4d2a-b2b4-921adf1e320d`、恢復 `26a59aa4-cdca-4eda-9f59-450d311bec99`，published version19→20→21、administration10→11→12，兩次 pending0。原 grant `aa093d47-ce92-41a8-abd7-6a37632609a0` 正常撤回，恢復正常建立新 grant `128ce0e2-23ed-434d-bb7a-8d101ee379f9`；admin 在此之前 workspace／board membership 各0，沒有普通成員 fallback。三人 local publication floor 固定19、actual canonical21、global epoch0，沒有逐階段改 fixture／reconcile／抬 epoch。native readback `output/local-host/real-org-final-native-readback.json`。
-
-兩份待驗 code 分別來自獨立正常 Portal Session；audit observer source SHA=`85df9211c2551c932168d5ff9c30d1cde734008bbd4de8061a1f3895f529834e`，PID5916／session75417，`shared-private/window-observer-1796368179821.ndjson`。記錄來源 Session hash／code hash、normal `/api/auth/me` 的來源有效期限、mint 起點與首次使用時間；單一來源不允許同時兩份 pending code，從 mint 到驗證沒有再次在同來源 authorize，沒有先消耗或 supersede。舊 code 在撤回後15,055ms、恢復後34,289ms各首次 callback401，均早於60秒 TTL及原來源 expiry，未延長期限；callback 各 token HTTP1／authority SQL0，普通請求上游0。撤回後原 Session／private access／direct write401；正常新登入200但無 membership 的 private read／write404；恢復後正常新登入200、private Board／task create201／edit200／other-author record PUT200，createdBy保留、updatedBy exact admin UUID。兩個原 admin Session與降權期間 Session 均保持401，不復活；原 viewer／outsider／standalone Session 均200、上游0。這是正常真 Org/Portal 的合成人物 HTTP 鏈，不代表真人 Google 或 browser。
-
-本 App 訊號／實測為 `output/local-host/org-appadmin-{revoke-ready,blocked,completed}.json`。真 Org 收據（其他 owner 只讀）在 `C:/Users/user/.codex/worktrees/eab6/OrgMaster/output/dev060-local-host/projed-appadmin-20261204-01-writer2/{revoked,restored,completed,final-native-readback}.json`；final result=`NORMAL_CHAIN_AND_OBSERVER_PASS`。最初未開窗 writer 的 completed 路徑誤植由 Org 正常停止 idle writer／修正／新 UUID writer2 處理，原 run保留且沒有送任用。早期 `projed-http-20261204-r1-plan.json` 亦未 armed，實測僅沿 writer2 exact context。其他真 App held Session 不由本 owner 宣稱；保留其他已發布 grant／任用的 Org readback，實際其他 App Session 由主控核實。
-
-本輪曾誤將 Org private runtime control 整份讀入本聊天工具輸出，包含本機隔離測試憑證；未寫入產品證據／Git／PR，沒有對外發送，已回報主控與改用白名單讀取。未自行輪替其他 owner 憑證或操作正式 Secret。原1040、日常51870、中央12000／外部PG未停止；兩模式與原控制 Session 仍保留供主控後續整合，收尾只由各自 owner 正常停止。
-
-**2026-12-04 14:34 +08：真中央 synthetic baseline READY，尚未撤權。** 產品／bootstrap source `f3c28683e51af57cf477c6dddda367ae4fc2e103` 的正常 dispatch [run47280319986](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/47280319986) isolated／OCI 均 SUCCESS；後續只有 Org087 nonce ACL conformance 與 observer GET headers 修正。shared53461 現已由 Org 提供真正087 reader，function SHA=`1a48bd938d7764faa797130c4b545cb920af675f1abf0afd41b4afcfa97b1b2b` 與已測原始函數相同，runtime EXECUTE=false、owner=true，三人 global／ProJED pending=false。沿正常 `prepare-shared.ts <Org task control> <accounts> --authority-only --reconcile` 首次綁定 exact 三人原 UUID／Employee，publication floor19、actual global epoch0；沒有改 fixture1/1、沒有抬 epoch，收據以 UUID 保存在 `output/local-host/shared-private/central-authority-reconcile-*.json`，latest pointer 僅指向收據。證據 `authority-v2-shared-reader-ready.json`／`authority-v2-task-reconcile.log`。
-
-同 PR 後續 head `c7d41e4b5dda00b766f1024f817cbc80a49fbb7a`，正常 dispatch [run47282720903](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/47282720903) isolated／OCI 皆 SUCCESS，去敏 artifacts 保存 `output/local-host/ci-47282720903`；此後僅本 DEV 證據更新，產品／測具／workflow inputs 沿 c7d41e4 已驗來源。真中央 viewer 共同看板 access200／write403，viewer／outsider 私人看板及 outsider 共同看板 read／write404，登入各SQL1／HTTP1、一般請求上游0，`output/local-host/real-org-negative-confirmed.json` PASS。首輪 masked404 被 oracle 預期403 的失敗另存 `real-org-negative-baseline.json`；修正 oracle，未改 guard／資料／任用，未覆寫首敗。窗口索引為 `real-org-baseline-ready.json`，未包含 cookie／code／token；短效 intent 尚未 armed，等待主控序列。
-
-正常 Portal synthetic login／PKCE／單次 token exchange／native Session 三人均通過，登入每人 effective-authority SQL1、token HTTP1、其他 upstream SQL0。admin 私人 Board 讀取、task create201／edit200、他人 record GET／PUT200與 createdBy 保留／updatedBy exact admin UUID 通過，普通操作上游0；admin／viewer／outsider Session200，早先持有的 standalone Session200／上游0。新 observer PID13320／session58658，`shared-private/window-observer-1796366042697.ndjson`；原 PID2312／session7091 保留原 standalone cookie 作控制。首次業務 observer GET 漏 account/context headers 得409，保存在原 observer NDJSON；只補測具 GET headers，未弱化產品 actor guard，正常重登入後成功。短效 old intent 尚未簽發，待主控開 revoke 窗；真 producer revoke／ACK／restore、其他真 App Session 與真人 Google 尚未認列成功。
-
-authority-only 前已正常停止舊 PID28484／39440 並驗12041／12042空，之後只從 normal run.mjs 重啟 source f3c2868：standalone PID12884／session93469、integrated PID41324／session37227。53461 postmaster PID36364／start2026-12-03T08:50:59.371Z 保留，中央12000未停。actual daily control 的新 parser 負向 PASS（`authority-v2-daily-target-rejection.json`）在 PG client construction 前拒絕，沒有 daily 51870 connection／SQL；原始28P01首敗依下文保留。以上 task runtime／observer 為後續撤權與跨模式驗證保留，主控窗口完成後由 owner 正常 stdin stop 並驗 portfree；不碰1040原頁或真人 browser。
-
-**task target preflight更正**。本輪a9cbbcf的首次shared prepare誤讀原daily控制檔；舊resolver明確覆寫到127.0.0.1:53461／jenfu_local_shared_daily，該檔無connectionString。task已獨立旋轉憑證，故在client.connect即28P01失敗、尚未執行target SELECT／DDL／role／業務SQL，未連daily51870。保留`authority-v2-shared-prepare.log`及`authority-v2-target-preflight.json`：daily原檔metadata為51870／postgres／原daily datadir；正確task記錄為OrgMaster `.codex-tmp/dev021-integrated-operators.json`的migratorUrl＋disposableDataDirectory，實際53461 datadir=`C:/Users/user/.codex/worktrees/eab6/OrgMaster/.codex-tmp/dev021-pg`、postmaster仍2026-12-03T08:50:59.371Z、synthetic marker相符。正常停止own PID28484／39440後已驗12041／12042空，中央及外部PG未停。
-
-同PR修prepare來源：不再覆寫daily host/port/db；只接受已精確指向task53461的postgres URL／connection，先查actual directory／marker再取owner lock或寫入，錯role／port／DB／remote／URL query均拒，source契約現5 PASS。新增原入口`--authority-only`只處理既有native schema的local extension／exact人物pins，可另加`--reconcile`讀真上游後綁定；不重assert密碼／role／runtime grants或跑其他foundation，metadata仍保留REVOKE PUBLIC。reconcile仍須Org087已提供且ready，缺reader不重試；固定receipt檔僅latest pointer，實際收據以UUID不可覆寫保存。
-
-**版本接合首版CI與真owner契約補驗**。`b5b5d67e5efffbce2bc620eb9af1da74eadf45b5`的正常workflow_dispatch run47276714408兩job isolated144852133907／oci144852133622均SUCCESS，保留head綁定，不借舊50d88df宣稱新source通過。後續同PR補不可覆寫的reconcile receipt（固定檔僅為latest pointer），及Org實際087／083 scope原bytes的nonce conformance artifact：`qa/dev-139/local-host/orgmaster-authority-provenance.json`鎖來源與SHA，CI/runtime不依賴相鄰checkout。已在自有PG用真正087 reader及083 scope predicate重驗16組PASS，`authority-v2-owner087-first.log`，result另存pg_get_functiondef SHA供shared實例比對。pending測試不再只靠簡化boolean function：active canonical仍存在時，真正identity／ProJED事件pending拒、無關App／Principal允許；bound replay比較people.xmin／floor／generation與舊Session均不變。Org087未知Principal回單列ready=false，僅owner bootstrap role有EXECUTE，runtime無此權。正式Org發布／ACK→產品鏈仍須實際續驗。
-
-**2026-12-04 真中央版本接合修正（原PR80，開發／自查中）**。人類已明示「允許原PR必要修正」及「解除不改程式限制」，保留不merge／不發布／不接真人browser或cookie。真Org初始化9df3ecae-1c2b-4e2d-916c-902a8714b579及identity ACK已閉合，初canonical15、admin grant後16，正常Portal測試登入產生actual epoch0；舊owner預置1/1不能視為authority。Org074 legacy mapping_version取policy publication版本；穩定連結為exact URN provider pair／Principal／Employee／native UUID。只改一次fixture無法解決後續publication遞增。
-
-local central-test現將已核對mapping視為publication floor，handoff只可不倒退，global epoch完全相等；Employee補為明示DB pin，原PKCE／單次caller／期限／App Principal intent fence／SQL INSERT／一次Org權限解析及native scope guards保留。Google v4與正式managed/profile/migrations0001～0059 bytes不改。新`scripts/local-host/central-authority-v2.sql`為forward-only localhost extension，透過checksum ledger套用Employee與authority_bound欄位；runtime仍只有people SELECT，不能bind／DDL／改epoch。
-
-正常owner入口`node --import tsx scripts/local-host/prepare-shared.ts <既有private control.json> <既有accounts.json> --reconcile`，只在既有loopback disposable copy讀Org v_active_principal_mappings_v1及Platform read_principal_auth_state_v3，不授runtime上游reader。第一次bind要求placeholder舊值CAS、完整不可變身份、無既有verified中央Session歷史，沿原Principal hook先fence舊intent，綁實際epoch（0也有效），保存原UUID／成員／資料；已bound則只核對、拒版本回退／epoch變更，回報觀測publication，不寫floor或撤Session。真正global epoch前進仍走原global CAS hook。
-
-pending不能由active canonical推斷：Org083明確使App-only pending不阻斷canonical。owner bootstrap所需最小Org契約為`orgmaster_contract.read_projed_authority_admission_v1(principal_id text)`，回`contract_version text='orgmaster.projed-authority-admission.v1',principal_id text,application_id text='projed',global_pending boolean,application_pending boolean,ready boolean`；空／多列／錯version／NULL或pending均拒。Org沿既有delivery與lifecycle_blocks_application_v1判global／projed範圍，無關App／Principal不得阻擋。此reader只供owner bind，不移到每次runtime業務操作；Org實際source／ACL／空結果相容性待producer交接，不以consumer fixture當producer PASS。Platform另在原ProJED central-test code分支收斂publication不倒退與簽發時pin；wire shape、catalog/hash及SQL撤權ABI不改。
-
-本輪source契約4 PASS、localhost typecheck及DB boundary PASS；S2在sandbox首輪HTTP遭EACCES，允許隔離loopback後599 PASS。owned nonce真PG＋正常HTTP16組PASS（authority-v2-pending-final.log／principal-fence.json）：初次真值bind、非全域publication前進、identity／本App pending拒絕與無關App可用、first CAS／整批rollback、歷史Session拒placeholder重用、重播floor／generation／Session保留及原十組App/global fence。pending為consumer typed fixture層，尚非真Org producer。callback401未歸因首敗、cleanup EPIPE遮蔽與後續PG idle-in-transaction斷線均保存原log；修測具保留child原始錯誤，未延timeout或改PASS。後續有界lock觀測及收斂16案通過；不宣稱首敗已確定歸因。此為早期階段紀錄；目前 shared extension／087／首次綁定與 synthetic 正負 baseline 已完成，見本節最新紀錄，真Google仍NOT_RUN。
-
-**原1040同profile重開／中央窗口準備（21:15 +08）**。已透過computer-use文件化native `activate_window`還原既有window70426，視窗標題與profile按鈕均明示「AI測試」，選原既有1040 tab186671619；沒有操作Chrome或Google核身頁面。原頁沒有開啟中的任務／紀錄編輯器，正常進入設定沒有未儲存提示。先下載產品原生看板備份，再正常同tab reload、下載第二份備份，完整source／payload／manifest逐欄相等：workspace=`local-test-workspace`、Board=`local-test-mobile-ui-board`、21筆任務的sourceId／parentSourceId／status與其餘payload保持，checksum=`7f5e40750abd4f70f6b668e3fbf5d468e7ee9435bef30e737f0a8e282ad6bc8a`。證據`output/local-host/original-1040-reload.json`與`original-1040-{before,after}.backup.json`；最後回到原看板，所有分頁與profile保留。原生備份排除的會議／工作紀錄、附件、成員／權限、訂閱及其他看板仍非此案分母；未聲稱跨origin遷移或全部歷史資料已比對。先前CDP focus timeout及最小化觀測保留為工具失敗，已用正常native API完成本案，History鎖定不再列永久阻塞。
-
-12041已沿原stdin `stop`正常結束PID39548／session32349，再從本專案正常`run.mjs`載入59份binding啟動PID45128／session48362，原53461及資料保留。新增選用`upstream-trace.mjs`從本專案安裝位置patch實際pg與fetch，只記PID／時間／kind／origin／SQL或path雜湊，不記SQL參數／query／headers／body。真runtime role唯讀Org投影SELECT計1、普通SQL排除、真HTTP健康讀取計1的instrumentation check PASS，`output/local-host/upstream-trace-check.json`；此為觀測器自查，並非中央登入1/0結果。兩模式私有env已綁observer，12042仍由Platform coordinator啟停。
-
-真Org83窗口沿既有ABI：`projed_contract.invalidate_principal_sessions_v1(text) RETURNS integer`，caller exact `jenfu_orgmaster_migrator`，Org083 snapshot reconciliation同發布交易先撤後發；一參數同交易重入去重，跨交易caller重播由原Org reconciliation判定。明示overload `(text,uuid,bigint)` 回`invalidated_accounts integer,generation bigint,replayed boolean`，operation UUID與expected generation必須沿用，不能改global epoch。root操作者正常走Org `/api/orgmaster/governance/administrators/preview`→`commands`→原outbox/ACK，再供Portal登入；finance operator只有FMS普通任用管理權，不能當ProJED Appadmin授予者。窗口前須由主控／Org固定target Portal selector、exact Principal／Employee、owner local UUID、global mappingRevision／authEpoch、command／expected revisions與原grant恢復方式。原`dev021-projed-*`只有owner人物映射，未認列canonical任用或任意同名連結。
-
-`observe-central-window.mjs`以normal HTTP及逐origin cookie jar保留舊Session／55秒內intent，支援login／intent／callback／probe／business／logout；憑證僅記憶體，report只有狀態、ID、計數。task observer PID37464／session47340，`shared-private/window-observer-1796303722149.ndjson`已保存單機登入及held session200、上游HTTP／SQL均0的基準，等待主控窗口；沒有中央登入／任用／業務寫入。預備private fixture為既有UI Board37f6e3a2-7a4f-432c-9f28-67cbcb076633及record dfcebfde-046b-42fb-a776-5b67a569365a（原作者c96c64e0-a303-4c85-99b7-f3c356209903），真Appadmin須用自己native session跨作者讀寫且保留createdBy。主控窗口結束並保存證據後，沿observer stdin stop及owner12041 stdin stop清理；中央12042／12000／PG由各自owner管理。真正producer發布／ACK、舊Session／intent拒絕與同global新登入恢復、其他真App Session保留仍待窗口，不以合成十案替代。
-
-**App-only 修正最終 CI／交付**。產品 source `50d88df6afcbbe8c17560b9e6345e35bd9f7a30c` 已推同一 draft PR80。[run47107539070](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/47107539070) 的 isolated job144257233338、oci job144257232829 均SUCCESS，artifact已保存 `output/local-host/ci-47107539070`：S2 599、native80、remembered19、snapshot67、Board transfer、OCI23及新增App-only10案皆通過，正常owned入口最終runtimeStopped/databaseStopped皆true；browser_smoke／quick_upgrade=false，不冒稱真人Google或中央producer驗收。之後只補本DEV的實際CI紀錄，產品／SQL／workflow inputs沿此source，未把CI SHA改寫成文件head。
-
-0057～0059與私有59份binding已在主控53461準備完成；Org083真executor的rollback readiness已PASS。剩餘由Org/Platform正常發布交易及其runtime控制組合：Org App-only走一參數Principal hook（或明示operation/CAS overload），全域身分事件走原global hook；Portal v1 wire不變，不能提高global epoch配合App-only。12041仍保留owner PID39548供主控安排切換，該舊程序載入先前profile，切到59份binding時須正常重啟ProJED；不得為reuse放寬ledger guard。未停止12000／12030／PG／1040／人類Google核身。自有22441／22446／22447／49638及owned測試PG均已確認釋放；工作樹、output/local-host/data、ci-principal-fence-data、shared-private與證據保留，主控完成整合與證據保存後再清理。真正Org發布→ProJED新舊Session／intent、其他真App Session保留與真人Google仍待主控，這些未驗項不以本機合成PASS替代。PR維持draft／OPEN／未合併／未發布。
-
-**App-only 撤權實作／自查（0057～0059）**。已落上述ABI及ProJED自有cursor/generation/receipt，既有global auth_epoch／mapping_revision與Portal v1 `authorization:null` 完全不改。已套0057後真PG首敗為metadata view經既有owner-RLS predicate的EXECUTE不足（42501），保留 `principal-fence-first.log`；不改已套0057，新增0058補純JSON predicate窄ACL與qualified generation CAS。0059把相同fence加在runtime Session INSERT，舊consumer或省略server檢查也不能用新guard重播舊意圖，不授runtime改fence的權限。0057／58／59均forward-only，0001～0056 bytes不變。
-
-真PG＋正常HTTP focused十組PASS：App-only降／升權舊Session與舊意圖拒絕，新意圖沿相同global epoch取得降／升後快照；無關Principal舊Session／舊意圖、standalone Session保留；exact operation跨交易重播不二次遞增，CAS／改payload拒絕；rollback還原grant／guard／generation／receipt；Org083一參數同交易重入一次；無帳號回0仍建立fence；runtime無publisher／cursor寫權；直接SQL INSERT省略server檢查並提供無關Principal GUC仍被28000拒絕；原global hook由實際Platform migrator grant執行，舊epoch拒絕、新epoch恢復。`output/local-host/principal-fence.json` 明列 SYNTHETIC_OWNER_REAL_POSTGRES_AND_NATIVE_HTTP，沒有認列真正Org83發布或其他App session。初次0058後另有一次初始callback401未歸因，保留 `principal-fence-retry.log`；增加固定錯誤碼／SQLSTATE觀測後連續聚焦確認及0059完整重跑通過，未把首敗改PASS或輸出憑證。
-
-補真Google-v4形狀nativeStore三案：main／Quick device舊Session與renew拒絕，舊PKCE intent拒絕，新登入維持同global epoch／mapping。remembered native結果19 checks PASS，`output/qa/dev-139/s3/20261203T123152Z-d382221d/result.json`；為合成verified proof／真PG，不是真人Google。S2 599 PASS；原生80 checks在0057來源PASS，最終0059由本輪CI重驗。新增 `scripts/local-host/verify-principal-fence-owned.mjs` 從正常local:host啟獨立自有庫跑十案，已本機PASS且最後runtime／database正常停止；同入口納入原native CI及只含sanitized result的artifact，未變舊required gate／沒有continue-on-error。
-
-**共享庫已可接合**。53461已透過owner runner前向套到0059（59份ledger），`shared-private/runtime-binding.json`／runtime-env已刷新，不改中央任用或Portal/FMS/PG生命週期。以真正Org083 SECURITY DEFINER owner `jenfu_orgmaster_migrator` 執行一參數hook與同交易重播PASS、global欄位未變、runtime publisher權限拒絕，整筆ROLLBACK；`output/local-host/shared-principal-fence-readiness.json`。Platform可只切換ProJED runtime再續真整合；舊短效意圖須重新開始，其他既有有效Session不因DDL整批撤銷。global身分事件仍用原 `invalidate_test_sessions_v1`，本機forward檔 `revocation-global-caller-v2.sql` 只補Platform migrator的exact原hook／metadata grants。App-only用Principal hook，Org083原snapshot reconciliation負責跨交易無operationId重播去重；明示overload由caller固定operation UUID＋expected generation。正式/本機發布皆尚未執行。
-
-**App-only 撤權精確介面（續作中）**。已核對OrgMaster083預留的一參數 `projed_contract.invalidate_principal_sessions_v1(p_principal_id text) RETURNS integer`。ProJED將以0057 forward migration實作此ABI；只遞增本App內部Principal generation／既有account guard，不修改local people的global `mapping_revision`／`auth_epoch`。回傳實際失效的distinct本機帳號數，0有效；無既有Session時也建立Principal fence，以拒絕撤權前已開始的登入。額外同名overload `(p_principal_id text,p_operation_id uuid,p_expected_generation bigint) RETURNS TABLE(invalidated_accounts integer,generation bigint,replayed boolean)` 提供明示操作ID、CAS與持久精確重播。Org083一參數相容入口以本DB同交易xid8＋Principal固定操作ID，同交易重入不二次遞增；跨交易相同發布由Org083原snapshot fence去重，需要直接跨交易重播的caller應用明示overload，不能把每次無operationId呼叫都視同一事件。
-
-新登入沿同一ProJED app mutex，app_login_intents以伺服器trigger記錄ProJED自身單調游標；0057以前未綁游標的短效意圖須重新開始。callback先驗既有state／PKCE／exact Principal與global epoch/mapping，再於app mutex內確認該Principal最後fence cursor不晚於該意圖cursor，才建立native Session／能力快照；撤權前的意圖即使交接在之後才交換也拒絕。撤權後的新意圖可在global epoch不變下取得新grant。其他Principal的舊意圖不因游標整體前進被拒絕，其他App完全不讀此ProJED游標。Google v4與中央測試v1共用原生意圖門檻，wire／callback／authorization:null保持不變，不需Portal造App epoch或新wire；Portal028原有未用code scoped撤銷仍保留。正式Google0045與central-test原global epoch CAS hook保持原語意；中央身分事件仍由原owner管global欄位。
-
-grants沿既有owner metadata views、SECURITY INVOKER／FORCE RLS，Org083實際SECURITY DEFINER executor為其function owner（須由Org owner核對）及Platform／Org migrator取得exact EXECUTE／metadata view權限，runtime僅能讀自己的登入意圖／已驗Principal fence，不能推進guard或metadata。鎖順序app mutex→metadata CAS→sorted帳號mutex→guard；同PG發布交易rollback會回復generation、receipt、guard與任用，ack仍由Org/Platform原流程控制。此處是已定實作介面，真PG與CI結果將補同段，尚不宣稱已安裝／已驗。
-
-**1040 既有 Edge 分頁直接只讀確認（更新前述History阻塞）**。主控指出已連AI測試Edge後，實際CUA inventory顯示Edge extension browser id2（先前id3已失效），找到既有tab186671492／`http://localhost:1040/`。未開新tab、未導頁／reload／點擊／編輯／關頁，直接AX及截圖讀回workspace「ProJED 固定品質驗證帳號」、Board「ProJED 品質驗證測試看板」，待辦／進行中／已完成三欄，品質驗證測試任務1、1.1、1.1.1、2、2.3、3、3.1.1及既有新任務等非空資料。第一個AX短暫loading，後續AX＋截圖已完整顯示。證據 `output/playwright/dev139-admin-ui/original-1040-live-readback.json` 及本owner聊天CUA圖文輸出。既有1040資料可讀已實證；原History lock事實保留，但不再作為現有頁面讀回阻塞。工具metadata未提供profileName，AI測試名稱依主控已確認連線脈絡；沒有獨立宣稱該metadata證明profile名稱，也未執行強制profile重啟／刷新、逐筆歷史對帳或把1040 browser-local帳號等同新PG測試UUID。未操作Chrome、Google核身tab或終端，現有分頁照常留存。
-
-**PR80 文案對齊**。九組正常Edge→真backend的本機fixture UI已完成；剩餘browser分母精確限定為中央真Platform／OrgMaster已發布grant的producer→consumer登入／撤權整鏈及真人非正式Google，而非再次要求相同fixture UI。原1040既有頁面讀回更新為已驗，強制重開與完整歷史比對沒有執行；既有有效source／CI／UI證據不重跑，發布仍暫停。
-
-**補充正常 UI 自查（本機 authority／真後端）**。依主控追加要求，使用獨立 ephemeral 無視窗 Edge，在12041→共享53461真backend，透過正常人物選單／登出登入／workspace總覽／看板／紀錄庫操作，沒有route mock、注入前端權限或假稱Org82 grant。九組代表性可見案例通過：全權者看到登入後由普通人建立且自己非成員的workspace／Board；正常任務PATCH200保存及重整；開啟他人私人工作紀錄；私人會議草稿PUT200保存且原createdBy不變、updatedBy為實際管理員；切換唯讀者後私人紀錄清除及原scope404；唯讀看板新增／編輯停用；唯讀首頁建板／刪板停用；普通人只見自己有範圍的workspace；管理員仍可用正常對話於非成員workspace建板POST201。證據 `output/playwright/dev139-admin-ui/{result,fixture}.json`、十張具名PNG與console，已視覺檢視代表畫面。
-
-實際UI發現 `HomeView` 原本不檢查capability、仍讓viewer點建板／刪板，後端未放權。已於同PR修正為native HTTP的workspace `create_board`／Board `edit_board_settings` 投影，legacy backend維持原入口；改後重驗viewer disabled／App admin enabled與正常建板。前端S3 typecheck、受影響ESLint、既有DEV036治理檢查、test build與明示 `VITE_DATA_BACKEND=http` 的test build通過。這次只有HomeView四行產品差異，server／授權／migration／workflow inputs未變，沿已成功433d423的後端／OCI證據；沒有把原CI標成新增frontend source的CI，也未重跑不受影響整套流程。
-
-保留自查失敗事實：任務PATCH後立刻reload曾遇beforeunload，取消後待正常狀態穩定再重整讀回；會議verifier曾等POST201而超時，產品實際已PUT200保存，改依現行wire重驗原作者／實際編輯者通過；沒有將該次timeout改寫PASS。Console保留anonymous401、換人後舊scope404、開發StrictMode的abort/local-fallback警告及contenteditable flex警告，未觀察到阻塞上述操作。
-
-**1040 原 profile 相容路徑只讀查核**。canonical仍為 `http://localhost:1040/`，`scripts/local-test-server.ps1` 及 `.env.test.example` 綁 `local-test`，其資料存在該origin的browser localStorage，不能以新1041／12041 PG人物代替。1040匿名靜態GET200且是Vite入口；Edge Local State只讀確認 `Profile 1` 名稱為「AI測試」，但其History以SQLite readOnly開啟查1040綁定時回 `database is locked`，未能證明此profile即原1040資料所在。`seedLocalTestEnvironment` 在載入時會寫localStorage，size／seed參數漂移還會重建測試內容；因不能核對原storage，本次未啟動第二個persistent profile、未關閉既有Edge、未複製／搬移／重設資料、未操作Chrome或工作profile，也未拿空context當原資料驗收。精確證據 `output/playwright/dev139-admin-ui/original-1040-readonly.json`；原profile實際重開仍未驗。後續安全途徑是沿已確認的既有AI測試1040分頁／profile核對現有資料，不經新的空profile或不同origin。
-
-兩個本任務UI context均已正常close，12041與lease照前次交接保留給主控；新增UI fixture資料也保留供重驗，清理仍待主控整合與證據保存後。中央Org82真grant組合與真人Google仍待主控，未擴張為正式發布。
-
-**本輪交付狀態／CI**。本工作樹 `C:/Users/user/.codex/worktrees/5acf/ProJED`、branch `codex/dev139-dual-local-host`，產品 source commit `433d42372fc9d17af7a02792ce00f7390f356bfb` 已推同一 draft [PR80](https://github.com/jedchang0308-jenfu/ProJED/pull/80)，維持 OPEN／未合併／未發布。正規 dispatch [run47091833179](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/47091833179) 綁定此完整 source：isolated job144202503440、oci job144202503964 皆 SUCCESS。保存證據於 `output/local-host/ci-47091833179`（run.json、native80、remembered16、snapshot migration67、Board transfer PASS、OCI23）；browser_smoke／quick_upgrade=false，未列通過。後續只補本DEV交付事實，不把測試SHA改寫成docs head；產品／授權／migration／workflow inputs未變，依已准來源輸入重用證據。
-
-**尚未驗／中央精確依賴**。OrgMaster82 strict reader 已以實際專用LOGIN→NOLOGIN role執行，ACL與空結果可用，`output/local-host/shared-owner-reader.json` 的 grantPublished=false。中央須依 accounts.json 的 exact pins 發布 ProJED 管理員（definition hash下述），再透過 Portal12000 與相同callback完成真 producer 組合、同交易先撤後發布、兩模式資料共享與交錯停止驗收。ProJED不改中央任用。Google v4 真人非正式登入（含publication pin）、原1040資料實際重開、新全權政策的browser驗收、managed data-service最後停庫仍未驗；RAG provider未資格。舊全合成成功不能替代這些分母。
-
-**資源與憑證收尾**。本任務 nonce PG49638 已正常停止（databaseStopped=true），22400／22441～22444／49638 listener全釋放。owner的12042已停並release自己的integrated lease，保留12041 PID39548與唯一standalone lease給主控；53461不由本owner停止。保留自有output/local-host/data、shared-private、vendor artifact及證據，待主控組合驗收及保存證據後清理。新head feed去秘密與正常API撤銷讀回再次通過：`feed-secret-audit-final.json`，87檔／零明文URL命中；舊工具輸出的不可編輯歷史已記下段，無正式憑證事件。
-
-**全權實作與最新證據**。正式／本機 native server 已實作明示 `application_system_admin(projed)` 的完整業務能力快照，包含 global 工作區／Board、私人 record／meeting、RAG 授權、backup、Calendar、Quick／偏好／audit。0056 forward migration 仍保留 FORCE RLS、不可變 owner、CAS、同交易撤權與 provider 前提；沒有帳號合併或 infrastructure 權限。`server/applicationAdministration.ts` 登入只讀 exact Principal／Employee 與 OrgMaster82 的 ProJED view，效期會限制 Session／續期。定義 hash 見下段；平台超管／其他 App／錯誤 scope／舊 hash／失效 grant 均拒絕。
-
-本任務 PG18 原生隔離完整 80 checks（含實際 Board transfer）通過，證據 `output/local-host/native-admin-retry.log` 與 `output/qa/dev-139/s3/20261203T104817Z-3ddcd982`。S2 最終 598/598、全權實際 API 15 組通過，見 `output/local-host/{s2-admin-final.log,application-admin.json}`；每個原生 workspace／Board capability 都由同一 opaque Session 綁定後檢查，另驗私人作者保留、正常會議 begin/cancel、完整角色矩陣寫入與跨工作區轉移、新資源全權、Calendar current authority 及撤銷後拒絕。RAG scope 授權通過但 provider 未資格，正常回 `RAG_PROVIDER_UNAVAILABLE`，未冒充模型業務完成。中央本地模擬另驗 natural grant expiry 封住原生 Session，見 `integrated.json`，仍標 LOCAL_SIMULATION。
-
-**主控 53461 真 owner 組合交接**。已在指定 disposable `jenfu_local_shared_daily` 僅準備 ProJED 自有 56 migrations、local schema／人物／撤權 hook。source profile 為 `config/dev-139/s3-local-shared.profile.json`，固定 loopback 且拒絕 `jenfu_prod`；正式 managed profile 的 IAM 角色保持不變。原共享角色 `projed_runtime_disposable` 保持 NOLOGIN，獨立 `projed_local_runtime_login` 只可切到該群組；每次 checkout 驗 session_user／群組 flags／唯一 membership／不得繼承 owner。早期沿 disposable LOGIN 模型造成 Platform023 guard 拒絕，已修正並重驗 API／RLS／ACL，首失敗保留。證據 `output/local-host/shared-binding.json`；runtime 對真正 OrgMaster82 18 欄 view 的 SELECT ACL 已實測，不更改中央任用。
-
-私有交接為 `output/local-host/shared-private/handoff.json`，其 `accounts.json` 提供 3 筆 exact identitySubject／Principal／Employee／local UUID／mappingRevision=1／authEpoch=1。admin=`dev021-projed-admin`／`employee-dev021-projed-admin`，本 App 無成員角色，中央須明示發布 ProJED App admin grant；viewer=`dev021-projed-viewer`／`employee-dev021-projed-viewer`，只有本 App 測試 Board viewer；outsider=`dev021-projed-outsider`／`employee-dev021-projed-outsider`，無成員資格。中央只發布這些 project-specific pins，勿改其他 App 的 fixture。中央管理員定義精確採下列 hash。未由本 owner 更改任用。
-
-兩模式私有 runtime-env／runtime-binding／data-binding、Portal per-client caller 原值與 hash 分別在同目錄，不提交。整合隔離 `http://127.0.0.1:12042`，callback `/api/auth/jenfu-sso/callback`，broker `http://localhost:12000`；單機 `http://localhost:12041`，兩者共用53461業務庫，使用自己安裝的1.0.1 CLI acquire/release。正常入口仍是 `npm run local:host`（整合加 `-- --integrated`），controller可用 `scripts/local-host/run.mjs`。登入只接受同 origin POST `/api/v1/session/login`、body `{entry:"main",returnPath:"/"}`，回 `{data:{authorizationUrl}}`。健康匿名 `/api/v1/session`=401；`/health/ready`=200。Platform現有通用探針若只支援GET redirect，需採交接中的startMethod/startBody/authorizationJsonField，不新增略過Origin的GET登入。owner 啟動的12042（PID41856）已正常停止供中央launcher接管；12041（PID39548）保留，正常 stdin stop；PG53461是OrgMaster／主控資源，本 owner不得停庫。
-
-**Calendar 測試憑證撤銷與去秘密**。先前 verifier 將產品正常200誤當201，assertion曾在工具輸出列出本任務合成 feed URL；已修正只記 path／method／error code。原訂閱已由正常API撤銷且列表讀回不存在，ID的追溯SHA256=`d3c953074a7de994fed4f587ff706a7949bc7382736beb3f96faaeac1ad5eec2`。本任務 output文字與PR候選source範圍掃描未見明文feed URL，證據 `output/local-host/feed-secret-audit.json`；不掃全域log或他人資料。不可編輯的原工具對話仍保留歷史失敗與已撤銷憑證事實；未把URL寫入repo／PR。
-
-**App 管理員全權擴充（source 已完成，整鏈待主控驗收）**。主控已轉述使用者新決策「正式與本機 App 管理員都具全部權限」。ProJED 先提供 owner definition `config/access-control/projed-administrative-capability-definition.v1.json`，applicationId=`projed`、definitionVersion=`projed.administration.2026-12-03.v1`、profileId=`projed-full-application-administration`、scopeKind=`global`，allApplicationCapabilities=true、businessCapabilities=["*"]。以所有 object key 遞迴排序、array 順序保留的 UTF-8 JSON canonical hash 為 `220d80443398909c4250e4d02e1b19ba7b4c6e03d06d11dd7daba6435a97f35c`，roleDefinitionHash 同值。中央須先採用此精確定義，才能建立 ProJED 的全權 grant；平台超管與其他 App grant 不推導 ProJED 權限。
-
-OrgMaster 082 已提供 exact app-scoped `orgmaster_contract.v_projed_application_administrators_v1`，contract_version=`orgmaster.projed-application-administrators.v1`，18欄沿同源 contract／grant／Principal／Employee／效期／definition pins，固定 application_id=projed 且不暴露 reason。ProJED 已依此 producer 接入；完整實際任用發布→登入→撤銷順序由主控組合驗收，不把欄位／ACL成功當整鏈完成。
-
-撤銷沿同交易的既有 `invalidate_google_sessions_v1`／`invalidate_test_sessions_v1`，先推進本機 guard、封住舊階段與舊版新登入，再發布行政投影。新增正式 forward migration 與全權快照需覆蓋 workspace、Board、任務、私人 record／meeting、RAG／附件、backup、calendar、Quick／未置放待辦、帳號偏好及 audit；receipt 的 immutable owner、版本／衝突及實體流程前提仍保留。此處依「全部權限」採 App global 受保護資料操作；不合併帳號或變動原資料 owner。
+沿用 `npm run verify:dev-local` 驗資料服務生命週期與診斷。正常執行用原生 client，僅在排障時開啟 `PROJED_LOCAL_TRACE_PHASES=1`。保留 solo 與整合啟動、主站與 Quick 同人登入、撤權及回復差異。
 
 **SQL 撤權交接**。候選 [revocation.sql](../scripts/local-host/revocation.sql) 提供 `projed_contract.invalidate_test_sessions_v1(identity_issuer text,identity_subject text,principal_id text,expected_mapping_revision text,expected_auth_epoch bigint,next_mapping_revision text,next_auth_epoch bigint)`。issuer 固定 `urn:jenfu:local-principal-sandbox`。於 ProJED app mutex 內 CAS 比對完整測試身分，遞增同一 account guard，再推進本機映射 epoch／版次。回傳 `TABLE(local_user_id uuid,guard_revision bigint)`，未建立對應回零列。相同 next epoch／版次重播回現有 guard，版本衝突拒絕。OrgMaster 在自己的發布交易內呼叫並核對結果後再發布，不需 HTTP relay。安裝由 ProJED owner 執行，若 `jenfu_orgmaster_migrator` 已存在，腳本授予 exact function、兩個版本化 view 所需欄位權限。對應角色於安裝後建立時須重新由 owner 套用末段 grants。Google 繼續使用 0045 的 `invalidate_google_sessions_v1`。
 
 **共用隔離庫入口**。主控可將 `PROJED_LOCAL_RUNTIME_ENV_FILE` 指向私有 JSON（內含現行 `PROJED_SOURCE_PROFILE`、`PROJED_RUNTIME_BINDING_FILE`、`PROJED_DATABASE_URL`）。兩模式均從本 repo 的 `npm run local:host` 進入，整合加 `-- --integrated`。此入口只驗既有 profile／ledger／runtime 角色並連用外部管理的 loopback PG。資料庫必須已由 owner 套用完整 56 份 profile migrations、local-schema.sql、測試人物及 revocation.sql，schema 不由 runtime 自動修改。整合另以 `PROJED_LOCAL_PORTAL_BINDING` 指向 `{brokerOrigin,callerToken}` 私有檔。中央測試 UUID 及成員資料的初始化採 [accounts.ts](../scripts/local-host/accounts.ts) 的 `seedCentralPeople`，identitySubject／principalId／localUserId／mappingRevision／authEpoch／role 均明確綁定，role 是 ProJED 成員資料。
 
-**2026-12-03 自查進度**。單機八項 API 案例通過；無視窗 Edge 人物選單、登入、重整及看板讀回通過。中央 v1 本地模擬通過 PKCE／一次交換、獨立 UUID、跨模式任務讀回、日常讀取上游請求增量零、同交易原生 SQL 撤銷、舊 epoch 新登入拒絕及新版恢復。證據位於 `output/local-host/{verification,browser,integrated}.json`。Portal／OrgMaster 待合併候選的真整合及 Google v4 本機發布綁定／真人登入仍待完成，這些本地模擬結果不認列該兩項。曾發現 verifier 使用錯誤 200 建立碼、無 snapshot 路徑及欠 expected actor 標頭，已改依產品 201／tasks／完整 actor 契約檢查。
-
-**實作入口與保留資料**。本工作樹 `C:/Users/user/.codex/worktrees/5acf/ProJED`，branch `codex/dev139-dual-local-host`。單機正常命令 `npm run local:host`，整合 `npm run local:host -- --integrated`。測試使用 `PROJED_LOCAL_PORT=22441/22442` 及模擬 Portal 22400，專屬 PG 49638。資料保留於 `output/local-host/data`，其中 settings、password、binding 與 PostgreSQL 資料均屬私有，不提交。預設使用此 App 自有持久庫；兩模式共用同一路徑。外部管理 PG 及已安裝共用服務可分別設定 `PROJED_LOCAL_RUNTIME_ENV_FILE`，及成對的 `PROJED_LOCAL_DATA_SERVICE_CLI`／`PROJED_LOCAL_DATA_SERVICE_BINDING`。App 不載入相鄰 Platform 原始碼。自有模式透過本機控制鎖及 PG shared demand 控制啟停，停止最後一個本任務實例時停庫。已驗整合先停、單機繼續讀寫，最後正常停止時 `databaseStopped=true`，22400／22441／22442／49638 已確認釋放。可在 terminal 輸入 `stop` 正常收尾。
-
-中央 v1 模擬另已驗跨模式更新讀回、兩模式各自的非成員／唯讀拒絕、來源 cookie 拒絕及持久 task_edits 稽核，SQL 撤權以 `jenfu_orgmaster_migrator` 實際 grants 執行。Google v4 已接回既有原生 verifier／註冊／映射／快照，Portal 私有 binding 還須提供 `googleManifestSha256` 的非正式 publication pin，共用隔離庫須有既有 Platform Principal state contract 與 grants；真人非正式 Google 尚未驗。原 1040 的 profile 資料未實際重開驗收。共用服務套件 lease 及兩種相反停止順序仍待主控組合驗收，不把自有庫模擬升格為完成。
-
-依 lockfile 重新 `npm ci --offline` 後，單機矩陣、central-test 模擬／原生 SQL、source parser 3 項拒絕測試、frontend／local server 型別檢查、受影響 UI ESLint 及 diff check 通過。另以 `verify-external.mjs` 驗明 owner-prepared loopback runtime binding 可登入、停止外部 App 後 provider 仍 ready，證據 `output/local-host/external.json`；此結果未包含共用服務套件 lease。無視窗 Edge 證據來自同次工作樹，browser verifier 需要暫用 Playwright 套件，已將 node_modules 還原為 lockfile，package／lockfile 未增加該相依。四份 JSON、browser.png、模擬 runtime log 及隔離業務資料保留供主控讀取，清理條件為主控完成候選整合及證據保存後。
-
-**CI 查核（2026-12-03）**。GitHub 對 main 的 branch protection 回覆 `Branch not protected`，有效 ruleset 為空，未變更任何保護設定。implementation `7cb92a78867a3bd174b7186b09979c5aabd45db9` 與 docs head `d2cb8acdc9314fb53cf8143e2e7e87c5b5ccf1a6` 的 push／pull_request runs 及 commit statuses 均為空；現行 workflow 的 push branch 只列 `codex/projed-independent-dev`，沒有 pull_request trigger，故 PR80 不會自動取得它。兩個 commit 差異只有此 DEV 文件，runtime source inputs 相同。
-
-已正規 workflow_dispatch [run 47077817054](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/47077817054)，受測 head 固定 `d2cb8acdc9314fb53cf8143e2e7e87c5b5ccf1a6`；`isolated` job 144153567866 與 `oci` job 144153568292 均 SUCCESS。下載 artifact 至 `output/local-host/ci-47077817054`，Session/domain 80、remembered-device 16、snapshot migration 67、Linux OCI 23 checks 皆 PASS，bound-board-transfer 報告亦 PASS。browser_smoke／quick_upgrade inputs 為 false，未將略過的 browser／舊版 Quick 升級案例記成通過。這份原生／OCI 證據綁上述 head；後續的 lease 接線有自己的實測證據，沒有將這個 run 改寫成後續 head 的 CI。
-
-**資料服務 1.0.1 封包及 lease**。已納入 `vendor/jenfu-local-data-service-1.0.1.tgz`，SHA-256 固定 `527f48b9c89d409579a0886557b91f0d5054513c30d712e138a5076408635854`。執行 `npm run local:data-service:install` 從本專案封包離線安裝到 `output/local-host/tools/node_modules/@jenfu/local-data-service`；安裝器驗 archive hash、name/version 及全部七個安裝檔案 bytes。未載入相鄰 Platform checkout，未更動根 lockfile。外部 runtime 在設定 `PROJED_LOCAL_DATA_SERVICE_BINDING` 後預設使用上述已安裝 CLI，明確 CLI override 也須為 1.0.1；lease endpoint 的 host/port 須符合 runtime binding。
-
-實際 installed CLI 已驗 acquire 保存精確工作樹需求、runtime role 登入、release 清除自己的需求、external provider 留存，以及 1.0.0 在 acquire 前遭拒且無殘留需求。證據為 `output/local-host/data-service-install.json`（逐檔 hashes）及 `output/local-host/external.json`（六項 PASS）。本次只重驗受影響 lease／本機型別；既有業務操作證據沿用。managed cluster 的 acquire/resume/最後停庫與相反停止順序仍需主控組合驗證。
-
-候選基底為 origin/main `11f4bc5`。原 `http://localhost:1040` 與 `dev:local` 繼續服務原瀏覽器 profile。新入口規劃為 `npm run local:host`（單機 `http://localhost:1041`）及 `npm run local:host -- --integrated`（整合 `http://127.0.0.1:1042`）。兩者使用同一 ProJED 本機業務庫，單機人物及 Portal Principal 各自有獨立 UUID。驗收以獨立埠與資料目錄執行。
+[本機接入、移轉及原始失敗](https://github.com/jedchang0308-jenfu/ProJED/blob/ddbd1ddbc615897e453e8c99442c93e5cfd2bbcc/ai-doc/dev_task.md#L210-L349)
 
 Platform owner 請將本機目錄 ProJED 啟動指向整合 origin，設定 `PORTAL_APP_PROJED_BASE_URL=http://127.0.0.1:1042`，client/audience `projed`、exact redirect URI `http://127.0.0.1:1042/api/auth/jenfu-sso/callback`、issuer `http://localhost:1000/api/sso`。主程式沿 DEV-007 採 S256 PKCE、state、單次 code、後端呼叫 `POST /api/sso/token` 及固定 caller proof。Portal 入口本身不授工作區權限。Google v4 強制 `signInProvider=google.com`、verified email、immutable googleSubject 與有效 principal state。中央測試人物缺少 Google proof；需中央提供獨立的版本化身分聲明（精確 issuer/subject、principalId、來源、epoch、mappingRevision、session 到期）及 local caller proof 綁定；不可把虛構人物填作 Google 或按姓名/email 對應原帳號。中央撤銷沿 DEV-007 barrier／本機階段失效，先撤銷再發布。Google 實測、中央測試 wire 與組合驗收仍待證。
 
@@ -412,44 +273,7 @@ Platform owner 請將本機目錄 ProJED 啟動指向整合 origin，設定 `POR
 
   - **私人 PWA 驗證與 main 同步（2026-11-23）**：`origin/main` `1437a25` 已正常 merge 為 `761a32fa`，保留備註鍵盤刪除修正。Source `95d9de5` 的 [CI45116273249](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/45116273249) 全 PASS，Cloud Build `a64392ba`／provenance／三映像／NULL provider binding 已核對；新版私人 Web `projed-prod-00002-str` 的14項HTTP及18項PWA通過。固定上游／GET-HEAD／loopback 認證代理驗真 SW、弱網、模擬隔夜及兩次 browser process 重啟草稿復原；匿名 `/sw.js` 仍403、IAM policy 不變，不宣稱直接新 origin 安裝或真 Session 通過。另確定性重現並修正 module 接線前輸入未即存的缺口；本機 Quick／實際備註36項、strict typecheck／affected lint、release41及代理拒絕4項通過。SQL 未變，唯讀回讀仍只一次 migration／零次analysis；舊revision／映像保留，無 owner IAM 重開。原資料／網址／PWA、零留存與不切流限制不變，測試暫時資源已清理；[契約、命令與實測邊界](specs/SPEC-139-projed-jenfu-platform-onboarding.md#dev139-private-candidate-pwa)。
 
-  以下為原目標 source／測試與候選準備歷史，不能作新 project／origin 已實作或驗收的證據；原資料與必要安全回歸的分母保留，未變部分沿原來源重用。
-
-  - 候選準備已補明確 candidate renderer：不要求來源 Secret、不產生 snapshot import／Scheduler，只準備 IAM 保護的 service 與手動 Jobs；40 項 release 自查及完整 binding 的 owner input 驗證通過。原分支與已驗證映像保留，正式執行與零留存資格仍依各環境查證，營運證據保留於任務本機輸出。[候選部署設計與界線](specs/SPEC-139-projed-jenfu-platform-onboarding.md#471-2026-11-20-最小-foundation-變更提案)
-  - `8421432` 的完整原生／正常畫面與 Linux OCI CI 均通過，涵蓋移板後原 Session 重載、任務與私人會議保留、協作者拒絕、離線重連與行事曆匿名 ICS／token 撤銷及直接 SQL 對帳。0051 收斂移板 policy 的一般讀取成本，worker 亦修正跨時鐘 lease 誤拒。Platform `a8db9c10` 的 owner 原生及 required QC 已驗同源 51 份 migration 與恢復。[完整 CI 與 A07–A09 證據](specs/SPEC-139-projed-jenfu-platform-onboarding.md#8-驗收與證據契約)
-  - 人工會議已由正常選單建立及儲存，重載後保留原草稿 ID 與正文，另一帳號讀取回 404，麥克風及模型呼叫均為零。已修正晚到查詢清空紀錄、儲存結果跨帳號覆蓋及登出草稿處理。`01ebf94` 的原生 PostgreSQL／瀏覽器與 Linux OCI CI 通過；登出取消／先儲存／捨棄另以本機合成 HTTP 驗證。[A08 實際證據與限制](specs/SPEC-139-projed-jenfu-platform-onboarding.md#8-驗收與證據契約)
-  - 原工作台與 Quick 已在隔離 PostgreSQL 驗過停寫、未知結果重送及唯一回執。三系統演練已驗證撤邀後核准回 409，以及換帳號後拒絕舊 Session 綁定。看板設定已驗證權限修改與清空後可重載，唯讀協作者可開啟詳情，兩項越權修改均回 403。演練使用合成身分。[舊端停寫](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/44748124380/job/136329293641)｜[外部協作](https://github.com/jedchang0308-jenfu/Jenfu-Platform/actions/runs/44753454323)｜[看板權限](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/44752941134)
-  - 同一 Cloud Build `d73d71b0` 已成功完成並讀回 `8421432` 的三個候選映像。來源封存 provenance、51 份 SQL／managed profile 及三個 registry digest 均核對一致；非 root、推論綁定關閉及 ffmpeg 檢查通過。[最新建置與映像核對](specs/SPEC-139-projed-jenfu-platform-onboarding.md#dev139-cloud-51)
-  - 舊版 Quick 離線草稿已在同一網址原地升級，經新版正常按鈕提交及同識別碼重送後，隔離 PostgreSQL 只有一筆任務與回執。切帳後的舊工作區、任務及標籤回應亦已修正。受測程式 `52951b9` 的原生及容器 CI 均通過。[升級與對帳](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/44740909306)
-  - 個人帳號已從側欄建工作區、在首頁建看板，再從看板建任務並改名。重載後畫面與資料庫讀回一致，有其他共享看板權限的另一帳號讀此私人任務得到 404。此證據來自 Vite、實際 HTTP API 與隔離 PostgreSQL，使用合成登入身分。[瀏覽器與資料庫 CI](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/44738740935)
-  - 合併前驗證已涵蓋舊庫業務表停寫、專用來源角色執行一致性快照與對帳，以及 Vite 任務詳情修改後重載讀回。Quick Task 保留來源停寫期間的草稿與原提交識別碼。正式入口、正式資料與雲端供應商資格仍各自待驗。[移轉與恢復條件](specs/SPEC-139-projed-jenfu-platform-onboarding.md#66-移轉-readiness-與恢復條件)｜[瀏覽器與資料庫 CI](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/44731128457)
-  - 2026-11-20 最新結果。原 Supabase 的兩個私人身分檢視已依核准建立，提交後讀回角色、七個欄位及 ACL。此次未讀使用者列或執行資料移轉。[正式來源執行結果](specs/SPEC-139-projed-jenfu-platform-onboarding.md#dev139-source-views-applied)
-  - 資源擁有者邀請、OrgMaster 審核、登入快照及舊 Session 撤權已接線。三系統本機 HTTP 與隔離 PostgreSQL 已驗證原 UUID、外部協作看板隔離及撤權。正常 Vite 入口的工作區、看板、任務與重載已通過瀏覽器驗證；既有行事曆訂閱已通過 11 項隔離資料庫驗證。合併前仍追蹤完整 CI，正式使用者與 Google 雲端切換另依 A03／A11 查證。[外部協作契約](specs/SPEC-139-projed-jenfu-platform-onboarding.md#dev139-external-access)
-
-  以下 2026-11-20 紀錄保留各次執行當時的狀態。
-
-  - 2026-11-20 續行：具名 foundation 已核准並部分建置；5 APIs／4 SAs／3 instance-scoped SQL IAM users／私人音訊桶與空來源 Secret 已讀回，cache 關閉、模型內容 logging 預設關閉。05:57 UTC來源33項現存阻擋檢查皆0，可選缺表沿原driver略過；僅唯讀盤點，未正式export／apply／reconcile。Shared VPC 權限、桶 metadata 管理修復、Speech runtime實呼叫／Gemini 豁免仍待完成，真內容推論未啟用。ProJED 80cc88f 的 CI44670238352 全 PASS（672 unit、domain73／snapshot63、45 migration、OCI18）；Platform native44670325280 PASS，中央發布同步撤銷已實測。OrgMaster6190897／Platform06171a12 Source QC 均 PASS。新45份候選 Cloud Build3b2133ea已 SUCCESS，source provenance、三個 registry digests／實際Job完整binding均讀回一致；舊44份候選保留。詳[目前規格](specs/SPEC-139-projed-jenfu-platform-onboarding.md#471-2026-11-20-最小-foundation-變更提案)。正式 Session、資料移轉、writer fence、切流與發布均保留原分母。
-
-  - 2026-11-20 續行：正式來源已建立無登入且無密碼的 `projed_dev139_source_reader` 骨架，限43個已分類應用relation；Supabase保留`auth` schema的USAGE不能由現行owner轉授，直接Auth欄位grant已撤回。driver改採兩個固定security-barrier身分投影並在讀取前查核owner／7欄型別／barrier／權限；原生隔離演練`20261120T062852Z-e1b871c4`PASS，含projection漂移、barrier關閉、SELECT撤銷及45份migration／資料保留回歸。受測source `effd5e7` 的 CI44688269763 已通過兩個required jobs（完整型別／unit／boundary／compiled artifact、Session／snapshot PostgreSQL與OCI），artifacts 14607646867／14607412836。正式兩個view因屬持久schema與敏感資料邊界仍待人類明確核准，尚無LOGIN／Secret版本／export／apply／reconcile；不以本機或CI PASS縮減正式分母。詳[SPEC §13.3](specs/SPEC-139-projed-jenfu-platform-onboarding.md#133-首次登入註冊與既有帳號相容2026-10-29)及[§47.1](specs/SPEC-139-projed-jenfu-platform-onboarding.md#471-2026-11-20-最小-foundation-變更提案)。
-
-  - 2026-11-20 續行：兩個正式身分投影已補create-only apply與`RESTRICT` remove SQL，Google-only、精確7欄、owner／barrier及view-only SELECT固定，不授reader直接Auth權限。release unit 34/34及小型task-owned PostgreSQL18 apply／ACL readback／remove實跑PASS，暫存cluster與listener已清理；source `7308b1d` 的 CI44691983128兩jobs亦SUCCESS，snapshot直接載入同一份SQL，artifacts14608418747／14608828853三份收據均PASS並綁45份migration。正式Supabase仍零變更，待上述明確核准後才執行。
-
-  - 2026-11-20 續行：source `d0468e5`將apply補成同transaction postflight，在COMMIT前核對兩view owner／barrier、精確7欄、reader view-only SELECT、Auth直讀關閉及PUBLIC零grant，失敗即rollback。release unit35/35、targeted lint及CI44694286316兩jobs SUCCESS；artifacts14609773360／14610002096讀回snapshot63／domain73／OCI18 checks，均綁45份migration且OCI綁exact source。正式來源仍未套用，browser／provider／productionRelease仍NOT_RUN。
-
-  - 2026-11-20 續行：source `e018959`再明確撤除`anon`／`authenticated`／`service_role`對兩個private view的全部權限，transaction postflight亦拒絕任何API role存取；fixture先建立可繼承的private default SELECT再由apply撤除，證明不是只做字串檢查。release unit36/36與targeted lint PASS；CI44695431614兩jobs SUCCESS，artifacts14609674373／14610866361讀回snapshot63／domain73／OCI18 checks均PASS，OCI精確綁`e018959`與45/45 migrations。正式來源仍未套用，未建立LOGIN／Secret、未export／apply／reconcile；browser／provider／productionRelease仍NOT_RUN。
-
-  - 2026-11-20 續行：COO依官方default-off＋明確Console opt-in契約，移除Speech data logging無公開API卻要求第二份readback的過度治理；保留同步Recognize、禁止opt-in及外部opt-in即撤銷qualification。runtime SA合成probe因操作者缺`iam.serviceAccounts.getAccessToken`在發token前拒絕，未為測試新增Token Creator或改用人類身分；Edge「AI測試」唯讀查證遇Google重新驗證即停止，未操作憑證或冒稱取得project readback。Speech實呼叫仍待正式runtime，Gemini防濫用豁免gate不變。
-
-  - 2026-11-20 續行：同一治理修正已同步到正式Cloud Run plan renderer，移除殘留的Speech `projectSettingReadbackRequired`，改為可執行的`optInProhibited`、外部opt-in撤銷qualification及部署後runtime SA probe；Vertex project readback與契約／豁免gate不變。source `5f9432f`的CI44696691376兩jobs SUCCESS；artifacts14610569643／14610813500讀回snapshot63／domain73／OCI18 checks均PASS，OCI精確綁同source及45/45 migrations。未部署或呼叫provider，metadata仍FIXTURE_ONLY、browser／productionRelease仍NOT_RUN。
-
-  - 2026-11-20 續行：ProJED #9、Platform #157、OrgMaster #187 已依人類核准轉為ready-for-review，三者仍open且未merge／deploy／切流；base分別仍是遠端最新`0670a0a`／`5ae88bc`／`a8830e9`。Platform `b7293c2`、OrgMaster `4b722b4` required Source QC均SUCCESS；ProJED最新可執行source `5f9432f`的CI44696691376兩jobs亦SUCCESS，不以ready狀態縮減正式分母。
-
-  - 2026-11-20 續行：最新可執行source `5f9432f`的45份候選Cloud Build e04f848b已SUCCESS；provider staging SHA、三個registry digests、nonroot／provider-null及實際Job binding均讀回，45個migration SHA與exact Git archive bytes逐份一致。gcloud預設只排除`.gitignore`及一份歷史Playwright收據，1627個build檔案無code缺漏。這是artifact-only，未部署或切流。同期唯讀刷新仍確認Shared VPC非host、bucket IAM不可讀、來源Secret零版本且Cloud Run Job為空；正式來源views、Speech runtime實呼叫／Gemini豁免仍未完成，完整交付分母不變。精確收據見[SPEC §47.1](specs/SPEC-139-projed-jenfu-platform-onboarding.md#471-2026-11-20-最小-foundation-變更提案)。
-
-  - 2026-11-20續行：RAG已移除API key即啟用Developer API的runtime分支，改接同一ProJED Google Cloud／短期IAM及獨立零留存模型資格，保留原兩種模型與資料／權限／索引語意。相關unit／型別／native Cloud adapter fixture及正式資格缺口統一見[SPEC §38.1](specs/SPEC-139-projed-jenfu-platform-onboarding.md#381-原行為與最小接線)；未變更SQL／正式資源，完整交付仍續行。
-
-  - 2026-11-20：來源唯讀盤點發現44筆NULL-workspace稽核被現行importer阻擋，已補0044原樣承接並沿既有RLS保持runtime隔離。ProJED 44份profile、snapshot／RLS及OCI，Platform完整44份owner window／required CI均SUCCESS；第一輪runtime白名單缺漏的FAIL與修正保留。精確metadata、source與分層收據沿[SPEC開頭](specs/SPEC-139-projed-jenfu-platform-onboarding.md)；GCP登入已恢復，新增foundation差異及具名最小權限提案見[§47.1](specs/SPEC-139-projed-jenfu-platform-onboarding.md#471-2026-11-20-最小-foundation-變更提案)。真provider零留存資格、正式接線、資料移轉與切流仍未完成，正式來源未改寫。
-
-- 2026-11-19：排序交易／備註CAS HTTP接線與0043、owner-window直接輸入及跨owner主線同步已納入現有分支。ProJED、Platform及OrgMaster必要CI均SUCCESS；完整migration與跨owner原生回歸PASS。精確source、失敗修正、分層收據與仍未執行的正式責任統一見[SPEC開頭](specs/SPEC-139-projed-jenfu-platform-onboarding.md)；保留零留存及完整交付分母。
+[原移轉目標與候選準備紀錄](https://github.com/jedchang0308-jenfu/ProJED/blob/ddbd1ddbc615897e453e8c99442c93e5cfd2bbcc/ai-doc/dev_task.md#L415-L453)
 
 - 建立日期：2026-10-08（Asia/Taipei）。
 - 狀態為**合併前核對完成**。可執行來源 `8421432` 的必要 CI、owner 原生、候選建置與映像識別均已核對；後續文件提交沿用該來源驗證。最新證據見 [SPEC §8](specs/SPEC-139-projed-jenfu-platform-onboarding.md#8-驗收與證據契約)與 [§47.1](specs/SPEC-139-projed-jenfu-platform-onboarding.md#471-2026-11-20-最小-foundation-變更提案)。正式 Session、既有 UUID mapping、真資料、原入口、writer fence、切流與發布各依對應環境查證。
@@ -2080,7 +1904,6 @@ Rework 4 的真正需求不是新增手機編輯能力模組，而是移除裝�
 - 無 schema／migration／API／remote／權限模型變更；P0/P1 產品決策與工程 readiness 缺口均已清除。
 - 本輪可執行產品程式、targeted verifier與本機 RD→QC；production deploy／release仍需另走 release gate。
 
-
 ## DEV-069：會議草稿 F5 復原與低成本雲端備份
 
 - 狀態：RD Implemented / Local QA-QC PASS / Provider Smoke Pending / 未 Release
@@ -2174,7 +1997,6 @@ Rework 4 的真正需求不是新增手機編輯能力模組，而是移除裝�
 - `SPEC-069` 已固化資料封包、狀態機、restore/conflict、provider adapter、成本計數、失敗恢復、手機排除、repo impact 與 RD work packages。
 - `QA-DEV-069` 已定義 25 項 required cases、provider request/RAG cost evidence 與 rendered QC；P0/P1 readiness gap 為 0，可直接派 RD。
 - 下一步：RD 依 WP1→WP5 實作並交 QA/QC；未通過 QC 前不得標 Implemented / PASS，未走 release gate 前不得部署。
-
 
 ## DEV-070：跨模式互動策略核心與差異治理
 
@@ -2549,7 +2371,6 @@ Rework 4 的真正需求不是新增手機編輯能力模組，而是移除裝�
 - 若 500+ 可見節點在 selection isolation 後仍無法達成 gate，再評估 subtree virtualization 或 renderer 分層；re-entry 前必須先確認可見順序、focus accessibility、connector anchor 與搜尋／跳轉行為不被破壞。
 - 若使用者希望方向鍵依畫面幾何選最近節點，而不是現行可見 DOM 順序，另立產品行為契約，不與 DEV-075 效能修正合併。
 
-
 ## DEV-076：心智圖左鍵抓取畫布平移（已撤回）
 
 - 文件成熟度：`RD Implementation Ready` → `Reverted / Historical`
@@ -2802,7 +2623,6 @@ Rework 4 的真正需求不是新增手機編輯能力模組，而是移除裝�
 - 下一步：QA／QC 補完 20-case matrix、DEV-029／054 regression 與 iPhone Safari／Android Chrome physical gate；第一個 slice failure 或 scope 升級即停止。
 - 任一倍率低於 2.0／高於 3.0、pinch 造成資料異動或誤觸、body overflow、控制項不可用、stuck owner、需停用全頁 browser zoom、需改 schema／API／permission，立即停止。
 - 本輪已完成 S0～S4 產品與 verifier 實作，啟動並清理本地 test runtime，執行 pure verifier、typecheck、test build 與 9-case browser smoke；未執行完整 20-case QA、實機、commit、push、PR、merge、deploy、production data 或 release。
-
 
 ## DEV-082：看板多人即時同步
 
@@ -3351,13 +3171,6 @@ Done 已滿足 AC-084-001～012 的 owner/static/rendered 覆蓋：QA S01～S08�
 - QA：`ai-doc/qa/QA-DEV-090-default-show-all-account-board-filter-consistency.md`
 - QC：`ai-doc/qc/QC-DEV-090-default-show-all-account-board-filter-consistency.md`
 
-### 變更紀錄
-
-- 2026-08-26：建立 Brief Ready／Human Confirmed。
-- 2026-08-26：完成 repo/schema/RLS/migration/failure/五模式/QA-QC readiness review，
-  升級為 `RD Implementation Ready`；未實作、未驗證、未 Release。
-- 2026-08-26：完成RD實作與local automated QA-QC；contract/projection/DB/browser/regression/TypeScript/build全部PASS。狀態更新為`Implemented / Local QA-QC PASS / Not Released`。
-
 ## DEV-091：工作台上下區域高度調整與帳號偏好
 
 - 文件成熟度：`Implemented / Local Automated QA-QC Passed / Human Confirmed`
@@ -3393,10 +3206,6 @@ Done 已滿足 AC-084-001～012 的 owner/static/rendered 覆蓋：QA S01～S08�
 - SPEC：`ai-doc/specs/SPEC-039-task-filter-core-and-workbench-profiles.md`
 - QA：`ai-doc/qa/QA-DEV-091-task-workbench-lane-resize.md`
 - QC：`ai-doc/qc/QC-DEV-091-task-workbench-lane-resize.md`
-
-### 變更紀錄
-
-- 2026-08-27：依使用者附圖建立並完成 DEV-091；本地 RD、QA、QC 與真實畫面檢查通過。
 
 ## DEV-092：會議紀錄側欄資訊精簡
 
@@ -3434,21 +3243,6 @@ Done 已滿足 AC-084-001～012 的 owner/static/rendered 覆蓋：QA S01～S08�
 - SPEC：`ai-doc/specs/SPEC-020-record-workflow-redesign-with-project-change-import.md`
 - QA：`ai-doc/qa/QA-DEV-092-record-sidebar-quietness.md`
 - QC：`ai-doc/qc/QC-DEV-092-record-sidebar-quietness.md`
-
-### 變更紀錄
-
-- 2026-08-27：依瀏覽器 Comments 1–7 完成側欄資訊精簡與實際畫面驗證。
-- 2026-08-27：依新增瀏覽器留言移除會議流程標題與輔助說明，並重跑靜態與 rendered browser 驗證。
-- 2026-08-27：依新增瀏覽器留言將會議流程階段列改為緊湊高度，並補上可操作階段 pointer cursor／停用階段不可操作游標。
-- 2026-08-27：依新增瀏覽器留言移除會議底部 `AI整理來源：任務變更` 摘要／展開列，保留任務變更資料供 AI整理流程使用。
-- 2026-08-27：依新增瀏覽器留言將會議模式狀態／分享範圍控制列改為單列緊湊版，約縮減 50% 高度。
-- 2026-08-27：依新增瀏覽器留言讓內容編輯器填滿側欄剩餘空間，並補上桌機／窄版最小高度與不重疊驗證。
-- 2026-08-27：依新增瀏覽器留言移除新會議標題時間片段，並將紀錄時間改為無上午／下午的 24 小時制輸入。
-- 2026-09-01：依最新瀏覽器留言移除新會議標題中的日期片段，標題預設固定為「會議紀錄」；紀錄日期與時間只在 `紀錄時間` 欄位呈現。
-- 2026-08-27：依新增瀏覽器留言移除會議流程各階段的 icon 與副標題，並保留五個主要階段操作。
-- 2026-09-01：依最新瀏覽器留言移除會議流程列重複的 `匯入` step 與 `校稿` step；匯入改由下方唯一控制項提供，內容直接確認並使用內容區下方 `存草稿` 保存。
-- 2026-08-27：依新增瀏覽器留言修正右側面板收合／展開箭頭方向、將會議標題與紀錄時間排在同一橫列，並移除空白狀態 `選取任務` action。
-- 2026-08-27：依新增瀏覽器留言將收合控制移到右側抽屜 header 最左側、位於紀錄標題前。
 
 ## DEV-093：收藏任務與子任務資產化（已撤銷）
 
@@ -3549,12 +3343,6 @@ Sequencing 固定 A→B→C→D→E；A 未通過不得接 active UI。P0產品�
 - Executable QA plan：`ai-doc/qa/QA-DEV-094-meeting-direct-note-and-delta-import.md`
 - Existing optional-import contract：`ai-doc/specs/SPEC-023-record-project-change-import-workflow-step.md`
 - 文件索引：`ai-doc/documentation_map.md`
-
-### 變更紀錄
-
-- 2026-08-28：依使用者附圖與 response annotation 1 建立 `Brief Ready / Human Confirmed` 文件；方案已確認，產品尚未實作或驗證。
-- 2026-08-28：升級為 `RD Implementation Ready`；固定 metadata v1、publish-only cutoff、exclusive/inclusive query、stable event ID、undo／AI／recovery、focus token、逐檔 WP、provider matrix與 `QA-DEV-094`。產品、verifier與 QA/QC 仍未執行。
-- 2026-08-28：依 WP-094-A～E 完成第一版產品 wiring與 verifier；static 12 checks、pure smoke、TypeScript、targeted ESLint、DEV-020／023／092 regression及1440×900 local-test browser smoke通過，完整 QA/QC、390×844 negative與 release仍待執行。
 
 ## DEV-095：任務追蹤副本與跨看板多重投影
 
@@ -3688,28 +3476,6 @@ Sequencing 固定 A→B→C→D→E；A 未通過不得接 active UI。P0產品�
   - 本地interaction parity rework與獨立QA／QC已完成；既有DB migration未因UI refactor重寫。
   - 下一可執行phase需另有release授權：先處理remote migration history與Supabase TEST readiness，再執行T01～T09、remote QC及release gate。本地artifacts不得替代兩使用者RLS／Realtime證據。
 - 任何遠端／正式 migration、權限資料修補、deploy 或 production release 都需另行 release gate，不屬本文件任務。
-
-### 變更紀錄
-
-- 2026-08-29：完成shared surface/controller/tree rework與本地QA-QC。移除`TrackingReferenceItem`，新增`TaskSurfaceFrame`、`useTaskPlacementController`、`TaskPlacementTree`與source/browser/independent-QC verifier；S07～S10 4/4、B17～B24 8/8、QC-IP01～08 8/8、cross-mode 12/12、backup 4/4、TypeScript、targeted ESLint 0 error及build PASS。Supabase TEST、remote migration、deploy與release未執行。
-- 2026-08-29：依使用者「追蹤任務要有一模一樣的功能行為，包括點擊、拖曳、子任務」及元件共用審查，將DEV-095 reopen為`Interaction Parity Rework Required`。固定shared controller／frame／List-Kanban-Checklist pure views／recursive placement tree，interaction parity保留canonical permission guard，不自動物化整棵子樹。舊B01～B16／QC01～QC07降為historical baseline，新parity尚未實作或驗證。
-- 2026-08-28：依使用者要求將 DEV-095 現行文件狀態統一為 `RD Implementation Ready`；補記 desktop／390／320px rendered screenshot spot-check PASS。local implementation、isolated DB 與 targeted local QC 證據保留，L3／remote migration／release 仍為獨立 gate。
-  - 2026-08-28：補強 DEV-095 Workbench cross-board derived-read hydration：Supabase/local-test provider 可依 canonical taskId 補水，不因 source Board 不可讀而隱藏已授權 target reference；Workbench 以 primary 優先、taskId distinct collapse 並保留 reference 虛線／accessible name。cross-mode 12/12、browser B01～B16 16/16 與 targeted QC 7/7 重新通過；B16 同步補上 readonly context/details rendered evidence。
-  - 2026-08-28：以 linked Supabase read-only 執行 `npx supabase db lint --linked --fail-on error`，無 error、僅一筆與 DEV-095 無關的既有 warning；artifact：`output/qa/dev-095/supabase-db-lint.json`，未執行任何 migration／repair／pull／push 或資料 mutation。
-  - 2026-08-28：擴充 DEV-095 task-owned PostgreSQL matrix 至 15/15，新增 tenant isolation、future viewer read/revoke、custom capability 與 private helper grant boundary；migration 收斂 private helper execute 權限，並以 fresh disposable runtime 重跑通過，runtime cleanup confirmed。
-- 2026-08-29：fresh rerun DEV-095 browser B01～B16 16/16、backup 4/4、cross-mode I01～I12 12/12、isolated PostgreSQL 15/15 與 targeted QC 7/7；task-owned browser／DB runtime 均釋放，未執行 remote migration、deploy 或 release。
-- 2026-08-28：修正 DEV-095 Supabase derived-read hydration 的 canonical board identity 映射；優先保留可讀 legacy board ID，其次使用 task metadata，最後才使用 DB project UUID，避免把 target reference Board 誤當 source Board；source contract gate 更新為 20 checks。
-- 2026-08-28：補強 DEV-095 local-test placement resolver；before／after 拖曳現在會解析 `primary:<taskId>` anchor、驗證 target parent／anchor 的 workspace、Board 與 parent scope，並讓 append order 同時考慮 primary 與 tracking siblings；model verifier 更新為 14 checks，cross-mode 12/12、browser 15/15、targeted QC 7/7 重跑通過。
-- 2026-08-28：補上 tracking projection 的 interaction context 傳遞；工作台／Mind Map／清單／Gantt／Calendar 開啟追蹤副本詳情時保留 reference identity，context menu 僅提供檢視，詳情 modal 以唯讀呈現；source contract gate 更新為 21 checks，TypeScript、browser、QC 與 build 重跑通過。
-- 2026-08-28：重新執行 Supabase TEST read-only migration list 與 `db push --dry-run --linked`；確認 remote/local history mismatch，dry-run 以 `LegacyDbPushMissingLocalError` fail closed，未執行 repair／pull／push 或任何遠端 mutation。
-- 2026-08-28：補齊 Mind Map 多 placement expanded projection 與 canonical filter dedupe；B10 更新為 placement surfaces 顯示多位置、Gantt／Calendar 保留單一 canonical time identity，browser 15/15 與 targeted QC 6/6 重跑通過。
-- 2026-08-28：依使用者要求升級至 `RD Implementation Ready`；新增 SPEC-095、ADR-046 與 QA-DEV-095，固定 schema、RLS、RPC、provider、normalized store、演算法、跨 Board DnD、Realtime、undo、backup、migration rollout、逐檔 WP、AC 與 stop conditions。
-- 2026-08-28：進入 implementation slice；補上 domain／provider／store／UI／DnD／Realtime／migration 與 local verifier，並將文件狀態收斂為 `RD Implementation Ready / Implementation In Progress`；isolated DB、完整 QA-QC、remote migration 與 release 仍 pending。
-- 2026-08-28：完成 task-owned PostgreSQL 18 isolated migration/RLS/RPC/concurrency matrix，結果 PASS 並確認 temporary runtime cleanup；文件同步標記 `Isolated DB PASS`，完整 cross-mode QA/QC、Supabase TEST、remote migration 與 release 仍 pending。
-- 2026-08-28：完成 DEV-095 local-test browser core B01～B07、B09 共 8/8 PASS；涵蓋建立／虛線／同板拖曳／工作台跨板 root drop／reload 後目標看板可見／鍵盤移除／reference ordinary undo-redo／390×844 long-press，artifact 為 `output/playwright/dev-095/result.json`。B08、B10～B14、完整 cross-mode QA/QC、Supabase TEST 與 release 仍 pending。
-- 2026-08-28：補齊 Gantt／Calendar／共用側欄／Mind Map 的 placement-only dashed projection marker 與 placement-aware drag；跨板 reference 不再沿用 canonical child toggle，backup v3 對 payload 外 canonical task 以 `OUT_OF_PACKAGE_REFERENCE` fail closed。model／source contract artifacts 已產生並 PASS；完整 cross-mode、Supabase TEST、QC 與 release 仍 pending。
-- 2026-08-28：重跑 browser B01～B07、B09～B11 共 10/10 PASS，並補強 WbsList／Kanban／Board 根層與巢狀 reference subtree renderer、reference drop anchor、tracking subtree workspace refresh 與唯讀管理 guard；`npx tsc --noEmit`、targeted ESLint、`build:test`、model/source contract 與 isolated PostgreSQL matrix 均再次 PASS。完整 QA/QC、Supabase TEST、performance/EXPLAIN 與 release 仍 pending。
-- 2026-08-28：依使用者「單一任務、多看板／多父位置追蹤」需求建立 DEV-095，經 grill-me 三輪確認純投影、單一主要彙總、衍生讀取權、虛線副本拖曳、生命週期與不自動建立 dependency；文件達 `Brief Ready / Human Confirmed`，產品尚未實作或驗證。
 
 ## DEV-096：PWA 更新交易收斂與提示精簡
 
@@ -3878,13 +3644,6 @@ npm.cmd run build:test
 - 衝突：0 個 `Unresolved conflict`；P0／P1 readiness gap 為 0。文件與產品狀態為 `RD Implemented / Local QA-QC PASS / 未 Release`。
 - Git／執行邊界：readiness baseline 為 branch `持續優化3`、HEAD `5326a1446f166e25ffa9e205344c8622fa8de8b0`。RD 只可修改 WP-096 列出的產品、測試與文件；保留工作樹既有未提交內容，五個 update-dialog PNG 為既有使用者 artifact，不得修改或刪除。不得 commit、merge、push、deploy 或 release，除非使用者另行授權。
 - 下一步：如需正式上線，重新取得使用者授權後進 deployment/release gate；本輪不 commit、merge、push、deploy 或 release。
-
-### 變更紀錄
-
-- 2026-08-30：依使用者重複更新提示回報、紅線刪除與緊湊版面要求建立 DEV-096；文件達 `Brief Ready`，未修改產品程式、未 deploy 或 release。
-- 2026-08-30：升級為 `RD Implementation Ready / Human Confirmed`；固定 release ID、transaction schema、lease、狀態機、bounded recovery、UI Entry Contract、逐檔 WP 與 `QA-DEV-096`。產品與 verifier 尚未實作，QA／QC 未執行，未 Deploy／未 Release。
-- 2026-08-30：完成 WP-096-A～E 本地實作；加入 transaction／fence、release identity、waiting-worker retarget、controllerchange quiesce／reload fallback、bounded recovery、compact prompt、artifact parity 與 static／browser／real-SW verifier。
-- 2026-08-30：local QA/QC fresh evidence 通過：static 25/25、real-SW A→B／B→C／B waiting→C retarget、雙分頁、DEV-041／034 regression、TypeScript、build:test、artifact parity、targeted ESLint；更新 `QA-DEV-096`、`QC-DEV-096` 與 evidence JSON。未 Deploy／未 Release。
 
 ## DEV-097：PWA 安全重新載入協調
 
@@ -4352,38 +4111,6 @@ frame、owner manifest缺漏、visible error／白畫面，或缺真實N→N+1�
   cancel／flush、資料保留及更新恢復證據；有正式上線要求後才走deployment-release-gate與production
   smoke。歷史HeadlessChrome證據不改稱實機PASS，也不因取消不相關門檻改稱已發布。
 
-### 變更紀錄
-
-- 2026-08-31：依使用者對更新機制核心用意、合理性與批判性設計要求建立 DEV-097；文件達 `Brief Ready / Need Human Decisions`，未修改產品程式或現行 SPEC authority。
-- 2026-08-31：使用者以引導模式確認 `1A／2A／3A`；固定 risk-based dirty scope、natural
-  boundary 與 normal no-time-force policy，文件升級 `RD Contract Ready / Human Confirmed`，
-  同步 SPEC-041 DEV-097 addendum 與 QA-DEV-097；產品尚未實作或驗證。
-- 2026-08-31：完成 repo／module audit，固定 client-only reload-safety service、per-document
-  heartbeat／ack schema、所有 mandatory dirty owners、view-transition bridge、failure codes、
-  WP-097-A～F、verifier commands／artifacts 與 migration／storage boundary；升級為
-  `RD Implementation Ready / Human Confirmed / Not Implemented`。本輪未修改產品或執行 QA／QC。
-- 2026-08-31：RD技術主管審查判定原契約不通過：`virtual:pwa-register`仍可繞過gate reload、
-  all-live completion與五分鐘stale／dirty無期限延後互斥、heartbeat TTL不能證明client死亡、
-  one-frame readiness與QA覆蓋不足。新增ADR-047並完成corrective replacement：改採application-owned
-  Workbox、`clientsClaim:false`、release-scoped cache retention、per-client local convergence、explicit
-  readiness／typed owner manifest及完整owner regression gate；重新通過RD Readiness Gate，仍未實作。
-- 2026-08-31：依使用者授權完成 DEV-097 WP-097-A～E：改為 application-owned Workbox registration、
-  release-scoped cache namespace、local readiness／typed owner manifest、9 類核心 owner adapter（另接入 DEV-122 quick-task-capture）、
-  boundary safety／session reservation、compact prompt 與三層 verifier；`verify:dev-097-pwa-safe-reload`
-  11/11、browser smoke、real-SW N→N+1 isolation、TypeScript、targeted ESLint、`build:test` 與 DEV-096
-  static／browser／real-SW regressions fresh PASS。完整 QA／QC、production deploy／release 尚未執行。
-- 2026-08-31：QA回送並完成根因修正：readiness最後producer立即重評、九個真實owner UI訊號／取消與
-  readback、stable waiting-worker activation、桌面縮手機寬時收側欄，以及DEV-047 V3 verifier同步。
-  DEV-097 static `23/23`、browser九類核心 owner／雙分頁／失敗讀回、DEV-096／097 real-SW A→B→C、
-  DEV-028／034／041／045／047／054／069／092／095／RAG regressions、TypeScript、32-file ESLint
-  （0 errors）、`build:test`與`git diff --check` fresh PASS。DEV-054 8px案例修正harness競態後連續兩輪
-  `15/15`。當時狀態升為`Local Automated QA PASS / Independent QC Pending / 未 Release`，後續已由獨立QC
-  完成複核並更新為`Independent QC PASS / Physical Device Supplemental Not Verified / 未 Release`。
-- 2026-08-31：依使用者授權執行獨立本機QC：DEV-097／DEV-096／DEV-041／DEV-034／DEV-028／DEV-045／
-  DEV-047／DEV-054／DEV-069／DEV-092／DEV-095／RAG static與browser fresh PASS，DEV-096／097 real-SW
-  亦PASS；artifact hash、runtime cleanup與hardware discovery均留存於`QC-DEV-097`。因本機無`adb`、
-  `idevice_id`或可操作Portable Device，iOS／Android實機補充標記`Not Verified`，未執行deploy／release。
-
 ## DEV-098：任務明細子任務管理區
 
 - 文件成熟度：`RD Implementation Ready / Human Confirmed / Tech Lead Reviewed → RD Implemented`
@@ -4667,52 +4394,6 @@ child navigation，C scope rejection未通過前不得開啟 drag。
   `Core Local Automated QA PASS / Independent QC PASS / Adjacent Regression Audit PASS`；任務儲存可靠性重開發、
   實機 supplemental 與 release gate pending。
 
-### 變更紀錄
-
-- 2026-09-01：依使用者需求與 RD 技術主管 Gate 建立 DEV-098；固定「獨立 drag host、共用元件與
-  領域核心」、同 modal 導航、draft／overlay safety 與 modal 內可見子樹邊界。文件達
-  `Brief Ready / Human Confirmed`；未修改產品、SPEC、QA／QC、deploy 或 release。
-- 2026-09-01：依使用者指示升級至 `RD Implementation Ready / Human Confirmed`；新增 SPEC-098與
-  QA-DEV-098，固定 UI Entry、shared component、local DnD、navigation／save gate、overlay／permission、
-  repo impact、WP、AC、failure recovery、verifier／artifact與 stop conditions。產品仍未實作或驗證。
-- 2026-09-01：依 RD 技術主管 review完成優化並維持 `RD Implementation Ready`。移除無契約支撐的
-  save timeout／unknown狀態與獨立 layer module；navigation改為 focused hook＋單一 typed continuation，
-  entry只存placement ID；WP由6包縮為A～D，QA由原11／15／32案例收斂為8／10／16案例。
-- 2026-09-01：依 WP-098-A～D 完成 local implementation；抽出 Board／Details 共用 checklist tree，接入 Details
-  local drag scope、single-modal navigation stack、typed save continuation、overlay ownership與targeted verifiers。
-  Source gate 22/22、browser targeted 5/5、diagnostics 0，文件狀態更新為 `RD Implemented / Local Automated QA PASS (targeted)`；
-  獨立 QC、實機與 release 仍為後續 gate。
-- 2026-09-01：依 RD 技術主管 fresh regression audit 更新證據邊界：DEV-098 核心 S／P／B 改以 22/22、10/10、
-  16/16 為準；DEV-028／054／070／089／095／097通過，DEV-046-D02、DEV-053-B13/B14與 DEV-055 多個
-  desktop placement／menu／indicator案例失敗。文件改標 `Adjacent Regression Audit Blocked`，不把未歸因的
-  相鄰失敗算入 DEV-098 完成率或 release readiness。
-- 2026-09-01：DEV-095 source contract verifier 改以 shared `TaskChecklistTree` 為檢查對象，移除 Board adapter
-  的舊文字相容標記；避免 source gate 依賴註解而非實際共用實作。
-- 2026-09-01：在乾淨 baseline HEAD `13888b2` 的隔離 worktree 重跑相鄰 regression；DEV-046-D02、DEV-053-B14
-  與 DEV-055 所列失敗可重現，DEV-053-B13未重現但仍列 current-run instability。新增 `baseline-audit.json`，
-  將 pre-existing evidence 與 DEV-098 核心結果分離。
-- 2026-09-01：執行獨立 read-only QC；QC-098-01～10 10/10 PASS，補入 QC 報告與 machine-readable artifact。
-  DEV-098 核心 QC gate 已通過；相鄰 regression disposition、實機 supplemental 與 release 仍維持 pending。
-- 2026-09-02：以全新 task-owned Vite `127.0.0.1:4011` 強制重新 optimize dependencies 重跑 DEV-046／053／055，
-  重現 D02、B13/B14與 DEV-055 原列失敗並排除 504 blank-page runtime 假象；新增
-  `output/qa/dev-098/adjacent-audit-20260902.json`，port 4011 已確認釋放。
-- 2026-09-02：同一 fresh task-owned runtime 重跑 DEV-098 core browser B01～B16 16/16、diagnostics 0，
-  source gate 22/22、pure P01～P10 10/10、`npx tsc --noEmit`與獨立 QC-098-01～10 10/10 均通過；
-  對 DEV-046-D02 做最小資料集歸因檢查仍不足以支持安全的相鄰產品修正，未偽造 waiver，DEV-098 整體
-  regression gate 仍待相鄰 owner 修正或正式 waiver 後重跑。
-- 2026-09-02：完成相鄰 affected-case 修正與 fresh rerun：DEV-046 32/32＋5/5、DEV-053 31/31＋10/10、
-  DEV-055 34/34＋18/18、DEV-095 4/4 均 PASS；`npm run build:test`與 task-owned runtime cleanup
-  亦完成，port 4011 已確認釋放，未使用 waiver。任務儲存可靠性重開發、實機 supplemental
-  與 release 仍未執行，故維持 `Not Released`。
-- 2026-09-10：依使用者清理決策，舊 persistence 實作、規格與驗證證據全部放棄；既有 DEV-098 核心
-  QA/QC 僅保留 surface／navigation baseline，persistence release 改由 DEV-099 最小重開發 capsule 阻擋。
-- 2026-09-09：依使用者回饋補上直接開啟子任務時的「回到上一階任務」標題列按鈕；支援 canonical／tracking
-  parent placement，沿用單一 modal navigation stack 與 save guard，並納入 B03 844×698 evidence。
-- 2026-09-10：依使用者回饋移除標題列「返回上一個任務詳情」按鈕；所有可解析父 placement 的情境只保留
-  「回到上一階任務」入口，B03 同步驗證舊按鈕不存在。
-- 2026-09-10：依使用者回饋將完整階層路徑的祖先任務名稱改為可聚焦連結入口；B03 同步驗證
-  canonical 祖先連結與單一 modal 導覽。
-
 ## DEV-099：任務儲存可靠性重新設計
 
 狀態：延後
@@ -4965,15 +4646,6 @@ child navigation，C scope rejection未通過前不得開啟 drag。
 - 本輪只完成 `Brief Ready` 文件與 canonical map／DEV 登錄；不修改產品程式、測試、schema、migration、provider、Git index或 release artifacts。
 - 使用者提出「交 RD 評估」時升級同一 DEV 到 `RD Contract Ready`；提出「開始開發」或「完成 dev_task」時，先補齊 Medium lane 的 `RD Implementation Ready`、最小 QA 與 targeted QC 契約再實作。
 
-### 變更紀錄
-
-- 2026-09-04：依使用者確認建立 Brief；固定主持人單一輸入、右鍵 inline editor、有值才顯示純數字及卡片 metadata 順序。
-- 2026-09-04：依瀏覽器回饋將 Clock3 與預約數字整合為單一時間膠囊 token，採無框芥末黃底白字，保留 `1..999` 範圍並避免 Unicode 圓圈數字相容性問題。
-- 2026-09-07：依附圖取樣將預約 token 背景調整為亮黃色 `#f6cd03`，改用黑字與無框樣式。
-- 2026-09-07：依瀏覽器回饋移除預約 token 內的 Clock3 圖示，保留純數字顯示與既有資料／權限邏輯。
-- 2026-09-07：依瀏覽器回饋移除任務右鍵清單上方的目前任務名稱標題列；右鍵操作項目、預約入口與資料生命週期不變。
-- 2026-09-07：依瀏覽器回饋移除會議紀錄區的正常本機保存成功提示「已保存在此裝置」；保存與失敗保護邏輯不變，僅保留需注意的 degraded/error/conflict 提示。
-
 ## DEV-106：會議安全草稿、結束與待整理生命週期
 
 - 文件成熟度：`Phase 0 Implemented / QA-QC PASS / Phase 1 RD Contract Ready / NOT RELEASED`
@@ -5196,15 +4868,6 @@ Batch B 依賴 A；C 依賴 A/B；D 可先建立 fixture，但 browser PASS 依�
 - 已修正：明定 canonical metadata／compatibility projection、aggregate invariant、`lineIndex + sourceToken`
   fail-closed reconcile、AI merge 後 anchor rebase、成功／durability 分層與受控技術債。
 - 完整紀錄：`ai-doc/reports/RD-TECH-LEAD-REVIEW-DEV-108.md`。
-
-### 變更紀錄
-
-- 2026-09-07：完成 RD 技術主管審查並修正；結論為文件可實作。將雙表示改為明確 canonical／projection，
-  anchor 改為 `lineIndex + sourceToken`，加入 invariant、fail-closed、durability 邊界與技術債移除條件。
-- 2026-09-07：依使用者要求升級為 `RD Implementation Ready`；新增 SPEC-108／QA-DEV-108，固化
-  metadata v1、正文 reconcile、archived task read、active draft identity、四批實作與證據 gate。
-- 2026-09-07：依使用者引導決策 `1A／2A／3A` 建立 Brief；確認只顯示人工快速補記、
-  原會議紀錄為唯一來源、封存保留／永久刪除移除，以及最新三筆＋原地展開的第一層緊湊版面。
 
 使用思考習慣：#效用理論、#系統描繪、#可驗證性
 
@@ -5434,25 +5097,6 @@ D 的 preserve gate 未過不得覆蓋草稿。RD 只可在 E 後交 QA/QC，不
 - 本輪已完成 RD 依 WP-109-A→D 的產品實作與候選驗證：不新增 schema、migration、provider、Edge Function 或 recovery schema。
 - 下一步是 QA/QC 依 `QA-DEV-109` 執行完整 failure／回歸矩陣；正式 release 仍須另走 deployment gate。
 
-### 變更紀錄
-
-- 2026-09-08：完成 RD 技術主管審查並有條件通過文件。移除多重 truth source、recovery schema 擴張、
-  live-only Edge event 與 symbolic diff composition；改以 `draft.content` 為唯一持久化 live evidence，完整內容 baseline
-  只存在目前分頁 volatile runtime，reload 後保留正文並新建 segment。詳見 `RD-TECH-LEAD-REVIEW-DEV-109`。
-- 2026-09-08：依使用者「確認」升級為 `RD Implementation Ready`；新增 SPEC-109／QA-DEV-109，固定 save-level
-  ticket、segment/aggregate、bounded content diff + SHA-256、純文字 projection、existing-content recovery boundary、
-  AI-only-reorganize、failure matrix、WP-109-A→E 與證據 gate；產品與 QA/QC 尚未執行。
-- 2026-09-08：使用者修正核心流程：會議功能開啟後即時捕捉並寫入目前紀錄；AI 只整理本次內容，不匯入過去變更。同步移除 provider history／AI hydrate 的錯誤方案。
-- 2026-09-08：依使用者「確認」固定決策 5；重開同一草稿建立新 capture segment，保留舊內容但不補抓會議關閉期間的看板變更，完成 Brief 產品決策 gate。
-- 2026-09-08：依使用者「同意」固定決策 4；同一任務同一欄位只呈現會議開始值至最新值，回到開始值即移除淨變更，AI 不得保留中間版本。
-- 2026-09-08：完成 DEV-109 candidate implementation。新增集中型別、純函式 allowlist／bounded diff／SHA-256／net no-op，
-  將 WBS create／update／batch／forest／placement／dependency 的 confirmed persistence 接到 meeting draft projection，
-  並建立 `verify:dev-109-meeting-live-task-change-capture`；TypeScript、targeted ESLint、build:test、deterministic verifier
-  與 localhost browser smoke 通過，完整 QA/QC 與 release 尚未執行。
-- 2026-09-08：依使用者第二次「照建議」確認內容最小化；經決策 3 校正後只作 session／draft evidence，不新增長期 provider content payload。
-- 2026-09-08：依使用者第一次「照建議」固定第一版 allowlist 與 save-level 邊界；排除逐鍵輸入、純排序與純拖曳。
-- 2026-09-07：依正式環境空白內容與 `QUALITY_GATE_FAILED` 建立 Brief；固定「變更證據不得被 AI 失敗阻斷」。
-
 使用思考習慣：#問對問題、#系統描繪、#可驗證性
 
 ## DEV-110：未歸位任務會議紀錄邊界修正
@@ -5540,15 +5184,6 @@ DEV-110結果，也不得在本DEV內啟動deploy。
   獨立deployment gate、exact artifact、production-bound smoke與post-deploy verification。
 - 未授權：正式CAPA編號、production query/mutation、commit、push、deploy、activation或release。
 
-### 變更紀錄
-
-- 2026-09-08：依使用者要求將未編號CAPA升級為RD Implementation Ready；登錄DEV-110、SPEC-110與
-  QA-DEV-110，固定ownership/read/append、unresolved-link preflight、UI狀態、工作包、驗收與停止條件。
-- 2026-09-08：完成DEV-110 local candidate implementation；新增canonical capability／generation guard、UI
-  unsupported boundary、store append defense、record task-link exact-set contract與Supabase resolve-all preflight；
-  DEV-110 static 18/18、browser B01～B04、DEV-108 static 14/14、TypeScript、lint、build:test與diff check PASS，
-  QA/QC與release未執行。
-
 使用思考習慣：#第一性原理、#效用理論、#多層次分析、#可驗證性
 
 ## DEV-111：任務說明跨閱讀模式懸浮視窗
@@ -5593,15 +5228,6 @@ DEV-110結果，也不得在本DEV內啟動deploy。
 - ADR：不需要；局部可逆且無資料／權限／跨模組狀態決策。
 - Deferred Scope：結構化 OKR 欄位、階層繼承、必填規則、mobile touch 替代入口與可編輯 hover 均未要求。
 - Release：不改 build/runtime/schema/migration；本輪未 commit、push、deploy 或 release。
-
-### 變更紀錄
-
-- 2026-09-08：依使用者 annotation 收斂為單一 hover 功能；完成規格、跨模式 trigger、集中式 portal、
-  static/browser verifier、targeted regression 與 Local QA-QC。
-- 2026-09-09：依使用者回饋將看板／清單啟動範圍改為直接引用既有選取預覽藍框 surface，移除四處
-  title-only trigger；新增 L1／L2／L3+／清單範圍 browser gate 並完成 Local QA-QC。
-- 2026-09-09：依使用者選定方案，在非空任務標題旁加入共用 9px `AlignLeft` 圖示與 11px 固定槽位；
-  圖示無背景／外框／文字且不攔截互動，完成五模式、共用側欄、空白與 390px Local QA-QC。
 
 使用思考習慣：#使用者視角、#溝通設計、#可驗證性
 
@@ -5797,21 +5423,6 @@ A 必須先於 B／C；B、C 可分開實作；D 完成後才可 candidate freez
 - `RD Implementation Complete／架構已定案` 代表本地 candidate 已完成並通過 DEV-114 與 compatible regression；仍不代表
   commit、push、deploy 或 release。若要納入正式版本，另走 deployment/release gate。
 
-### 變更紀錄
-
-- 2026-09-09：依使用者逐項 annotation 與補充要求建立 Brief；固定全位置矩陣、mobile／touch 排除、
-  任務詳情標題／麵包屑排除，以及重複任務名稱／位置 native tooltip 清理範圍。
-- 2026-09-09：一次升級至 `RD Implementation Ready／架構已定案`；完成雙來源 resolver、缺資料策略、indicator
-  決策、file/no-change boundary、工作包、QA Plan、evidence 與 stop conditions。產品實作仍未開始。
-- 2026-09-09：RD Tech Lead Review PASS；以最小修正補齊 candidate identity guard、精準 trigger ownership、
-  canonical preview ID、直接模組回歸與 working-tree hash baseline。架構維持單例且無過度設計。
-- 2026-09-09：完成 WP-114-A→E；DEV-114 static 27/27、browser B01～B26 26/26（含 1440×900／1024×768／390×844）、
-  compatible static／browser、工程 gates PASS。DEV-111 verifier 已相容新 `HoverCandidate` resolver；DEV-039／DEV-002 verifier
-  已同步目前已定案契約。本 DEV 標記完成，正式版本仍維持 NOT RELEASED，等待 deployment/release gate。
-- 2026-09-10：依瀏覽器 annotation 將 Task Details ancestor breadcrumb 納入，並為 scoped checklist rows 補 canonical
-  `taskId`／trigger metadata；將共用卡提升至 `z-[10050]`，修正 modal layer 下卡片不可見。DEV-114 static 29/29、
-  browser 27/27（B01～B26＋B02a）PASS；Task Details screenshot、mobile/coarse no-op 與既有 control 邊界同步驗證。
-
 使用思考習慣：#系統描繪、#差距分析、#可驗證性
 
 ## DEV-115：空白任務建立契約與任務說明污染修正
@@ -5936,18 +5547,6 @@ creation contract。完成後所有現有空白建立點都產生 absent descrip
   `ai-doc/decisions/ADR-046-task-identity-and-placement-projection.md`
 - 相容規格：`ai-doc/specs/SPEC-070-cross-mode-interaction-policy-kernel.md`、
   `ai-doc/specs/SPEC-111-task-description-hover-card.md`、`ai-doc/specs/SPEC-114-task-description-global-surfaces.md`
-
-### 變更紀錄
-
-- 2026-09-09：依 CAPA-002 建立 DEV-115；完成 RD Contract Ready、ADR-048、11-point scope、
-  AC、工作包、QA/QC 與 stop conditions。產品程式尚未修改。
-- 2026-09-09：完成 SPEC-115、QA-DEV-115、source/hash baseline 與 Architecture Closure Review；升級為
-  `RD Implementation Ready / 架構已定案 / 可執行`。產品程式與 QA/QC 尚未開始。
-- 2026-09-09：RD Tech Lead 優化：五個工作包收斂為三個；11 點 source/adapter 全覆蓋、browser 風險抽樣；
-  hash 採語意 drift 分類；歷史資料 dry-run 移回 CAPA-002。架構與產品 scope 不變。
-- 2026-09-10：完成 DEV-115 WP-115-1～3；新增 shared blank-task factory、遷移 7 檔 11 點、完成 static／browser
-  verifier 與 targeted QA/QC。狀態更新為 `RD Implementation Complete / Targeted QA-QC PASS / NOT RELEASED`；
-  permission／mobile／release／effectiveness gate 保留。
 
 使用思考習慣：#系統描繪、#效用理論、#可驗證性
 
@@ -6784,17 +6383,6 @@ DEV-116 OKR模式依最新需求加入meeting continuity allowlist；從goal開�
 - Amended：SPEC-005、SPEC-106、SPEC-109
 - Compatible：SPEC-028、SPEC-069、SPEC-105、SPEC-108
 
-### 變更紀錄
-
-- 2026-09-10：建立 DEV-117，完成 `RD Implementation Ready + 架構定案`；尚未修改產品或執行 QA/QC。
-- 2026-09-10：RD Tech Lead 審查後優化 policy ownership、navigation 證據邊界、acceptance ID 與風險式 QA 範圍；
-  結論由有條件通過收斂為通過，產品狀態仍為 NOT IMPLEMENTED。
-- 2026-09-10：完成 DEV-117 原五模式實作與 targeted QC；`useRecordStore` 以私有allowlist保留起始 view，
-  `MainLayout` 移除 meeting-only mode lock；static／browser／TypeScript／build 與直接受影響 regressions PASS。
-- 2026-09-10：依最新需求把goal加入同一allowlist；六模式static/browser、Goal直接開始meeting、live quick note、
-  TypeScript、targeted ESLint、build與直接回歸PASS；未commit／push／deploy／release。
-  未 commit／push／deploy／release；DEV-106 browser 舊 close selector drift 已在 QA artifact 與文件標註。
-
 ## DEV-118：任務篩選器正向包含邏輯與跨介面共用架構
 
 <a id="dev-118-selection-matrix-20261019"></a>
@@ -7181,20 +6769,6 @@ query，或建立 surface-specific predicate。實作前須重讀 `git status` �
 - 歷史 1298×698 畫面只證明既有版面 smoke，不證明 v5、migration、consumer 或 feed parity。
 - 權威：`SPEC-039` DEV-118、`SPEC-045` DEV-118、`QA-DEV-118`；`SPEC-062`
   的 `isTaskOverdue` 與 `SPEC-064` brand roles維持不變。
-
-### 變更紀錄
-
-- 2026-09-10：依 browser comments 建立 `Brief Ready`，記錄看板 UI 與共用候選。
-- 2026-09-11：完成正向包含、同組 OR／跨組 AND、日期／未指派修正、v5／Calendar v4
-  compatibility與 QA／release boundary，升級 `RD Contract Ready`。
-- 2026-09-11：完成 Architecture Closure Review，凍結 runtime boundary、migration／CAS、
-  WP-118-A～F 與 QA contract，狀態為 `RD Implementation Ready / NOT IMPLEMENTED`（歷史快照）。
-- 2026-09-11：Tech Lead 文件複核；移除純命名 component／style 搬移與重複命令／演算法，
-  改由 SPEC／QA 單一權威承接，效能 gate 改為同環境相對非退化基準。
-- 2026-09-11：完成 DEV-118 WP-118-A～F 本機實作：TaskFilterQuery v5、controlled shared controls、
-  Board／Workbench／Calendar consumer、local migration／CAS、Calendar Edge adapter、fixture與verifier；
-  `npx tsc --noEmit`、`npm run build`、DEV-039 static、model／migration／edge／DB static／browser smoke PASS；
-  狀態更新為 `Local Candidate QA-QC PASS / NOT RELEASED`，未做 remote migration、deploy或release。
 
 ## DEV-119：OKR 內容儲存格直接編輯與自動展開／收合
 
@@ -8622,5 +8196,3 @@ API、狀態權威、互斥／通知順序與版本可信條件只在 SPEC維護
 - 驗證：DEV-122 static 26/26、DEV-134 static 17/17、真 Workbox A→B browser 10/10（涵蓋 R11）、TypeScript、targeted ESLint、isolated build、DEV-083 sealed release gate、候選環境與 live 部署驗證均 PASS；正式 browser smoke 通過。RD／本地 QA 分階段蒐證，不宣稱獨立 QC。詳見 [驗證與部署紀錄](qa/QA-DEV-134-pwa-recovery-local-verification.md)、[REL-015](release/REL-015-DEV-134-QUICK-TASK-PWA-20261002.md)，證據 `output/qa/dev-134/2026-10-02-quick-update/`、`output/release/dev-083/20261002034352-6ee8fb/`；task-owned browser／runtime 已清理。
 - 發布綁定：產品程式 commit `e9317e66e3cbe5c9163a27a2bf045611ea0760cf`；live release `20261002034352-6ee8fb`；Firebase project/site `projed-cc78d`。`web.app` 與 `firebaseapp.com` 皆回傳 Quick Task route 200，HTML、quick bundle 與延遲 updater bundle hash 均符合 sealed manifest。
 - 完成條件：R01～R11 本地層級證據、同源 live deployment、雙 origin readback 與正式網站 smoke 已完成；手機既有安裝仍需完整關閉舊 app 後重開，確認載入新 shell。不得以本地或網站 browser PASS 覆寫歷史正式 cache failure，也不得宣稱手機實機驗收完成。
-
-[DEV-151 固定帳號驗收](specs/SPEC-151-external-acceptance.md#固定測試帳號驗收待驗) · Platform DEV-026，P0 並行，尚待實測。
