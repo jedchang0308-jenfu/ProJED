@@ -26,16 +26,10 @@ export function fromPlatformLaunch() {
   } catch { return false }
 }
 
-// The private staging origin pairs only for logout. Keep SSO and agent entry unchanged.
-function logoutPortal() {
-  return window.location.origin === 'https://projed-stg-1055054506544.asia-east1.run.app'
-    ? 'https://jenfu-platform-stg-1055054506544.asia-east1.run.app' : pairedPortal()
-}
-
 const offlineNow = () => window.navigator?.onLine === false
 
 export async function requestPlatformLogout(accountId: string, contextId: string) {
-  const portal = logoutPortal()
+  const portal = pairedPortal()
   if (!portal || !contextId || !accountId) {
     window.alert('無法確認目前帳號，請重新整理後再試。')
     return
@@ -128,7 +122,7 @@ async function confirmationUrl(portal: string, accountId: string, contextId: str
 }
 
 export function installPendingLogout() {
-  const portal = logoutPortal()
+  const portal = pairedPortal()
   if (!portal?.startsWith('https://')) return false
   return installLogoutHold(async binding => {
     const response = await fetch('/api/v1/session', {
@@ -143,7 +137,7 @@ export function installPendingLogout() {
   })
 }
 
-export function isLinkedPortal() { return logoutPortal()?.startsWith('https://') === true }
+export function isLinkedPortal() { return pairedPortal()?.startsWith('https://') === true }
 
 export function agentSettingsUrls() {
   const portal = typeof window === 'undefined' ? null : pairedPortal()

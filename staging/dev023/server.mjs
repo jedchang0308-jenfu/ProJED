@@ -18,7 +18,6 @@ const env={
  PROJED_AI_ENABLED:'1',PORTAL_AI_ENVIRONMENT:'staging',
  PROJED_AI_PLATFORM_SERVICE_SUBJECT:'105366197582286091124',
  PROJED_AI_PLATFORM_SERVICE_EMAIL:'dev010-stg-platform-runtime@jenfu-platform-nonprod.iam.gserviceaccount.com',
- PROJED_REMEMBERED_DEVICE_ENABLED:'false',
 };
 Object.assign(process.env,env);
 const config=loadRuntimeConfig({...env,PORT:process.env.PORT});

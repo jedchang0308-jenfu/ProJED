@@ -1,4 +1,4 @@
-'''Run with the isolated DEV-139 HTTP bundle path. All HTTP requests are intercepted.'''
+'''Run with the projected DEV-023 STG bundle path. All HTTP requests are intercepted.'''
 import sys
 import time
 from pathlib import Path

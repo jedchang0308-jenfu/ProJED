@@ -57,11 +57,11 @@ test('logout confirmation checks the bound actor, opens separately or warns when
   assert.deepEqual(navigation, []);
 });
 
-test('DEV-151 linked Quick and staging logout stay on their own platform and require the original actor', async () => {
+test('DEV-151 linked Main and Quick logout stay on their own platform and require the original actor', async () => {
   const target = 'a'.repeat(32) + '.' + 'b'.repeat(64);
   for (const [origin, issuer] of [
     ['https://projed-prod-56gnizku7q-de.a.run.app', 'https://jenfu-platform-prod-9536592944.asia-east1.run.app'],
-    ['https://projed-stg-1055054506544.asia-east1.run.app', 'https://jenfu-platform-stg-1055054506544.asia-east1.run.app'],
+    ['https://projed-prod-9536592944.asia-east1.run.app', 'https://jenfu-platform-prod-9536592944.asia-east1.run.app'],
   ] as const) {
     let destination = '';
     const calls: Array<[string, RequestInit]> = [];
@@ -72,7 +72,7 @@ test('DEV-151 linked Quick and staging logout stay on their own platform and req
     window.location.origin = origin;
     Object.assign(window, { open: () => ({ location: { replace: (url: string) => { destination = url; } } }) });
     assert.equal(portal.isLinkedPortal(), true);
-    if (origin.includes('-stg-')) assert.equal(portal.agentSettingsUrls(), null);
+    assert.equal(new URL(portal.agentSettingsUrls().manage).origin, issuer);
     await portal.requestPlatformLogout('actor', '');
     assert.equal(calls.length, 0);
     await portal.requestPlatformLogout('actor', 'context');
