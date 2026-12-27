@@ -4,6 +4,14 @@
 
 **責任**　ProJet 管原生邀請、成員、看板、任務與 AI 交易。依 [SPEC-139](SPEC-139-projed-jenfu-platform-onboarding.md)、[外部邀請判定](../../server/externalBoardInvites.ts)、[裝置效期](SPEC-143-projed-remembered-device-session.md) 及 [DEV-144 隔離驗證](../../qa/dev-144/verify-pg.ts)。既有識別 `projed` 不變。
 
+<a id="stg-prod-parity"></a>
+
+### STG 與 PROD 功能等效（待落實）
+
+依 [共同規則](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#stg-prod-parity)與 [Platform DEV-026](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-026-risk-based-acceptance.md#parity-p0)，本站兩個環境共用部署定義，分別注入環境參數，沿既有流程自動比對生效設定與產物。
+
+核對建置時注入的網址、回呼、健康檢查、記住裝置、全域登出與原生看板判權。既有 STG 建置替換若改變行為，先補驗差異再沿用證據。員工及核准外部本人在授權內可用看板及快速記事，AI 所見依原生權限與同意。從 ProJet 或 Platform 登出後，舊網頁、快記與 AI 皆須拒絕，撤銷看板後重登也不得取回。原手機 Muse 隔日首問另列待驗。
+
 <a id="on-demand-ai"></a>
 ### 2026-12-26　外部 Muse 與快速記事按需驗收
 
