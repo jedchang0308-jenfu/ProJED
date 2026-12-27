@@ -2,7 +2,7 @@
 
 <a id="acceptance-dev-151"></a>
 
-- **[DEV-151　看板、快速記事與 AI](specs/SPEC-151-external-acceptance.md#autonomy-p0)**　驗外部准入、跨日續用、離線記事補送及撤權。 · [Git 歷史索引](https://github.com/jedchang0308-jenfu/ProJED/blob/f86d394c79e569bd30422c17ba18569d528c7f9b/ai-doc/dev_task.md)
+- **[DEV-151　看板、快速記事與 AI](specs/SPEC-151-external-acceptance.md#autonomy-p0)**　驗共用登入、外部邀請、跨日續用及離線換人。 · [Git 歷史索引](https://github.com/jedchang0308-jenfu/ProJED/blob/f86d394c79e569bd30422c17ba18569d528c7f9b/ai-doc/dev_task.md)
 
 ## DEV-144 AI 連線與原生工作階段
 
