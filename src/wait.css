@@ -33,6 +33,9 @@
   box-shadow: 0 1px 5px #0f172a30;
 }
 .projet-request-wait::before { margin: 0; }
+.projet-logout-hold { box-sizing: border-box; max-width: min(90vw, 28rem); padding: 1.5rem; border: none; border-radius: 1rem; line-height: 1.6; }
+.projet-logout-hold::backdrop { background: #101c30; }
+.projet-logout-hold button { padding: .65rem; margin: .25rem; border: 1px solid currentColor; border-radius: .5rem; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   .projet-wait::before, .projet-request-wait::before,
   #quick-task-draft-status[data-state="saving"]::before,

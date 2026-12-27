@@ -1,3 +1,4 @@
+import { bindingOf, deferLogout, installLogoutHold } from './logoutHold'
 import { parseSession } from './httpApi/sessionAdapter'
 
 // Only paired portal origins may receive this navigation. GET never ends a session.
@@ -31,12 +32,15 @@ function logoutPortal() {
     ? 'https://jenfu-platform-stg-1055054506544.asia-east1.run.app' : pairedPortal()
 }
 
+const offlineNow = () => window.navigator?.onLine === false
+
 export async function requestPlatformLogout(accountId: string, contextId: string) {
   const portal = logoutPortal()
   if (!portal || !contextId || !accountId) {
     window.alert('無法確認目前帳號，請重新整理後再試。')
     return
   }
+  if (offlineNow()) return deferLogout(accountId, contextId)
   const confirmation = window.open('about:blank', '_blank')
   if (!confirmation) {
     window.alert('尚未登出。請允許 ProJet 開啟新視窗後，再按一次登出。')
@@ -44,18 +48,12 @@ export async function requestPlatformLogout(accountId: string, contextId: string
   }
   confirmation.opener = null
   try {
-    const response = await fetch('/api/v1/session', {
-      credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(12000),
-      headers: { 'x-projed-logout-target': 'v1', 'x-projed-expected-account-id': accountId,
-        'x-projed-expected-context-id': contextId },
-    })
-    if (!response.ok) throw new Error('SESSION_UNAVAILABLE')
-    const { target } = await response.json()
-    if (typeof target !== 'string' || !/^[a-f0-9]{32}\.[a-f0-9]{64}$/.test(target) || confirmation.closed)
-      throw new Error('TARGET_UNAVAILABLE')
-    confirmation.location.replace(portal + '/logout/projed#' + target)
-  } catch {
+    const url = await confirmationUrl(portal, accountId, contextId)
+    if (confirmation.closed) throw new Error('TARGET_UNAVAILABLE')
+    confirmation.location.replace(url)
+  } catch (error) {
     confirmation.close()
+    if (offlineNow() || error instanceof TypeError || (error instanceof Error && error.name === 'TimeoutError')) return deferLogout(accountId, contextId)
     window.alert('尚未登出。無法確認目前帳號，請重新整理後再試。')
   }
 }
@@ -114,6 +112,35 @@ export function watchSignedOut(path: string, onSignedOut: (reason: "denied" | "c
     window.removeEventListener('online', reconnect)
     document.removeEventListener('visibilitychange', visibility)
   }
+}
+
+async function confirmationUrl(portal: string, accountId: string, contextId: string) {
+  const response = await fetch('/api/v1/session', {
+    credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(12000),
+    headers: { 'x-projed-logout-target': 'v1', 'x-projed-expected-account-id': accountId,
+      'x-projed-expected-context-id': contextId },
+  })
+  if (!response.ok) throw new Error('SESSION_UNAVAILABLE')
+  const { target } = await response.json()
+  if (typeof target !== 'string' || !/^[a-f0-9]{32}\.[a-f0-9]{64}$/.test(target))
+    throw new Error('TARGET_UNAVAILABLE')
+  return portal + '/logout/projed#' + target
+}
+
+export function installPendingLogout() {
+  const portal = logoutPortal()
+  if (!portal?.startsWith('https://')) return false
+  return installLogoutHold(async binding => {
+    const response = await fetch('/api/v1/session', {
+      credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(12000),
+      headers: { 'x-jenfu-session-probe': 'v1' },
+    })
+    if (response.status === 401) return null
+    if (!response.ok) throw new Error('SESSION_UNAVAILABLE')
+    const current = parseSession(await response.json())
+    if (await bindingOf(current.uid, current.authContextId) !== binding) return null
+    return confirmationUrl(portal, current.uid, current.authContextId)
+  })
 }
 
 export function isLinkedPortal() { return logoutPortal()?.startsWith('https://') === true }

@@ -2,6 +2,7 @@
 import React, { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { installServiceStatus } from './services/httpApi/serviceAvailability'
+import { installPendingLogout } from './services/platformLogout'
 import { isHttpBackend } from './services/backendMode'
 import './index.css'
 import './wait.css'
@@ -60,7 +61,7 @@ window.addEventListener('unhandledrejection', (event) => {
   }
 });
 
-createRoot(document.getElementById('root')!).render(
+if (!isHttpBackend || !installPendingLogout()) createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <GlobalErrorBoundary>
       <App />
