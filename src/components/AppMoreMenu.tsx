@@ -464,15 +464,15 @@ const AppMoreMenu: React.FC<AppMoreMenuProps> = ({
       profile={<p>{currentUser.email || currentUser.displayName || '使用者'}</p>}
       settings={onOpenSettings}
       settingsTitle={isSettingsScopeView ? '回到看板' : '設定'}
-      logoutOptions={isLinkedPortal()}
-      signOut={global => afterTaskDetailsSave(() => void guardRecordDraft(async () => {
+      exitLabel={isLinkedPortal() ? '登出所有裝置…' : '登出'}
+      signOut={() => afterTaskDetailsSave(() => void guardRecordDraft(async () => {
         const current = useAuthStore.getState().user
         if (!current || current.uid !== currentUser.uid || ('authContextId' in currentUser &&
             (!('authContextId' in current) || current.authContextId !== currentUser.authContextId))) {
           window.alert('帳號已變更，請重新確認。')
           return
         }
-        if (global) {
+        if (isLinkedPortal()) {
           await requestPlatformLogout(current.uid, 'authContextId' in current && typeof current.authContextId === 'string' ? current.authContextId : '')
           return
         }

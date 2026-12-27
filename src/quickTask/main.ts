@@ -218,22 +218,21 @@ const setAuthStatus = (text: string, showLogin: boolean, showLogout = false) => 
     logoutButton.type = 'button';
     logoutButton.textContent = '登出';
     logoutButton.setAttribute('aria-label', '登出');
-    if (isHttpBackend && isLinkedPortal() && authSnapshot?.accessToken.startsWith('http:')) {
-      const actor = authSnapshot;
-      const all = document.createElement('button');
-      all.type = 'button';
-      all.textContent = '登出所有裝置…';
-      all.addEventListener('click', () => {
-        if (authSnapshot === actor) void requestPlatformLogout(actor.accountId, actor.accessToken.slice(5));
-      });
-      logoutButton.addEventListener('click', event => {
-        event.stopImmediatePropagation();
-        logoutButton.textContent = '登出此裝置的 ProJet';
-        logoutButton.removeAttribute('aria-label');
-        logoutButton.after(all);
-      }, { once: true });
+    const linked = isHttpBackend && isLinkedPortal();
+    const actor = authSnapshot;
+    if (linked) {
+      logoutButton.textContent = '登出所有裝置…';
+      logoutButton.removeAttribute('aria-label');
     }
     logoutButton.addEventListener('click', () => {
+      if (linked) {
+        if (!actor || authSnapshot !== actor || !actor.accessToken.startsWith('http:')) {
+          setMessage('無法確認目前帳號，請重新整理後再試。');
+          return;
+        }
+        void requestPlatformLogout(actor.accountId, actor.accessToken.slice(5));
+        return;
+      }
       draftEditor.hide();
       clearRetryTimer();
       authSnapshot = null;
