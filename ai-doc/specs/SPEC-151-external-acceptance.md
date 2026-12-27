@@ -4,6 +4,12 @@
 
 **責任**　ProJet 管原生邀請、成員、看板、任務與 AI 交易。依 [SPEC-139](SPEC-139-projed-jenfu-platform-onboarding.md)、[外部邀請判定](../../server/externalBoardInvites.ts)、[裝置效期](SPEC-143-projed-remembered-device-session.md) 及 [DEV-144 隔離驗證](../../qa/dev-144/verify-pg.ts)。既有識別 `projed` 不變。
 
+<a id="autonomy-p0"></a>
+
+## P0　依操作縮減相依（待驗收）
+
+依[共同架構原則](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#architecture-principles)與[Platform 分工](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-026-risk-based-acceptance.md#autonomy-p0)執行。只在 ProJet 路徑要求專屬准入，看板、任務與快速記事沿用原生判權。一般登入不授看板權。以員工與外部核對 AI 和原生可見集合，專站資格故障時本站拒絕且不牽連一般登入。未選 PDM／FMS 時不呼叫兩站。真人登出後同一連線立即拒絕。
+
 <a id="stg-prod-parity"></a>
 
 ### STG 與 PROD 功能等效（待落實）
