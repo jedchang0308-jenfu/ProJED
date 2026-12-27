@@ -1,8 +1,4 @@
 # ProJet 工作指引
 
 - 新增或修改業務功能時，遵循 [Jenfu-Platform AI 操作設計原則](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/contracts/ai-app/v1/README.md#design-principles-for-ai-operations)，確保資訊充分、結果可靠、設計精簡，沿用原生業務規則與權限，避免重複控制。
-- 遵循 [Platform 雲端原生維運規則](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#雲端原生維運)，優先沿用原生工具，避免重複驗證及業務對發布工具的非必要依賴。
-- 開發、合併與發布依 [Platform 共同驗收規則（方案 D）](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#risk-based-acceptance)選測，依 [STG 與 PROD 功能等效規則](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#stg-prod-parity)核對受影響行為。本站任務見 [DEV-151](ai-doc/specs/SPEC-151-external-acceptance.md)，沿用本站發布與回復流程。
-
-
-角色與任用依 [七站共同規則](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#role-authority) 及 [本站驗收](ai-doc/specs/SPEC-151-external-acceptance.md)，已生效角色不重複採用。
+- [七站共同規則](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#architecture-principles)統一架構、角色、環境等效、按影響驗收及雲端維運。[DEV-151 本站任務](ai-doc/specs/SPEC-151-external-acceptance.md#autonomy-p0)沿用原生判權、發布及回復流程。
