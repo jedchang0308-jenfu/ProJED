@@ -6,9 +6,9 @@
 
 ## 本站工作與驗收
 
-專站准入只在 ProJet 入口核對，通用登入不授看板權。員工與外部比對原生及 AI 可見集合。專站資格故障時拒絕本站，不影響一般登入。未選 PDM 或 FMS 時不呼叫該站。
+專站准入只在 ProJet 入口核對，通用登入不授看板權。員工與外部比對原生及 AI 可見集合。專站資格故障時拒絕本站，不影響一般登入。單查本站不呼叫 PDM 或 FMS。全域登出仍須取得必要回執。
 
-[七站分工與順序](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-026-risk-based-acceptance.md#autonomy-p0) · [共同規則](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#architecture-principles)
+[七站分工與順序](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-026-risk-based-acceptance.md#autonomy-p0) · [共同規則與 25 項決策](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#operating-decisions)
 
 <a id="stg-prod-parity"></a>
 
@@ -17,9 +17,11 @@
 | 核對項目 | 本站條件 |
 | --- | --- |
 | 環境 | 比對建置網址、回呼、健康檢查、記住裝置及原生判權。從任一入口登出後，主站、快記與 AI 均拒絕。移除板權後重登不恢復。建置替換改變行為時先補驗。 |
-| 續用與拒絕 | 原手機及原 Muse 隔日唯讀同一看板及任務，待本人補驗。原生裝置及 Platform 登入各自取證，不互相續期。選錯帳號或取消須保留原有效工作階段，合成記事失聯只查原操作。移除板權後驗搜尋、附件與工作區資格，保留其他獨立權利。 |
+| 續用與拒絕 | 原手機及原 Muse 隔日唯讀同一看板及任務，待本人補驗。原生裝置及 Platform 登入各自取證，不互相續期。選錯帳號或取消須保留原有效工作階段，合成記事失聯先查原操作。移除板權後驗搜尋、附件與工作區資格，保留其他獨立權利。 |
 | 身分 | 接 DEV-075 的 TEST-01，原生只授測試板 A，逐筆核對任務及板 B 拒絕。真正外部人員須由原生邀請、核准、接受進入 UI，未受邀及撤權後舊連線拒絕。限時讀取工具不計 UI 驗收。 |
-| 原生權限 | 看板與快速記事沿用原生資格。驗受邀者僅見指定看板，撤權後真人及 AI 均拒絕，禁止中央角色取代成員檢查。 |
+| 原生權限 | 看板與快速記事沿用原生資格。驗受邀者僅見指定看板，撤權後真人及 AI 均拒絕，其他板權與登入不受影響，禁止中央角色取代成員檢查。 |
+| 快速記事 | 斷網後重開仍可見本人待同步提醒，只存原裝置，不另備份。先處理待送登出，換人或失權不得送出。同人有權且確認未生效才用原編號自動補送，重連兩次只生效一次。 |
+| 並行操作 | 真人與 AI 沿用版本與原生鎖，獨立欄位可合併，同欄衝突保留輸入。驗明確單筆編輯、刪除前確認、批次逐筆結果及本站稽核的本人與工具。 |
 
 ### 先驗原生，再驗本人 AI
 
