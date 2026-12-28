@@ -1,3 +1,4 @@
+import {mainOrigin as app,quickOrigin} from './origins.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
@@ -115,13 +116,13 @@ try{
  assert.equal((await fetch(origin+'/health/ready')).status,200);
  assert.equal((await fetch(origin+'/api/ai/v1/describe',{headers:{'x-request-id':crypto.randomUUID()}})).status,401);
  // Only use the isolated server and database. Never visit the returned SSO URL.
- const app='https://projed-stg-1055054506544.asia-east1.run.app';
+ assert.notEqual(app,quickOrigin);
  const portal='https://jenfu-platform-stg-1055054506544.asia-east1.run.app';
- const login=(entry,rememberDevice)=>new Promise((resolve,reject)=>{
+ const login=(entry,rememberDevice,hostOrigin)=>new Promise((resolve,reject)=>{
    const payload={entry,returnPath:entry==='main'?'/?boardInviteToken=synthetic-invite':'/quick-task/',
      ...(rememberDevice?{rememberDevice:true}:{})};
    const req=request(origin+'/api/v1/session/login',{method:'POST',headers:{
-     host:new URL(app).host,origin:app,'content-type':'application/json'}},res=>{
+     host:new URL(hostOrigin).host,origin:hostOrigin,'content-type':'application/json'}},res=>{
      let body='';
      res.setEncoding('utf8').on('data',part=>{body+=part;}).on('end',()=>resolve({status:res.statusCode,body}));
      res.on('error',reject);
@@ -135,15 +136,25 @@ try{
  const linked=runInNewContext(code+';linked',{window});
  assert.equal(linked.isLinkedPortal(),true);
  assert.equal(new URL(linked.agentSettingsUrls().manage).origin,portal);
+ window.location.origin=quickOrigin;
+ assert.equal(linked.isLinkedPortal(),true);
+ const links=buildSync({entryPoints:['src/features/quickTaskCapture/origins.ts'],bundle:true,write:false,format:'iife',globalName:'links'}).outputFiles[0].text;
+ const nav=runInNewContext(links+';links');
+ assert.equal(nav.getQuickCaptureUrl(app),quickOrigin+'/quick-task/');
+ assert.equal(nav.getMainInstallUrl(quickOrigin),app+'/');
+ assert.equal(nav.isQuickProductionOrigin(app),false);
+ assert.equal(nav.isMainProductionOrigin(quickOrigin),false);
  window.location.origin=app+'.invalid';
  assert.equal(linked.isLinkedPortal(),false);
  for(const entry of ['main','quick']) for(const remember of [true,false]){
-   const result=await login(entry,remember);
+   const host=entry==='quick'?quickOrigin:app;
+   assert.equal((await login(entry,remember,entry==='quick'?app:quickOrigin)).status,403);
+   const result=await login(entry,remember,host);
    assert.equal(result.status,200);
    const sso=new URL(JSON.parse(result.body).data.authorizationUrl);
    assert.equal(sso.origin+sso.pathname,portal+'/api/sso/authorize');
    assert.equal(sso.searchParams.get('client_id'),'projed');
-   assert.equal(sso.searchParams.get('redirect_uri'),app+'/api/auth/jenfu-sso/callback');
+   assert.equal(sso.searchParams.get('redirect_uri'),host+'/api/auth/jenfu-sso/callback');
    assert(!sso.href.includes('synthetic-invite'));
  }
  console.log('PASS STG managed app startup, readiness, workload rejection and Main/Quick login intents');

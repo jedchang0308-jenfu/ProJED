@@ -21,6 +21,6 @@ COPY --from=build /app/db/migrations ./db/migrations
 COPY --from=build /app/scripts/lib/dev139-apply-migrations.mjs ./scripts/lib/
 COPY --from=build /app/binding.json ./
 COPY --from=build /app/config/dev-139/s3-managed.profile.json ./config/dev-139/
-COPY --from=build /app/staging/dev023/server.mjs /app/staging/dev023/launch.mjs ./staging/dev023/
+COPY --from=build /app/staging/dev023/origins.mjs /app/staging/dev023/server.mjs /app/staging/dev023/launch.mjs ./staging/dev023/
 USER node
 ENTRYPOINT ["node","staging/dev023/launch.mjs"]
