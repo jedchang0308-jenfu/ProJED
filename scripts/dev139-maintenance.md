@@ -2,6 +2,8 @@
 
 本工具只讀取 Cloud Run、排程、標記與維護回應，輸出單步計畫。它不送出 PATCH、不派送 Job、不連 SQL。必須在主控開放本站窗口後，才可用既有授權發布程序逐步套用。所有步驟使用同一對已核准的 Web 與分析映像。工具提交不替代其 sourceRevision。
 
+DEV-151 登入保護沿用映像證據的 Web 來源。prepare 前核對基準及候選，activate／restore 前重核切流目標，須為 59a1aac7 或其後代。缺歷史時先補齊受保護來源。ec31a109 缺逐次登入查核，不可回切。維護及排空仍可執行。來源檢查不取代撤權驗收。
+
 ## DEV-144 AI 接線與 schema 回復
 
 正式 AI audience 固定為目前 main origin；`shared/projedAiDeployment.mjs` 的既有 Platform workload subject/email 只用於服務驗簽。本人仍由原 Principal、Google proof、app-native ID、Session snapshot 與撤權流程決定。啟用不新增 IAM、Secret、角色或公司模型 fallback。
