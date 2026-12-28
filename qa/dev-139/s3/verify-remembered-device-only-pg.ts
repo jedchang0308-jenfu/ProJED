@@ -1,3 +1,4 @@
+import { QuickTaskRepository } from '../../../server/quickTask.js';
 import { CollaborationWriteRepository } from '../../../server/collaborationWrite.js';
 import assert from 'node:assert/strict';
 import { randomBytes,randomUUID } from 'node:crypto';
@@ -127,6 +128,31 @@ try{
  }
  checks.push('session-preview-and-agent-status-refuse-other-login-source');
  await admin.query("UPDATE platform_contract.synthetic_login SET source='portal'");
+ const repo=new QuickTaskRepository();
+ const capture={captureId:'task_workbench_unplaced_7734608b-3c66-4290-9195-fc7de1841a25',title:'Offline retry',workspaceHint:'ws-a'};
+ const counts=async()=> (await admin.query(
+   'SELECT (SELECT count(*)::int FROM projed_core.unplaced_tasks WHERE legacy_task_id=$1) tasks, '+
+   '(SELECT count(*)::int FROM projed_core.quick_task_capture_receipts WHERE capture_id=$1) receipts',[capture.captureId])).rows[0];
+ let staged=false;
+ const submit=(interrupt=false)=>runActorTransaction(database,joint,actor(quick),async port=>{
+   const receipt=await repo.create(port,capture);
+   if(interrupt){
+     assert.equal(receipt.created,true);
+     staged=true;
+     await admin.query('DELETE FROM platform_contract.synthetic_login');
+   }
+   return receipt;
+ });
+ await assert.rejects(submit(true),{code:'ACCESS_DENIED'});
+ assert.equal(staged,true);
+ assert.deepEqual(await counts(),{tasks:0,receipts:0});
+ await assert.rejects(submit(),{code:'ACCESS_DENIED'});
+ // Restore the disposable fixture to its original state for a separate retry scenario.
+ await admin.query("INSERT INTO platform_contract.synthetic_login VALUES ('principal:a',1,'portal')");
+ assert.equal((await submit()).created,true);
+ assert.equal((await submit()).created,false);
+ assert.deepEqual(await counts(),{tasks:1,receipts:1});
+ checks.push('quick-inflight-logout-atomic-rollback-and-authorized-retry-once');
  let rolledBackBoard='';
  await assert.rejects(runActorTransaction(database,joint,actor(main),async port=>{
    rolledBackBoard=(await boards.createBoard(port,'ws-a',{title:'Logout during write'})).id;
@@ -137,6 +163,8 @@ try{
  for(const session of [main,quick]) await assert.rejects(readBound(session),{code:'ACCESS_DENIED'});
  await admin.query("INSERT INTO platform_contract.synthetic_login VALUES ('principal:a',2,'portal')");
  for(const session of [main,quick]) await assert.rejects(readBound(session),{code:'ACCESS_DENIED'});
+ await assert.rejects(submit(),{code:'ACCESS_DENIED'});
+ assert.deepEqual(await counts(),{tasks:1,receipts:1});
  checks.push('global-logout-rolls-back-in-flight-board-and-rejects-main-and-quick-after-relogin');
  const created = await runActorTransaction(database,config,actor(main),port =>
    boards.createBoard(port,'ws-a',{title:'Prune only this board'}));
