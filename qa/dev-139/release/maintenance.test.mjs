@@ -11,7 +11,7 @@ import { S3_MIGRATION_PATHS } from '../../../scripts/lib/dev139-migration-paths.
 import { CLOUD_RUN_TARGET as c, renderProjedCloudRun } from '../../../scripts/lib/dev139-cloud-run-plan.mjs';
 import { LEGACY_ENTRY_ORIGINS } from '../../../scripts/lib/dev139-legacy-entry-plan.mjs';
 import { planMaintenance, service, job, scheduler, migration } from '../../../scripts/lib/dev139-maintenance.mjs';
-import { collectMaintenance, countQuery } from '../../../scripts/plan-dev139-maintenance.mjs';
+import { checkLoginSources, collectMaintenance, countQuery } from '../../../scripts/plan-dev139-maintenance.mjs';
 
 const clone = globalThis.structuredClone;
 const at = '2026-12-14T04:00:00Z';
@@ -489,4 +489,19 @@ test('read failures stop planning without leaking credentials or replaying', asy
     if(status===404) assert.equal(await read('/jobs/hidden',true),null);
   }
   await assert.rejects(maintenanceReader('hidden',async()=>{throw new Error('hidden')})('/'),/transport failure/);
+});
+
+test('DEV151 checks both Web sources before maintenance and the actual traffic target on recovery', () => {
+  const good = { sourceRevision: '59a1aac7d4e69b2b62348499956c1e5038e2f6aa' };
+  const old = { sourceRevision: 'ec31a1098825479b1d506a2d690a517128b3d654' };
+  const upgrade = { base: old, release: good };
+  const downgrade = { base: good, release: old };
+  const ancestry = sha => sha === good.sourceRevision;
+  for (const pair of [upgrade, downgrade]) assert.throws(() => checkLoginSources('prepare', pair, ancestry), /DEV151/);
+  assert.throws(() => checkLoginSources('restore', upgrade, ancestry), /DEV151/);
+  assert.throws(() => checkLoginSources('activate', downgrade, ancestry), /DEV151/);
+  checkLoginSources('restore', downgrade);
+  checkLoginSources('activate', upgrade);
+  checkLoginSources('hold', upgrade, () => false);
+  checkLoginSources('prepare', { base: good, release: good });
 });

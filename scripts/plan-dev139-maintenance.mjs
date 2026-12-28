@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
@@ -131,6 +132,22 @@ export function maintenanceReader(token, request = fetch) {
   };
 }
 
+// Earliest protected main containing the verified login-source and generation checks.
+const loginFloor = '59a1aac7d4e69b2b62348499956c1e5038e2f6aa';
+function includesLoginFloor(sha) {
+  return sha === loginFloor || spawnSync('git', ['--no-replace-objects', 'merge-base', '--is-ancestor', loginFloor, sha],
+    { cwd: new URL('../', import.meta.url), stdio: 'ignore' }).status === 0;
+}
+
+export function checkLoginSources(action, { base, release }, includes = includesLoginFloor) {
+  const sources = action === 'restore' ? [base] : action === 'prepare' ? [base, release]
+    : action === 'activate' ? [release] : [];
+  for (const { sourceRevision } of sources) {
+    if (!/^[a-f0-9]{40}$/.test(sourceRevision) || !includes(sourceRevision))
+      throw new Error('DEV151: verify Web source ancestry from 59a1aac7 before routing traffic');
+  }
+}
+
 if (import.meta.main) {
   try {
     const [action, configPath, output, counts] = process.argv.slice(2);
@@ -165,6 +182,7 @@ if (import.meta.main) {
         approved.release.aiConnection=cfg.aiConnection;
       }
     }
+    checkLoginSources(action, approved);
     const token = readFileSync(0, 'utf8').trim();
     if (!token || token.length >= 8192 || /\s/.test(token)) throw new Error('ProJED maintenance blocked: refresh login');
     const get = maintenanceReader(token);
