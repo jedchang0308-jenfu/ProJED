@@ -168,10 +168,14 @@ export function createSessionHttpDispatcher(
         if (request.headers['x-projed-expected-account-id'] !== undefined || request.headers['x-projed-expected-context-id'] !== undefined) {
           assertExpectedActor(request, actor);
         }
+        // These two previews skip readSessionProfile. Apply the same login and
+        // session fence without holding a database lease across a network call.
+        const checkSession = () => runActorTransaction(database, config, actor, async () => undefined, {readOnly:true});
         if (request.headers['x-projed-logout-target'] === 'v1') {
           assertExpectedActor(request, actor);
           if (!actor.principalId) throw new KernelError('ACTOR_INVALID', 'Session identity required', 401);
           // Per-request comparison only. Neither the account nor a credential travels in the URL.
+          await checkSession();
           const salt = randomBytes(16).toString('hex');
           const digest = createHash('sha256').update(salt + ':' + actor.principalId).digest('hex');
           return { matched: true, status: 200, headers: { 'cache-control': 'no-store' },
@@ -181,9 +185,11 @@ export function createSessionHttpDispatcher(
           if (!(actor.principalKind === 'personal' && actor.employeeId === null ||
               actor.principalKind === 'employee' && typeof actor.employeeId === 'string' && actor.employeeId))
             throw new KernelError('ACTOR_INVALID','Session identity required',401);
+          await checkSession();
           const {agentStatus} = await import('./agentStatus.js');
-          return { matched:true, status:200, headers:{'cache-control':'no-store'},
-            body:await agentStatus(actor.principalId,actor.employeeId) };
+          const body = await agentStatus(actor.principalId,actor.employeeId);
+          await checkSession();
+          return { matched:true, status:200, headers:{'cache-control':'no-store'}, body };
         }
         const sessionInfo = resolveSessionInfo ? await resolveSessionInfo(request, actor) : undefined;
         const expiresAtMs = sessionInfo?.expiresAtMs ?? actor.expiresAtMs;

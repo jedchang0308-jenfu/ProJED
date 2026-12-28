@@ -5,6 +5,9 @@ import { readFileSync } from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
 import pg from 'pg';
 import { loadRuntimeConfig,sha256 } from '../../../server/config.js';
+import { IncomingMessage } from 'node:http';
+import { Socket } from 'node:net';
+import { createSessionHttpDispatcher } from '../../../server/sessionHttp.js';
 import { RuntimeDatabase } from '../../../server/db.js';
 import { PostgresAppSessionStore } from '../../../server/postgresAppSessionStore.js';
 import { DEVICE_COOKIE_LIFETIME_MS, REMEMBERED_DEVICE_TTL_MS,type StoredLoginIntent } from '../../../server/appSessionStore.js';
@@ -102,9 +105,27 @@ try{
    GRANT EXECUTE ON FUNCTION platform_contract.login_active_v1(text,bigint,text) TO projed_runtime_disposable`);
  const readBound=(session:typeof main)=>runActorTransaction(database,joint,actor(session),
    port=>port.query('SELECT projed_core.actor_context_valid_v1() AS valid'));
- for(const session of [main,quick]) await readBound(session);
+ const sessionRead=async(s:typeof main,header:string)=>{
+   const dispatch=createSessionHttpDispatcher(joint,database,async()=>({...actor(s),principalKind:'personal' as const,employeeId:null}));
+   const request=new IncomingMessage(new Socket());
+   request.method='GET';request.url='/api/v1/session';
+   request.headers={[header]:'v1','x-projed-expected-account-id':s.localUserId,'x-projed-expected-context-id':s.contextId};
+   try{return await dispatch(request,'test')}finally{request.socket.destroy()}
+ };
+ for(const session of [main,quick]){
+   await readBound(session);
+   assert.equal((await sessionRead(session,'x-projed-logout-target')).status,200);
+ }
  await admin.query("UPDATE platform_contract.synthetic_login SET source='projed'");
  for(const session of [main,quick]) await assert.rejects(readBound(session),{code:'ACCESS_DENIED'});
+ for(const session of [main,quick]){
+   for(const header of ['x-projed-logout-target','x-jenfu-agent-status']){
+     const denied=await sessionRead(session,header);
+     assert.equal(denied.status,403,header);
+     assert.ok(!JSON.stringify(denied.body).includes('"target"'));
+   }
+ }
+ checks.push('session-preview-and-agent-status-refuse-other-login-source');
  await admin.query("UPDATE platform_contract.synthetic_login SET source='portal'");
  let rolledBackBoard='';
  await assert.rejects(runActorTransaction(database,joint,actor(main),async port=>{
