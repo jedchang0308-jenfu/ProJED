@@ -99,10 +99,9 @@ export async function runActorTransaction<T>(
   const epoch = joint
     ? "CASE WHEN identity->>'source'='central-test' THEN identity#>>'{authState,authEpoch}' ELSE identity->>'authEpoch' END"
     : "identity->>'authEpoch'";
-  const loginPredicate = requireLogin ? `AND (
-    platform_contract.login_active_v1(${principal},(${epoch})::bigint,'portal')
-    OR platform_contract.login_active_v1(${principal},(${epoch})::bigint,'projed')
-  )` : '';
+  // A second login for the same person cannot substitute for the issuing source.
+  const loginPredicate = requireLogin ? `AND platform_contract.login_active_v1(
+    ${principal},(${epoch})::bigint,identity->>'loginSource')` : '';
   let transactionStarted = false;
   let beginSent = false;
   let commitSent = false;

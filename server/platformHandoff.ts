@@ -10,6 +10,12 @@ export interface PlatformHandoffBinding {
   readonly audience: 'projed';
 }
 
+// Keep the v4 JSON exact. Only the authenticated broker response can attach this metadata.
+const sources = new WeakMap<PlatformHandoffV4, 'portal' | 'projed'>();
+export function verifiedLoginSource(value: unknown) {
+  return sources.get(value as PlatformHandoffV4);
+}
+
 export interface PlatformHandoffV4 {
   readonly contractVersion: 'jenfu.sso-handoff.v4';
   readonly issuer: string;
@@ -464,7 +470,11 @@ export function createPlatformHandoffClient(config: PlatformHandoffClientConfig)
           if (error instanceof KernelError) throw error;
           failUnavailable();
         }
-        return parsePlatformHandoffV4(wire, config.binding, config.now?.() ?? Date.now(), config.environment);
+        const result = parsePlatformHandoffV4(wire, config.binding, config.now?.() ?? Date.now(), config.environment);
+        const source = response.headers.get('X-Jenfu-Login-Source');
+        if (source === 'portal' || source === 'projed') sources.set(result, source);
+        else if (source !== null || config.environment === 'production') failUnavailable();
+        return result;
       } finally {
         clearTimeout(timeout);
       }

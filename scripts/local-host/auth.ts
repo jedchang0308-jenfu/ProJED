@@ -166,7 +166,7 @@ export function createLocalAuth(config: RuntimeConfig, database: RuntimeDatabase
         (token_hash,public_origin,entry,local_user_id,test_subject,context_id,account_guard_revision,identity,expires_at_ms,permission_snapshot,session_version,local_session_policy,local_session_mode)
         VALUES($1,$2,'main',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)` ,
         [tokenHash,origin,row.local_user_id,subject,context,row.revision,
-          { ...proof,contractVersion:proof?.contractVersion ?? 'projed.standalone.v1',audience:'projed',principalId:subject,
+          { ...proof,...(proof ? {loginSource:'portal'} : {}),contractVersion:proof?.contractVersion ?? 'projed.standalone.v1',audience:'projed',principalId:subject,
             source:proof ? 'central-test' : 'standalone',sourceSessionExpiresAtMs:sourceExpiresAtMs,
             ...(persistent?{sessionPolicy:{policyVersion:LOCAL_POLICY_VERSION,persistence:'local-unbounded'}}:{}) },
           expiresAtMs,permissions,persistent?3:1,persistent?'local-unbounded':'source-bound',persistent?mode:null]);

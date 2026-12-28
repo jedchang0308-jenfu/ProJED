@@ -29,7 +29,7 @@ async function enroll(entry:'main'|'quick',rememberDevice=true,shortSource=false
  codeVerifier:randomBytes(32).toString('base64url'),status:'pending',claimHash:null,completedSessionHash:null,expiresAtMs:now+300000,rememberDevice};
  const issueProof=(issued:number):ProducerVerifiedIdentity=>({contractVersion:'jenfu.sso-handoff.v4',manifestSha256:'c5471fa9686566cf2ecb42f6f78f52eed5188e36bcfd8208609a96fc0f829e6a',
  issuer:'https://platform.example.invalid/api/sso',audience:'projed',identityIssuer:'https://securetoken.google.com/local-test',identitySubject:'firebase-a',
- principalId:'principal:a',principalKind:'personal',employeeId:null,googleSubject:'synthetic-google-a',authEpoch:1,authenticatedAtMs:now-60000,
+ principalId:'principal:a',principalKind:'personal',employeeId:null,googleSubject:'synthetic-google-a',loginSource:'portal',authEpoch:1,authenticatedAtMs:now-60000,
  revokedBeforeMs:null,issuedAtMs:issued-1000,expiresAtMs:issued+(shortSource?1000:60000),currentStateExpiresAtMs:issued+(shortSource?1000:10000),
  sourceSessionExpiresAtMs:issued+(shortSource?2000:8*60*60*1000),mappingRevision:'12'});
  await publishSyntheticPrincipalState(config,issueProof(now));await targetStore.begin(row);const claim=hash();await targetStore.claim(row.tokenHash,row.stateHash,claim,Date.now());
@@ -104,7 +104,8 @@ try{
    port=>port.query('SELECT projed_core.actor_context_valid_v1() AS valid'));
  for(const session of [main,quick]) await readBound(session);
  await admin.query("UPDATE platform_contract.synthetic_login SET source='projed'");
- for(const session of [main,quick]) await readBound(session);
+ for(const session of [main,quick]) await assert.rejects(readBound(session),{code:'ACCESS_DENIED'});
+ await admin.query("UPDATE platform_contract.synthetic_login SET source='portal'");
  let rolledBackBoard='';
  await assert.rejects(runActorTransaction(database,joint,actor(main),async port=>{
    rolledBackBoard=(await boards.createBoard(port,'ws-a',{title:'Logout during write'})).id;

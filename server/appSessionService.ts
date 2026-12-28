@@ -47,7 +47,7 @@ const IDENTITY_BASE_FIELDS = [
   'revokedBeforeMs', 'sourceSessionExpiresAtMs', 'issuedAtMs', 'expiresAtMs', 'currentStateExpiresAtMs',
   'mappingRevision',
 ] as const;
-const IDENTITY_FIELDS: readonly (keyof ProducerVerifiedIdentity)[] = [...IDENTITY_BASE_FIELDS, 'verifiedEmail'];
+const IDENTITY_FIELDS: readonly (keyof ProducerVerifiedIdentity)[] = [...IDENTITY_BASE_FIELDS, 'verifiedEmail', 'loginSource'];
 const LOGIN_TTL_MS = 5 * 60 * 1000;
 const LOGIN_RESTART_FENCE_MS = 60 * 1000;
 const SHA256_RE = /^[a-f0-9]{64}$/u;
@@ -196,7 +196,9 @@ function pinMatches(pin: IdentityContractPin, binding: PlatformHandoffBinding): 
 
 function identityShape(value: unknown, binding: PlatformHandoffBinding): value is ProducerVerifiedIdentity {
   const hasVerifiedEmail = isRecord(value) && Object.prototype.hasOwnProperty.call(value, 'verifiedEmail');
-  const keys = hasVerifiedEmail ? IDENTITY_FIELDS : IDENTITY_BASE_FIELDS;
+  const hasSource = isRecord(value) && Object.prototype.hasOwnProperty.call(value, 'loginSource');
+  if (hasSource && value.loginSource !== 'portal' && value.loginSource !== 'projed') return false;
+  const keys = IDENTITY_FIELDS.filter(key => key === 'verifiedEmail' ? hasVerifiedEmail : key !== 'loginSource' || hasSource);
   if (!exactKeys(value, keys)) return false;
   const employeeIdValid = value.employeeId === null || text(value.employeeId);
   const verifiedEmailValid = !hasVerifiedEmail || (text(value.verifiedEmail, 320)
@@ -493,6 +495,7 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
     }
     if (!stored) return null;
     if (!validStoredSessionShape(stored, binding) || !safeEqual(stored.tokenHash, hash(sessionToken))
+        || (environment === 'production' && !stored.identity.loginSource)
         || stored.publicOrigin !== publicOrigin || !originByEntry[stored.entry].includes(stored.publicOrigin)
         || (!stored.rememberedDevice && stored.localSessionPolicy!=='local-unbounded'
           && stored.expiresAtMs > stored.identity.sourceSessionExpiresAtMs)

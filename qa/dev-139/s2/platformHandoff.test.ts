@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 
 import { KernelError } from '../../../server/errors.js';
 import {
-  createPlatformHandoffClient,
+  createPlatformHandoffClient, verifiedLoginSource,
   parsePlatformHandoffV4, parseProJetCandidateV7,
   type PlatformHandoffBinding,
   type PlatformHandoffClientConfig,
@@ -178,13 +178,18 @@ test('client posts exact ProJED forms with server-selected main/quick callbacks 
         calls === 1 ? 'V'.repeat(43) : 'W'.repeat(43),
       ]);
       assert.equal(form.getAll('client_id').length, 1);
-      return new Response(JSON.stringify(wire()), { status: 200, headers: { 'content-type': 'application/json' } });
+      return new Response(JSON.stringify(wire()), { status: 200, headers: {
+        'content-type': 'application/json', 'X-Jenfu-Login-Source': calls === 1 ? 'portal' : 'projed',
+      } });
     },
   }));
 
   const result = await subject.exchange({ entry: 'quick', code: 'C'.repeat(43), codeVerifier: 'V'.repeat(43) });
   assert.equal(result.audience, 'projed');
-  await subject.exchange({ entry: 'main', code: 'D'.repeat(43), codeVerifier: 'W'.repeat(43) });
+  const second = await subject.exchange({ entry: 'main', code: 'D'.repeat(43), codeVerifier: 'W'.repeat(43) });
+  assert.equal(verifiedLoginSource(result), 'portal');
+  assert.equal(verifiedLoginSource(second), 'projed');
+  assert.equal(verifiedLoginSource({...result, loginSource:'projed'}), undefined);
   assert.equal(tokenAudience, 'https://platform.example.test');
   assert.equal(calls, 2);
 });

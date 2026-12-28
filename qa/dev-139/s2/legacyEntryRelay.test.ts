@@ -301,7 +301,7 @@ test('real signed transport through HTTP still requires the existing host-bound,
     manifestSha256: 'c'.repeat(64), audience: 'projed' };
   const identity: ProducerVerifiedIdentity = { ...identityBinding, identityIssuer: 'https://accounts.google.com', identitySubject: 'fixture-person',
     principalId: 'fixture-principal', principalKind: 'personal', googleSubject: 'fixture-person', employeeId: null,
-    authEpoch: 1, authenticatedAtMs: now - 2000, revokedBeforeMs: null, sourceSessionExpiresAtMs: now + 3600000,
+    loginSource: 'portal', authEpoch: 1, authenticatedAtMs: now - 2000, revokedBeforeMs: null, sourceSessionExpiresAtMs: now + 3600000,
     issuedAtMs: now - 1000, expiresAtMs: now + 60000, currentStateExpiresAtMs: now + 10000, mappingRevision: '1' };
   const sessionToken = Buffer.alloc(32, 12).toString('base64url');
   let stored: StoredAppSession = { tokenHash: createHash('sha256').update(sessionToken).digest('hex'),
