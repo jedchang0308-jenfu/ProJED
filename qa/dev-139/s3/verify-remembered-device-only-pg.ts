@@ -90,6 +90,32 @@ try{
  assert.equal(renewedQuick.localUserId,quick.localUserId);assert.ok(renewedQuick.expiresAtMs>quick.expiresAtMs);
  checks.push('quick-source-expired-renewal-original-account-and-actor');
  const boards = new CollaborationWriteRepository();
+ // Keep native rows intact. Only the synthetic central login changes on another connection.
+ const joint={...config,jointLogin:true};
+ await admin.query(`CREATE TABLE platform_contract.synthetic_login(principal text,epoch bigint,source text);
+   INSERT INTO platform_contract.synthetic_login VALUES ('principal:a',1,'portal');
+   CREATE FUNCTION platform_contract.login_active_v1(text,bigint,text) RETURNS boolean
+   LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+     SELECT EXISTS(SELECT FROM platform_contract.synthetic_login WHERE principal=$1 AND epoch=$2 AND source=$3)
+   $$;
+   REVOKE ALL ON FUNCTION platform_contract.login_active_v1(text,bigint,text) FROM PUBLIC;
+   GRANT EXECUTE ON FUNCTION platform_contract.login_active_v1(text,bigint,text) TO projed_runtime_disposable`);
+ const readBound=(session:typeof main)=>runActorTransaction(database,joint,actor(session),
+   port=>port.query('SELECT projed_core.actor_context_valid_v1() AS valid'));
+ for(const session of [main,quick]) await readBound(session);
+ await admin.query("UPDATE platform_contract.synthetic_login SET source='projed'");
+ for(const session of [main,quick]) await readBound(session);
+ let rolledBackBoard='';
+ await assert.rejects(runActorTransaction(database,joint,actor(main),async port=>{
+   rolledBackBoard=(await boards.createBoard(port,'ws-a',{title:'Logout during write'})).id;
+   await admin.query('DELETE FROM platform_contract.synthetic_login');
+ }),{code:'ACCESS_DENIED'});
+ assert.ok(rolledBackBoard);
+ assert.equal((await admin.query('SELECT FROM projed_core.projects WHERE legacy_board_id=$1',[rolledBackBoard])).rowCount,0);
+ for(const session of [main,quick]) await assert.rejects(readBound(session),{code:'ACCESS_DENIED'});
+ await admin.query("INSERT INTO platform_contract.synthetic_login VALUES ('principal:a',2,'portal')");
+ for(const session of [main,quick]) await assert.rejects(readBound(session),{code:'ACCESS_DENIED'});
+ checks.push('global-logout-rolls-back-in-flight-board-and-rejects-main-and-quick-after-relogin');
  const created = await runActorTransaction(database,config,actor(main),port =>
    boards.createBoard(port,'ws-a',{title:'Prune only this board'}));
  const other = await enroll('main',false);
