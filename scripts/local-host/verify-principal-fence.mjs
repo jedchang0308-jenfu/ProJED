@@ -120,6 +120,19 @@ try {
  const readerAcl=(await admin.query("SELECT has_function_privilege('projed_runtime_disposable',p.oid,'EXECUTE') AS runtime,has_function_privilege('projed_migrator_disposable',p.oid,'EXECUTE') AS owner FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='orgmaster_contract' AND p.proname='read_projed_authority_admission_v1'")).rows[0];
  assert.equal(readerAcl.runtime,false);assert.equal(readerAcl.owner,true);
  const pending={identitySubject:'bootstrap-'+suffix,principalId:'bootstrap-'+suffix,employeeId:'fence-employee',localUserId:randomUUID(),label:'Unbound placeholder',mappingRevision:'1',authEpoch:1,role:null};
+ // Keep login state independent of the local session and its permission snapshot.
+ await admin.query(`CREATE TABLE IF NOT EXISTS platform_contract.fence_login_fixture(principal text PRIMARY KEY,epoch bigint)`);
+ if(!(await admin.query("SELECT to_regprocedure('platform_contract.login_active_v1(text,bigint,text)') AS login")).rows[0].login){
+  await admin.query(`CREATE FUNCTION platform_contract.login_active_v1(text,bigint,text) RETURNS boolean
+   LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $login$
+   SELECT EXISTS(SELECT FROM platform_contract.fence_login_fixture WHERE principal=$1 AND epoch=$2 AND $3='portal')
+   $login$;
+   REVOKE ALL ON FUNCTION platform_contract.login_active_v1(text,bigint,text) FROM PUBLIC;
+   GRANT USAGE ON SCHEMA platform_contract TO projed_runtime_disposable;
+   GRANT EXECUTE ON FUNCTION platform_contract.login_active_v1(text,bigint,text) TO projed_runtime_disposable`);
+ }
+ for(const person of [...people,{...pending,authEpoch:0}])await admin.query(
+  'INSERT INTO platform_contract.fence_login_fixture VALUES ($1,$2)',[person.principalId,person.authEpoch]);
  await seedCentralPeople(admin,[pending],true);
  await admin.query('INSERT INTO orgmaster_contract.central_authority_fixture_v1 VALUES($1,$2,15,0,true)',[pending.principalId,pending.employeeId]);
  async function reconcile(entries=[pending]){await admin.query('BEGIN');try{const result=await reconcileCentralPeople(admin,entries);await admin.query('COMMIT');return result;}catch(error){await admin.query('ROLLBACK');throw error;}}
@@ -214,7 +227,9 @@ try {
  results.push('runtime cannot execute publisher hook or advance/rewind App fence clock');
  results.push('SQL INSERT independently rejects old intent even if server check is omitted and unrelated Principal GUC is supplied');
  const oldGlobal=await start(people[0]);const global=await publisherQuery("SELECT * FROM projed_contract.invalidate_test_sessions_v1('urn:jenfu:local-principal-sandbox',$1,$2,'1',1,'1',2)",[people[0].identitySubject,principal],'jenfu_platform_migrator');assert.equal(global.rowCount,1);
- assert.equal(await status(upgraded),401);await finish(oldGlobal,401);await finish(await start(people[0]),401);people[0].authEpoch=2;assert.equal(await status(await login(people[0])),200);assert.equal(await status(unrelated),200);
+ assert.equal(await status(upgraded),401);await finish(oldGlobal,401);await finish(await start(people[0]),401);people[0].authEpoch=2;
+ await admin.query('UPDATE platform_contract.fence_login_fixture SET epoch=2 WHERE principal=$1',[principal]);
+ assert.equal(await status(await login(people[0])),200);assert.equal(await status(unrelated),200);
  results.push('original global epoch CAS still rejects old identity/handoff; exact new global epoch login works through Platform caller grant');
  writeFileSync('output/local-host/principal-fence.json',JSON.stringify({status:'PASS',scope:'SYNTHETIC_OWNER_REAL_POSTGRES_AND_NATIVE_HTTP',wire:'unchanged jenfu.local-host-handoff.v1 authorization:null',ownerAdmissionFunctionSha256,producerContractProvenance:provenance,results,principal,exchanges,otherApplicationRuntime:'NOT_TESTED_HERE; central integration owns actual other-App Session evidence'},null,2));
  console.log(JSON.stringify({status:'PASS',results}));
