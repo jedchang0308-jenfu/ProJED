@@ -3,6 +3,12 @@ on:
   pull_request:
     paths:
       - 'staging/dev023/**'
+      - 'config/dev-139/s3-managed.profile.json'
+      - 'db/migrations/**'
+      - 'scripts/lib/dev139-managed-binding.mjs'
+      - 'scripts/lib/dev139-apply-migrations.mjs'
+      - 'server/migrationCompatibility.ts'
+      - 'shared/dev139ManagedDatabase.mjs'
       - 'src/services/sessionPolicy.ts'
       - 'src/services/platformLogout.ts'
       - 'server/runtimeSessionAuth.ts'
