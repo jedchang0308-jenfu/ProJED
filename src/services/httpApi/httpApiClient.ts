@@ -1,3 +1,4 @@
+import { logoutPaused } from '../logoutHold'
 import { writesPaused, noticeMaintenance } from './serviceAvailability';
 import { trackWait } from '../../utils/trackWait';
 
@@ -357,6 +358,7 @@ export class HttpApiClient {
     let response: Response;
     try {
       if (writesPaused()) throw new HttpApiError('SERVICE_MAINTENANCE', 503, null, true, 60000);
+      if (logoutPaused()) throw new HttpApiError('ACTOR_CHANGED', 409, null, false);
       response = await this.fetcher(url, {
         method: 'PUT',
         headers,
@@ -399,6 +401,7 @@ export class HttpApiClient {
     });
     let response: Response;
     try {
+      if (logoutPaused()) throw new HttpApiError('ACTOR_CHANGED', 409, null, false);
       response = await this.fetcher(url, {
         method: 'GET',
         headers,
@@ -465,7 +468,7 @@ export class HttpApiClient {
       body = JSON.stringify(options.body);
     }
     const assertBinding = () => {
-      if (bindingChanged()) throw new HttpApiError('ACTOR_CHANGED', 409, null, false);
+      if (bindingChanged() || logoutPaused()) throw new HttpApiError('ACTOR_CHANGED', 409, null, false);
     };
     const execute = async (): Promise<T> => {
       const fetchResponse = async () => {

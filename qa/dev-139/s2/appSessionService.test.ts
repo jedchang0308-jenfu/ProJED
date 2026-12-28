@@ -246,7 +246,7 @@ function fixture(input: { production?: boolean; localSessionMode?: 'joint'; reme
   allowedOrigins?: import('../../../server/appSessionService.js').AppSessionOrigins } = {}) {
   let nowMs = Date.now();
   const binding = input.production ? {...BINDING,issuer:'https://portal.example.test/api/sso'} : BINDING;
-  let identity = identityAt(nowMs,{issuer:binding.issuer});
+  let identity = identityAt(nowMs,{issuer:binding.issuer,...(input.production?{loginSource:'portal' as const}:{})});
   let state = stateFor(identity, nowMs);
   let stateUnavailable = false;
   let stateReadCount = 0;
@@ -1474,6 +1474,19 @@ test('disabling remembered sessions fences a previously issued opt-in callback b
  const cookie=cookieValue(login);const intent=intentFrom(enabled,cookie);const disabled=fixture({rememberedDeviceEnabled:false});disabled.store.intents.set(intent.tokenHash,intent);
  const result=await disabled.service.dispatchAuth(callbackRequest(MAIN_ORIGIN,cookie,authorizationFrom(login).searchParams.get('state')!),'pending-disabled');
  assert.equal(result.status,503);assert.equal(disabled.counts().producerCallCount,0);assert.equal(disabled.store.calls.includes('claim'),false);assert.equal(disabled.store.sessions.size,0);
+});
+
+test('unbound legacy device is denied without changing the current login',async()=>{
+  const f=fixture({production:true,origins:{main:'https://main.example.test',quick:'https://quick.example.test'}});
+  const cookie=await rememberedLogin(f,'main');
+  const key=digest(tokensFromCookie(cookie).sessionToken!);
+  const current=f.store.sessions.get(key)!;
+  const {loginSource,...legacy}=current.identity;
+  assert.equal(loginSource,'portal');
+  f.store.sessions.set(key,{...current,identity:legacy});
+  const req=request('GET','/api/v1/session',{host:host(f.origins.main),cookie});
+  await assert.rejects(f.service.resolveActor(req),{code:'IDENTITY_INVALID'});
+  assert.equal(f.store.calls.includes('revokeSession'),false);
 });
 
 for (const entry of ['main','quick'] as const) test('A12 production ' + entry + ' passive GET cannot move day 90 or adopt local policy',async()=>{

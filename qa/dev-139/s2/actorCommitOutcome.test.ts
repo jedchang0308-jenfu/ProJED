@@ -30,12 +30,16 @@ const config = {
 
 type CommitResult = 'success' | '23503' | 'ECONNRESET' | '40001';
 
-function fakeDatabase(commitResult: CommitResult) {
+function fakeDatabase(commitResult: CommitResult, loginChecks: boolean[] = []) {
   const statements: string[] = [];
   const releases: boolean[] = [];
   const client = {
     async query(text: string) {
       statements.push(text.trim());
+      if (text.includes('platform_contract.login_active_v1')) {
+        assert.match(text, /identity->>'authEpoch'/);
+        return { rowCount: loginChecks.shift() === true ? 1 : 0, rows: [] };
+      }
       if (text.trim() === 'COMMIT' && commitResult !== 'success') {
         const error = new Error('synthetic ' + commitResult);
         Object.assign(error, { code: commitResult });
@@ -64,6 +68,58 @@ function errorWith(code: string, httpStatus: number) {
     && error.code === code
     && error.httpStatus === httpStatus;
 }
+
+for (const entry of ['main','quick'] as const) {
+  for (const readOnly of [true,false]) {
+    test(entry+' checks Platform generation before work and before '+(readOnly?'delivery':'commit'), async () => {
+      const managed = { ...config, env: 'managed' as const };
+      const session = { ...actor, entry, sessionTokenHash: 'a'.repeat(64) };
+      for (const checks of [[false],[true,false],[true,true]]) {
+        const allowed = checks.length === 2 && checks[1];
+        const started = checks[0];
+        const fake = fakeDatabase('success', checks);
+        let called = false;
+        const work = runActorTransaction(fake.database, managed, session, async () => {
+          called = true;
+          return 'authorized';
+        }, {readOnly});
+        if (allowed) assert.equal(await work,'authorized');
+        else {
+          await assert.rejects(work, {code:'ACCESS_DENIED'});
+          assert.ok(fake.statements.includes('ROLLBACK'));
+        }
+        assert.equal(called,started);
+        assert.equal(checks.length,0);
+        assert.equal(commitCount(fake.statements),allowed ? 1 : 0);
+      }
+    });
+  }
+}
+
+test('joint launch checks both the synthetic handoff and the AI proof even without persistent cookies', async () => {
+  const joint = { ...config, env: 'disposable' as const, jointLogin: true };
+  for (const checks of [[false], [true,false], [true,true]]) {
+    const allowed = checks.length === 2 && checks[1];
+    const entered = checks[0];
+    const fake = fakeDatabase('success',checks);
+    let called = false;
+    const result = runActorTransaction(fake.database,joint,{...actor,sessionTokenHash:'b'.repeat(64)},async()=>{
+      called = true;
+      return 'read';
+    },{readOnly:true});
+    if (allowed) assert.equal(await result,'read');
+    else await assert.rejects(result,{code:'ACCESS_DENIED'});
+    assert.equal(called,entered);
+    assert.equal(commitCount(fake.statements),allowed ? 1 : 0);
+    const guards = fake.statements.filter(sql=>sql.includes('platform_contract.login_active_v1'));
+    assert.equal(guards.length,entered ? 2 : 1);
+    for (const sql of guards) {
+      assert.match(sql,/identity#>>'\{identity,principalId\}'/);
+      assert.match(sql,/identity#>>'\{authState,authEpoch\}'/);
+      assert.match(sql,/ELSE identity->>'authEpoch'/);
+    }
+  }
+});
 
 function commitCount(statements: readonly string[]): number {
   return statements.filter(statement => statement === 'COMMIT').length;
@@ -196,6 +252,10 @@ test('local v3 horizon requires matching owner-qualified mode; only native v4 ca
         assert.match(sql,/local_session_mode=\$8::text/);assert.match(sql,/revoked_at_ms IS NULL/);
         assert.match(sql,/jsonb_typeof\(permission_snapshot #> '\{employeeLink,validUntilMs\}'\)='number'/);
         assert.match(sql,/applicationAdministration,expiresAtMs/);
+        return {rows:[{}],rowCount:1};
+      }
+      if(sql.includes('platform_contract.login_active_v1')){
+        assert.equal(mode,'joint');
         return {rows:[{}],rowCount:1};
       }
       return {rows:[],rowCount:0};

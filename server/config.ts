@@ -57,6 +57,8 @@ export interface RuntimeBinding {
 }
 
 export interface RuntimeConfig {
+  /** Set only by the integrated local launcher, never by request data. */
+  readonly jointLogin?: boolean;
   env: RuntimeEnvironment;
   entry: AppEntry;
   host: '127.0.0.1' | '0.0.0.0';

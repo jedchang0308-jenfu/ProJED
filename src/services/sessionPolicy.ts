@@ -1,2 +1,2 @@
-// Pinned by the staging projection to match the server's enrollment policy.
+// Both managed builds follow the same server default.
 export const rememberedDeviceEnabled: boolean = true;

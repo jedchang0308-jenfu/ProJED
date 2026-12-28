@@ -3,6 +3,8 @@ import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import pg from 'pg';
 import {request} from 'node:http';
+import {buildSync} from 'esbuild';
+import {runInNewContext} from 'node:vm';
 import {rememberedDeviceEnabled} from '../../src/services/sessionPolicy.ts';
 import {applySourceMigrations} from '../../scripts/lib/dev139-apply-migrations.mjs';
 assert.equal(process.env.GITHUB_ACTIONS,'true');
@@ -126,10 +128,17 @@ try{
    });
    req.on('error',reject).end(JSON.stringify(payload));
  });
- assert.equal(rememberedDeviceEnabled,false);
- for(const entry of ['main','quick']){
-   assert.equal((await login(entry,true)).status,503);
-   const result=await login(entry,rememberedDeviceEnabled);
+ assert.equal(rememberedDeviceEnabled,true);
+ const code=buildSync({entryPoints:['src/services/platformLogout.ts'],bundle:true,write:false,
+   format:'iife',globalName:'linked',define:{'import.meta.env.DEV':'false'}}).outputFiles[0].text;
+ const window={location:{origin:app}};
+ const linked=runInNewContext(code+';linked',{window});
+ assert.equal(linked.isLinkedPortal(),true);
+ assert.equal(new URL(linked.agentSettingsUrls().manage).origin,portal);
+ window.location.origin=app+'.invalid';
+ assert.equal(linked.isLinkedPortal(),false);
+ for(const entry of ['main','quick']) for(const remember of [true,false]){
+   const result=await login(entry,remember);
    assert.equal(result.status,200);
    const sso=new URL(JSON.parse(result.body).data.authorizationUrl);
    assert.equal(sso.origin+sso.pathname,portal+'/api/sso/authorize');

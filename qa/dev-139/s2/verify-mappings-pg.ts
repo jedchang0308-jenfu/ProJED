@@ -195,7 +195,8 @@ export async function verifyLegacyEntryMappingSessionsPostgres(config: RuntimeCo
           sourceSessionExpiresAt: new Date(identity.sourceSessionExpiresAtMs).toISOString(),
           // Existing synthetic SQL reads deliberately trail UTC by 100 ms.
           // Issue before that read; retain the real wire's exact 60-second cap.
-          issuedAt: new Date(now - 1_000).toISOString(), expiresAt: new Date(now + 59_000).toISOString() });
+          issuedAt: new Date(now - 1_000).toISOString(), expiresAt: new Date(now + 59_000).toISOString() },
+          {headers:{'X-Jenfu-Login-Source':'projed'}});
       } });
     const states = createPlatformPrincipalStateReader({ contractBinding: PLATFORM_PROJED_PRINCIPAL_STATE_CONTRACT,
       handoffBinding: identityBinding, environment: 'production', query: { async query(sql, values) {

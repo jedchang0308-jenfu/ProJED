@@ -88,6 +88,20 @@ export async function runActorTransaction<T>(
   const deadline = performance.now() + config.profile.runtime.timeouts.transactionMillis;
   const lease = await database.checkout();
   const client = lease.client;
+  // Joint AI sessions are source-bound and have no persistent cookie mode.
+  const joint = config.env === 'disposable' && (config.jointLogin || actor.localSessionMode === 'joint');
+  const requireLogin = config.env === 'managed' || joint || actor.localSessionMode === 'joint';
+  // A synthetic handoff stores the local subject at the top level. Its
+  // Platform principal and generation are the nested, verified pair.
+  const principal = joint
+    ? "CASE WHEN identity->>'source'='central-test' THEN identity#>>'{identity,principalId}' ELSE identity->>'principalId' END"
+    : "identity->>'principalId'";
+  const epoch = joint
+    ? "CASE WHEN identity->>'source'='central-test' THEN identity#>>'{authState,authEpoch}' ELSE identity->>'authEpoch' END"
+    : "identity->>'authEpoch'";
+  // A second login for the same person cannot substitute for the issuing source.
+  const loginPredicate = requireLogin ? `AND platform_contract.login_active_v1(
+    ${principal},(${epoch})::bigint,identity->>'loginSource')` : '';
   let transactionStarted = false;
   let beginSent = false;
   let commitSent = false;
@@ -407,6 +421,7 @@ export async function runActorTransaction<T>(
          WHERE token_hash=$1 AND context_id=$2::uuid AND local_user_id=$3::uuid
            AND identity->>'principalId'=$4 AND entry=$5 AND account_guard_revision=$6::bigint
            AND revoked_at_ms IS NULL
+           ${loginPredicate}
            AND ((local_session_policy='source-bound' AND session_version IN (1,2,4)
              AND ((session_version=4 AND expires_at_ms IS NULL) OR expires_at_ms > extract(epoch FROM clock_timestamp())*1000)) OR (
              $7::boolean AND session_version=3 AND local_session_policy='local-unbounded'
@@ -446,6 +461,16 @@ export async function runActorTransaction<T>(
     });
     portClosed = true;
     if (inFlight) throw new KernelError('TRANSACTION_USAGE_INVALID', 'Callback returned with an unfinished query');
+    if (requireLogin) {
+      // READ COMMITTED gives this statement a fresh view after the callback.
+      // Retain the native publication fence through COMMIT.
+      const live = await client.query(`
+        SELECT 1 FROM projed_core.app_sessions
+        WHERE token_hash=$1 AND context_id=$2::uuid AND local_user_id=$3::uuid
+          AND identity->>'principalId'=$4 AND revoked_at_ms IS NULL
+          ${loginPredicate}`, [actor.sessionTokenHash, actor.contextId, actor.localUserId, actor.principalId]);
+      if (live.rowCount !== 1) throw new KernelError('ACCESS_DENIED','Session is no longer active',403);
+    }
     validateServerActor(actor);
     checkCancellation();
     if (performance.now() >= deadline) throw new KernelError('TRANSACTION_USAGE_INVALID', 'Transaction deadline exceeded');

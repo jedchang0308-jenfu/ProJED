@@ -1,7 +1,7 @@
 import { KernelError } from './errors.js';
 import type { ProducerVerifiedIdentity, TrustedIdentityVerifier } from './identityConsumer.js';
 import {
-  parsePlatformHandoffV4,
+  parsePlatformHandoffV4, verifiedLoginSource,
   type PlatformHandoffBinding,
   type PlatformHandoffExchangeInput,
   type PlatformHandoffV4,
@@ -124,6 +124,7 @@ export function createPlatformIdentityVerifier(
 
       const afterExchangeMs = sampleNow(now);
       const handoff = parsePlatformHandoffV4(rawHandoff, options.binding, afterExchangeMs, environment);
+      const loginSource = verifiedLoginSource(rawHandoff);
 
       let stateResult: Awaited<ReturnType<PlatformPrincipalStateReader['readForHandoff']>>;
       try {
@@ -171,6 +172,7 @@ export function createPlatformIdentityVerifier(
         principalKind: handoff.identity.principalKind,
         googleSubject: handoff.identity.googleSubject,
         employeeId: handoff.identity.employeeId,
+        ...(loginSource ? {loginSource} : {}),
         verifiedEmail: handoff.authentication.email.trim().toLowerCase(),
         authEpoch: verifiedState.state.authEpoch,
         authenticatedAtMs,

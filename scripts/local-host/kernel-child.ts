@@ -32,7 +32,7 @@ process.on('message', value => {
   starting = (async () => {
     const origin = new URL(message.origin!);
     if (origin.protocol !== 'http:' || !['localhost', '127.0.0.1'].includes(origin.hostname)) throw new Error('Invalid local kernel origin.');
-    const config = loadRuntimeConfig(process.env);
+    const config = { ...loadRuntimeConfig(process.env), jointLogin: !!message.central };
     if (config.host !== '127.0.0.1' || config.profile.environment !== 'disposable') throw new Error('Local kernel must remain disposable loopback.');
     const expected = config.profile.migrations.map(item => ({ version: item.version, checksum: sha256(readFileSync(item.path)) }));
     const database = new RuntimeDatabase(config);

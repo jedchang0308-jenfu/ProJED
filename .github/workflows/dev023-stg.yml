@@ -1,5 +1,12 @@
 name: ProJet staging boundary
 on:
+  pull_request:
+    paths:
+      - 'staging/dev023/**'
+      - 'src/services/sessionPolicy.ts'
+      - 'src/services/platformLogout.ts'
+      - 'server/runtimeSessionAuth.ts'
+      - '.github/workflows/dev023-stg.yml'
   push:
     branches: [codex/dev023-stg]
 permissions:

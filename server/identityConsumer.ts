@@ -31,6 +31,7 @@ export interface ProducerVerifiedIdentity {
   readonly employeeId: string | null;
   /** Normalized owner-v4 email; absent on legacy synthetic/persisted proofs. */
   readonly verifiedEmail?: string;
+  readonly loginSource?: 'portal' | 'projed';
   readonly authEpoch: number;
   readonly authenticatedAtMs: number;
   readonly revokedBeforeMs: number | null;

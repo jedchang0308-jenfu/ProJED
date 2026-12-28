@@ -10,6 +10,7 @@ import {AiError, AI_CONTRACT, digest, object, text, uuid} from './aiContract.js'
 export interface AiProof {
   contractVersion: typeof AI_CONTRACT; appKey: 'projed'; environment: string;
   connectionId: string; connectionGeneration: number; authEpoch: number;
+  loginSource?: 'portal' | 'projed';
   principal: {principalId: string; employeeId: string | null; identityIssuer: string; identitySubject: string};
   authentication: {authenticatedAt: string; assuranceLevel: 'aal1'|'aal2'; context: unknown};
   expiresAt: string;
@@ -30,6 +31,8 @@ export function parseAiProof(value: unknown, environment: string): AiProof {
     || !Number.isSafeInteger(proof.authEpoch) || Number(proof.authEpoch)<0
     || !Number.isFinite(expires) || expires<=Date.now() || !Number.isFinite(auth) || auth>Date.now()
     || !['aal1','aal2'].includes(String(authentication.assuranceLevel))) throw new AiError('unauthenticated',401);
+  if ((proof.loginSource !== undefined || environment === 'production' || environment === 'staging')
+    && proof.loginSource !== 'portal' && proof.loginSource !== 'projed') throw new AiError('unauthenticated',401);
   return value as AiProof;
 }
 
@@ -123,7 +126,9 @@ export class AiSessions {
         JOIN projed_core.ai_sessions a ON a.token_hash=s.token_hash WHERE s.token_hash=$1`,[tokenHash]);
       const row = rows.rows[0];
       if (!row || row.revoked_at_ms !== null) throw new AiError('unauthenticated',401);
-      if (Number(row.expires_at_ms)<=Date.now()) throw new AiError('session_expired',401);
+      if (Number(row.expires_at_ms)<=Date.now()
+          || (['staging','production'].includes(row.identity.environment) && !row.identity.loginSource))
+        throw new AiError('session_expired',401);
       return {principalId:row.principal_id,localUserId:row.local_user_id,entry:'main',contextId:row.context_id,
         ...(row.identity.principalKind==='employee'||row.identity.principalKind==='personal'?{principalKind:row.identity.principalKind}:{}),
         ...(row.google_subject?{googleSubject:row.google_subject}:{}),

@@ -57,6 +57,55 @@ test('logout confirmation checks the bound actor, opens separately or warns when
   assert.deepEqual(navigation, []);
 });
 
+test('DEV-151 linked Main and Quick logout stay on their own platform and require the original actor', async () => {
+  const target = 'a'.repeat(32) + '.' + 'b'.repeat(64);
+  for (const [origin, issuer] of [
+    ['https://projed-prod-56gnizku7q-de.a.run.app', 'https://jenfu-platform-prod-9536592944.asia-east1.run.app'],
+    ['https://projed-prod-9536592944.asia-east1.run.app', 'https://jenfu-platform-prod-9536592944.asia-east1.run.app'],
+  ] as const) {
+    let destination = '';
+    const calls: Array<[string, RequestInit]> = [];
+    const { window, portal } = fixture(async (path, init) => {
+      calls.push([path, init]);
+      return { status: 200, ok: true, json: async () => ({ target }) };
+    });
+    window.location.origin = origin;
+    Object.assign(window, { open: () => ({ location: { replace: (url: string) => { destination = url; } } }) });
+    assert.equal(portal.isLinkedPortal(), true);
+    assert.equal(new URL(portal.agentSettingsUrls().manage).origin, issuer);
+    await portal.requestPlatformLogout('actor', '');
+    assert.equal(calls.length, 0);
+    await portal.requestPlatformLogout('actor', 'context');
+    assert.equal(destination, issuer + '/logout/projed#' + target);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0]![0], '/api/v1/session');
+    const headers = new Headers(calls[0]![1].headers);
+    assert.equal(headers.get('x-projed-expected-account-id'), 'actor');
+    assert.equal(headers.get('x-projed-expected-context-id'), 'context');
+    window.location.origin = origin + '.invalid';
+    assert.equal(portal.isLinkedPortal(), false);
+    await portal.requestPlatformLogout('actor', 'context');
+    assert.equal(calls.length, 1);
+  }
+});
+
+test('DEV-151 a pending logout blocks quick writes before dispatch even on a fresh page', async () => {
+  const clientSource = buildSync({
+    entryPoints: ['src/services/httpApi/httpApiClient.ts'], bundle: true, write: false,
+    format: 'iife', globalName: 'http', define: { 'import.meta.env': '{}' },
+  }).outputFiles[0]!.text;
+  const marker = 'e'.repeat(64);
+  const localStorage = { getItem: (key: string) => key === 'projed.pendingGlobalLogout.v1' ? marker : null };
+  const http = runInNewContext(clientSource + '\nhttp', { localStorage, Headers, URL, AbortSignal, setTimeout, clearTimeout });
+  let sent = 0;
+  const client = new http.HttpApiClient(async () => { sent++; throw new Error('not expected'); });
+  client.bindExpectedActor({ accountId: 'actor', contextId: 'context' });
+  await assert.rejects(client.request('/api/v1/quick-tasks', {
+    method: 'POST', body: { title: 'offline' }, expectedActor: client.getExpectedActor(),
+  }), { code: 'ACTOR_CHANGED' });
+  assert.equal(sent, 0);
+});
+
 test('changed account, older server and errors do not fall back to company logout', async () => {
   for (const status of [200, 401, 409, 503]) {
     let closed = false;

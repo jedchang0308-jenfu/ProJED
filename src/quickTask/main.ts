@@ -1,7 +1,7 @@
 import { watchAgentStatus, agentSettingsUrls } from '../services/platformLogout'
 import { rememberedDeviceEnabled } from '../services/sessionPolicy';
 import { fromPlatformLaunch } from '../services/platformLogout'
-import { isLinkedPortal, requestPlatformLogout } from '../services/platformLogout'
+import { installPendingLogout, isLinkedPortal, requestPlatformLogout } from '../services/platformLogout'
 import './quick-task.css';
 import '../wait.css';
 import '../viewport';
@@ -218,22 +218,33 @@ const setAuthStatus = (text: string, showLogin: boolean, showLogout = false) => 
     logoutButton.type = 'button';
     logoutButton.textContent = '登出';
     logoutButton.setAttribute('aria-label', '登出');
-    if (isHttpBackend && isLinkedPortal() && authSnapshot?.accessToken.startsWith('http:')) {
-      const actor = authSnapshot;
-      const all = document.createElement('button');
-      all.type = 'button';
-      all.textContent = '登出所有裝置…';
-      all.addEventListener('click', () => {
-        if (authSnapshot === actor) void requestPlatformLogout(actor.accountId, actor.accessToken.slice(5));
-      });
-      logoutButton.addEventListener('click', event => {
-        event.stopImmediatePropagation();
-        logoutButton.textContent = '登出此裝置的 ProJet';
-        logoutButton.removeAttribute('aria-label');
-        logoutButton.after(all);
-      }, { once: true });
+    const linked = isHttpBackend && isLinkedPortal();
+    const actor = authSnapshot;
+    if (linked) {
+      logoutButton.textContent = '登出所有裝置…';
+      logoutButton.removeAttribute('aria-label');
     }
     logoutButton.addEventListener('click', () => {
+      if (linked) {
+        if (!actor && !navigator.onLine) {
+          void getAuthApi().then(async auth => {
+            const context = await auth.getQuickBindingContext();
+            if (!context?.sessionId?.startsWith('http:') || !auth.isQuickBindingContextCurrent(context)) {
+              setMessage('無法確認原登入，請連線後再試。');
+              return;
+            }
+            await requestPlatformLogout(context.accountId, context.sessionId.slice(5));
+          }).catch(() => setMessage('無法確認原登入，請連線後再試。'));
+          return;
+        }
+        if (!actor || authSnapshot?.accountId !== actor.accountId ||
+            authSnapshot.accessToken !== actor.accessToken || !actor.accessToken.startsWith('http:')) {
+          setMessage('無法確認目前帳號，請重新整理後再試。');
+          return;
+        }
+        void requestPlatformLogout(actor.accountId, actor.accessToken.slice(5));
+        return;
+      }
       draftEditor.hide();
       clearRetryTimer();
       authSnapshot = null;
@@ -273,7 +284,8 @@ const showMissingQuickSession = (state: ReturnType<QuickAuthApi['getQuickSession
     setAuthStatus('此快速 App 尚未登入', true);
     return;
   }
-  setAuthStatus(navigator.onLine ? '登入狀態待確認；服務恢復後自動同步' : '目前離線；待辦仍保留在本機', false);
+  setAuthStatus(navigator.onLine ? '登入狀態待確認；服務恢復後自動同步' : '目前離線；待辦仍保留在本機',
+    false, isHttpBackend && isLinkedPortal() && !navigator.onLine && state === 'unreachable');
 };
 const listRecoverableQuickCaptures = async () => {
   const context = await (await getAuthApi()).getQuickBindingContext().catch(() => null);
@@ -355,7 +367,7 @@ const verifyAndFlush = async (expected: NonNullable<typeof authSnapshot>) => {
         ? '目前離線；已保留原帳號本機綁定，網路恢復後自動同步'
         : verification.status === 'unreachable' ? '登入狀態待確認；服務恢復後自動同步'
           : '登入狀態已變更，請重新確認';
-      setAuthStatus(label, verification.status === 'unauthenticated', false);
+      setAuthStatus(label, verification.status === 'unauthenticated', isHttpBackend && isLinkedPortal() && verification.status === 'unreachable');
       if (verification.status === 'unreachable') scheduleAuthRetry(expected);
       return;
     }
@@ -1006,11 +1018,12 @@ titleInput.addEventListener('input', () => {
   }
 });
 
-enableControls();
+const held = isHttpBackend && installPendingLogout();
+if (!held) enableControls();
 const reloadSafetyReady = installReloadSafety();
 const getPwaApi = installQuickPwaLifecycle(reloadSafetyReady);
 const removeQuickInstallGuide = installQuickInstallGuide(document.querySelector<HTMLElement>('.quick-task-shell')!, { getPwaApi });
-void (async () => {
+if (!held) void (async () => {
   const auth = await getAuthApi();
   await auth.completeQuickOAuthCallback().catch(() => {
     setMessage('登入驗證未完成；待辦仍保留在本機，請重新登入。');
@@ -1087,4 +1100,4 @@ void (async () => {
   claimInFlight = false;
   setMessage('快速輸入已就緒；登入同步稍後可再試。');
 });
-void renderRecovery();
+if (!held) void renderRecovery();

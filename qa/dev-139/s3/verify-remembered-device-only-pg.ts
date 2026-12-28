@@ -5,6 +5,9 @@ import { readFileSync } from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
 import pg from 'pg';
 import { loadRuntimeConfig,sha256 } from '../../../server/config.js';
+import { IncomingMessage } from 'node:http';
+import { Socket } from 'node:net';
+import { createSessionHttpDispatcher } from '../../../server/sessionHttp.js';
 import { RuntimeDatabase } from '../../../server/db.js';
 import { PostgresAppSessionStore } from '../../../server/postgresAppSessionStore.js';
 import { DEVICE_COOKIE_LIFETIME_MS, REMEMBERED_DEVICE_TTL_MS,type StoredLoginIntent } from '../../../server/appSessionStore.js';
@@ -29,7 +32,7 @@ async function enroll(entry:'main'|'quick',rememberDevice=true,shortSource=false
  codeVerifier:randomBytes(32).toString('base64url'),status:'pending',claimHash:null,completedSessionHash:null,expiresAtMs:now+300000,rememberDevice};
  const issueProof=(issued:number):ProducerVerifiedIdentity=>({contractVersion:'jenfu.sso-handoff.v4',manifestSha256:'c5471fa9686566cf2ecb42f6f78f52eed5188e36bcfd8208609a96fc0f829e6a',
  issuer:'https://platform.example.invalid/api/sso',audience:'projed',identityIssuer:'https://securetoken.google.com/local-test',identitySubject:'firebase-a',
- principalId:'principal:a',principalKind:'personal',employeeId:null,googleSubject:'synthetic-google-a',authEpoch:1,authenticatedAtMs:now-60000,
+ principalId:'principal:a',principalKind:'personal',employeeId:null,googleSubject:'synthetic-google-a',loginSource:'portal',authEpoch:1,authenticatedAtMs:now-60000,
  revokedBeforeMs:null,issuedAtMs:issued-1000,expiresAtMs:issued+(shortSource?1000:60000),currentStateExpiresAtMs:issued+(shortSource?1000:10000),
  sourceSessionExpiresAtMs:issued+(shortSource?2000:8*60*60*1000),mappingRevision:'12'});
  await publishSyntheticPrincipalState(config,issueProof(now));await targetStore.begin(row);const claim=hash();await targetStore.claim(row.tokenHash,row.stateHash,claim,Date.now());
@@ -90,6 +93,51 @@ try{
  assert.equal(renewedQuick.localUserId,quick.localUserId);assert.ok(renewedQuick.expiresAtMs>quick.expiresAtMs);
  checks.push('quick-source-expired-renewal-original-account-and-actor');
  const boards = new CollaborationWriteRepository();
+ // Keep native rows intact. Only the synthetic central login changes on another connection.
+ const joint={...config,jointLogin:true};
+ await admin.query(`CREATE TABLE platform_contract.synthetic_login(principal text,epoch bigint,source text);
+   INSERT INTO platform_contract.synthetic_login VALUES ('principal:a',1,'portal');
+   CREATE FUNCTION platform_contract.login_active_v1(text,bigint,text) RETURNS boolean
+   LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+     SELECT EXISTS(SELECT FROM platform_contract.synthetic_login WHERE principal=$1 AND epoch=$2 AND source=$3)
+   $$;
+   REVOKE ALL ON FUNCTION platform_contract.login_active_v1(text,bigint,text) FROM PUBLIC;
+   GRANT EXECUTE ON FUNCTION platform_contract.login_active_v1(text,bigint,text) TO projed_runtime_disposable`);
+ const readBound=(session:typeof main)=>runActorTransaction(database,joint,actor(session),
+   port=>port.query('SELECT projed_core.actor_context_valid_v1() AS valid'));
+ const sessionRead=async(s:typeof main,header:string)=>{
+   const dispatch=createSessionHttpDispatcher(joint,database,async()=>({...actor(s),principalKind:'personal' as const,employeeId:null}));
+   const request=new IncomingMessage(new Socket());
+   request.method='GET';request.url='/api/v1/session';
+   request.headers={[header]:'v1','x-projed-expected-account-id':s.localUserId,'x-projed-expected-context-id':s.contextId};
+   try{return await dispatch(request,'test')}finally{request.socket.destroy()}
+ };
+ for(const session of [main,quick]){
+   await readBound(session);
+   assert.equal((await sessionRead(session,'x-projed-logout-target')).status,200);
+ }
+ await admin.query("UPDATE platform_contract.synthetic_login SET source='projed'");
+ for(const session of [main,quick]) await assert.rejects(readBound(session),{code:'ACCESS_DENIED'});
+ for(const session of [main,quick]){
+   for(const header of ['x-projed-logout-target','x-jenfu-agent-status']){
+     const denied=await sessionRead(session,header);
+     assert.equal(denied.status,403,header);
+     assert.ok(!JSON.stringify(denied.body).includes('"target"'));
+   }
+ }
+ checks.push('session-preview-and-agent-status-refuse-other-login-source');
+ await admin.query("UPDATE platform_contract.synthetic_login SET source='portal'");
+ let rolledBackBoard='';
+ await assert.rejects(runActorTransaction(database,joint,actor(main),async port=>{
+   rolledBackBoard=(await boards.createBoard(port,'ws-a',{title:'Logout during write'})).id;
+   await admin.query('DELETE FROM platform_contract.synthetic_login');
+ }),{code:'ACCESS_DENIED'});
+ assert.ok(rolledBackBoard);
+ assert.equal((await admin.query('SELECT FROM projed_core.projects WHERE legacy_board_id=$1',[rolledBackBoard])).rowCount,0);
+ for(const session of [main,quick]) await assert.rejects(readBound(session),{code:'ACCESS_DENIED'});
+ await admin.query("INSERT INTO platform_contract.synthetic_login VALUES ('principal:a',2,'portal')");
+ for(const session of [main,quick]) await assert.rejects(readBound(session),{code:'ACCESS_DENIED'});
+ checks.push('global-logout-rolls-back-in-flight-board-and-rejects-main-and-quick-after-relogin');
  const created = await runActorTransaction(database,config,actor(main),port =>
    boards.createBoard(port,'ws-a',{title:'Prune only this board'}));
  const other = await enroll('main',false);
