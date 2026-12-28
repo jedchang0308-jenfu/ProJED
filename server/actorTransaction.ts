@@ -88,12 +88,20 @@ export async function runActorTransaction<T>(
   const deadline = performance.now() + config.profile.runtime.timeouts.transactionMillis;
   const lease = await database.checkout();
   const client = lease.client;
-  // Both the native and AI session carry the authenticated principal generation.
-  // Only isolated, synthetic databases lack the Platform contract.
-  const requireLogin = config.env === 'managed' || actor.localSessionMode === 'joint';
+  // Joint AI sessions are source-bound and have no persistent cookie mode.
+  const joint = config.env === 'disposable' && (config.jointLogin || actor.localSessionMode === 'joint');
+  const requireLogin = config.env === 'managed' || joint || actor.localSessionMode === 'joint';
+  // A synthetic handoff stores the local subject at the top level. Its
+  // Platform principal and generation are the nested, verified pair.
+  const principal = joint
+    ? "CASE WHEN identity->>'source'='central-test' THEN identity#>>'{identity,principalId}' ELSE identity->>'principalId' END"
+    : "identity->>'principalId'";
+  const epoch = joint
+    ? "CASE WHEN identity->>'source'='central-test' THEN identity#>>'{authState,authEpoch}' ELSE identity->>'authEpoch' END"
+    : "identity->>'authEpoch'";
   const loginPredicate = requireLogin ? `AND (
-    platform_contract.login_active_v1(identity->>'principalId',(identity->>'authEpoch')::bigint,'portal')
-    OR platform_contract.login_active_v1(identity->>'principalId',(identity->>'authEpoch')::bigint,'projed')
+    platform_contract.login_active_v1(${principal},(${epoch})::bigint,'portal')
+    OR platform_contract.login_active_v1(${principal},(${epoch})::bigint,'projed')
   )` : '';
   let transactionStarted = false;
   let beginSent = false;

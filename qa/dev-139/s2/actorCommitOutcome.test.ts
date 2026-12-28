@@ -96,6 +96,31 @@ for (const entry of ['main','quick'] as const) {
   }
 }
 
+test('joint launch checks both the synthetic handoff and the AI proof even without persistent cookies', async () => {
+  const joint = { ...config, env: 'disposable' as const, jointLogin: true };
+  for (const checks of [[false], [true,false], [true,true]]) {
+    const allowed = checks.length === 2 && checks[1];
+    const entered = checks[0];
+    const fake = fakeDatabase('success',checks);
+    let called = false;
+    const result = runActorTransaction(fake.database,joint,{...actor,sessionTokenHash:'b'.repeat(64)},async()=>{
+      called = true;
+      return 'read';
+    },{readOnly:true});
+    if (allowed) assert.equal(await result,'read');
+    else await assert.rejects(result,{code:'ACCESS_DENIED'});
+    assert.equal(called,entered);
+    assert.equal(commitCount(fake.statements),allowed ? 1 : 0);
+    const guards = fake.statements.filter(sql=>sql.includes('platform_contract.login_active_v1'));
+    assert.equal(guards.length,entered ? 2 : 1);
+    for (const sql of guards) {
+      assert.match(sql,/identity#>>'\{identity,principalId\}'/);
+      assert.match(sql,/identity#>>'\{authState,authEpoch\}'/);
+      assert.match(sql,/ELSE identity->>'authEpoch'/);
+    }
+  }
+});
+
 function commitCount(statements: readonly string[]): number {
   return statements.filter(statement => statement === 'COMMIT').length;
 }
