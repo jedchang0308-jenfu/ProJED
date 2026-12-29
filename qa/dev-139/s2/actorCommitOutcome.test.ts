@@ -30,12 +30,15 @@ const config = {
 
 type CommitResult = 'success' | '23503' | 'ECONNRESET' | '40001';
 
-function fakeDatabase(commitResult: CommitResult, loginChecks: boolean[] = []) {
+function fakeDatabase(commitResult: CommitResult, loginChecks: boolean[] = [], lockFailures = 0, failRollback = false) {
   const statements: string[] = [];
   const releases: boolean[] = [];
   const client = {
     async query(text: string) {
       statements.push(text.trim());
+      if (text.includes('projed:runtime-transaction:v1') && lockFailures-- > 0)
+        throw Object.assign(new Error('lock timeout'), {code:'55P03'});
+      if (failRollback && text === 'ROLLBACK') throw new Error('lost connection');
       if (text.includes('platform_contract.login_active_v1')) {
         assert.match(text, /identity->>'authEpoch'/);
         return { rowCount: loginChecks.shift() === true ? 1 : 0, rows: [] };
@@ -262,5 +265,23 @@ test('local v3 horizon requires matching owner-qualified mode; only native v4 ca
     }},release:()=>{}})} as unknown as RuntimeDatabase;
     await runActorTransaction(database,cfg as RuntimeConfig,{...actor,sessionTokenHash:'a'.repeat(64),localSessionPolicy:policy as 'local-unbounded'|undefined,localSessionMode:mode},async()=>{});
     assert.equal(bound,1);
+  }
+});
+
+test('only a confirmed rollback of the first shared lock can restart a read, with fresh authorization', async () => {
+  const session = {...actor, sessionTokenHash:'a'.repeat(64)};
+  for (const mode of ['read','revoked','busy','write','rollback-failed'] as const) {
+    const fake = fakeDatabase('success', [mode !== 'revoked',true], mode === 'busy' ? 2 : 1, mode === 'rollback-failed');
+    let calls = 0;
+    const work = runActorTransaction(fake.database, {...config,env:'managed'}, session,
+      async () => ++calls, {readOnly: mode !== 'write'});
+    if (mode === 'read') assert.equal(await work, 1);
+    else await assert.rejects(work, {code: mode === 'revoked' ? 'ACCESS_DENIED' : 'DB_UNAVAILABLE'});
+    assert.equal(calls, mode === 'read' ? 1 : 0);
+    const attempts = mode === 'write' || mode === 'rollback-failed' ? 1 : 2;
+    assert.equal(fake.statements.filter(q => q.startsWith('BEGIN')).length, attempts);
+    assert.equal(fake.statements.filter(q => q.includes('projed.actor_principal_id')).length, attempts);
+    assert.equal(fake.statements[3], 'ROLLBACK');
+    assert.deepEqual(fake.releases,[mode === 'rollback-failed']);
   }
 });

@@ -230,14 +230,16 @@ export async function verifyActorSerializationPostgres(
       port => port.query('SET TRANSACTION READ WRITE'), { readOnly: true }),
     (error: unknown) => error instanceof KernelError && error.code === 'TRANSACTION_USAGE_INVALID',
   );
-  await verifyQueuedReadRevocation(database, config, actorA);
+  for (const mode of ['revoke','retry-read','retry-revoke'] as const) {
+    await verifyQueuedReadRevocation(database, config, actorA, mode);
+  }
   // Rejections release their transactions, locks and leases for subsequent work.
   await runActorTransaction(database, config, actorA, port => port.query('SELECT 1'));
 }
 
 
 /** Revocation committed ahead of a queued reader must deny its callback. */
-async function verifyQueuedReadRevocation(database: RuntimeDatabase, config: RuntimeConfig, templateActor: ServerActorV1) {
+async function verifyQueuedReadRevocation(database: RuntimeDatabase, config: RuntimeConfig, templateActor: ServerActorV1, mode: 'revoke'|'retry-read'|'retry-revoke') {
   const actor = { ...templateActor, localUserId: randomUUID(), contextId: randomUUID() };
   const adminUrl = new URL(process.env.PROJED_QA_MEETING_ADMIN_URL ?? 'invalid:');
   const runtimeUrl = new URL(config.databaseUrl);
@@ -261,7 +263,7 @@ async function verifyQueuedReadRevocation(database: RuntimeDatabase, config: Run
     await runActorTransaction(database, config, actor, port => port.query('SELECT 1'), { readOnly: true });
     await admin.query('BEGIN');
     await admin.query("SELECT pg_advisory_xact_lock(hashtextextended('projed:runtime-transaction:v1', 0))");
-    await admin.query('UPDATE projed_core.account_authorization_guards SET active=false,revision=revision+1 WHERE local_user_id=$1', [actor.localUserId]);
+    if (mode !== 'retry-read') await admin.query('UPDATE projed_core.account_authorization_guards SET active=false,revision=revision+1 WHERE local_user_id=$1', [actor.localUserId]);
     const marker = (await admin.query<{ marker: Date }>('SELECT clock_timestamp() AS marker')).rows[0]!.marker;
     reader = runActorTransaction(database, config, actor, async () => { entered = true; }, { readOnly: true });
     void reader.catch(() => undefined);
@@ -273,10 +275,28 @@ async function verifyQueuedReadRevocation(database: RuntimeDatabase, config: Run
         waiting = (await findRuntimeLockWaiters(monitor.client, marker)).length > 0;
         if (!waiting) await sleep(10);
       } while (!waiting && performance.now() < until);
-      assert.equal(waiting, true, 'read must queue behind the revocation lock');
+      assert.equal(waiting, true, 'read must queue behind the writer');
+      if (mode !== 'revoke') {
+        // A new statement on the same backend proves the first lock wait timed out.
+        const [first] = await findRuntimeLockWaiters(monitor.client, marker);
+        assert.ok(first?.query_start);
+        const next = new Date(first.query_start.getTime() + 1);
+        const limit = performance.now() + config.profile.runtime.timeouts.lockMillis + OBSERVATION_WINDOW_MS;
+        let queuedAgain = false;
+        do {
+          await sleep(20);
+          queuedAgain = (await findRuntimeLockWaiters(monitor.client, next)).some(row => row.pid === first.pid);
+        } while (!queuedAgain && performance.now() < limit);
+        assert.ok(queuedAgain, 'read must retry the shared lock on the same lease');
+      }
       assert.equal(entered, false);
     } finally { monitor.release(); }
     await admin.query('COMMIT');
+    if (mode === 'retry-read') {
+      await reader;
+      assert.equal(entered, true);
+      return;
+    }
     await assert.rejects(reader, (error: unknown) => error instanceof KernelError && error.code === 'ACCESS_DENIED');
     assert.equal(entered, false, 'revoked reader must never enter its callback');
   } finally {

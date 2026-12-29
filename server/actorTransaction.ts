@@ -374,7 +374,7 @@ export async function runActorTransaction<T>(
     if(result.rows.length!==1)throw new KernelError('TRANSACTION_USAGE_INVALID','Meeting record scope is not authorized');
   };
 
-  try {
+  const begin = async () => {
     checkCancellation();
     validateServerActor(actor);
     beginSent = true;
@@ -395,13 +395,26 @@ export async function runActorTransaction<T>(
     `, [actor.principalId, actor.localUserId, actor.entry, actor.contextId, actor.accountGuardRevision,
       `${config.profile.runtime.timeouts.statementMillis}ms`, `${config.profile.runtime.timeouts.lockMillis}ms`,
       `${config.profile.runtime.timeouts.idleInTransactionMillis}ms`]);
-    // PostgreSQL enforces READ ONLY before readers share the app lock. Writers,
-    // including privacy/membership changes and Session revocation, keep the
-    // exclusive lock, so authorization is still checked after conflicting work.
-    // Provider/storage work stays outside these short transactions.
-    await client.query(options.readOnly
+  };
+
+  try {
+    await begin();
+    // Retry only the first shared lock, never actor checks, work or COMMIT.
+    // PostgreSQL aborts the transaction on 55P03. Rebuild its local context
+    // after confirmed rollback, within the original deadline and lease.
+    const acquire = () => client.query(options.readOnly
       ? "SELECT pg_advisory_xact_lock_shared(hashtextextended('projed:runtime-transaction:v1', 0))"
       : "SELECT pg_advisory_xact_lock(hashtextextended('projed:runtime-transaction:v1', 0))");
+    try {
+      await acquire();
+    } catch (error) {
+      if (!options.readOnly || !(error instanceof Error) || !('code' in error) || error.code !== '55P03'
+          || performance.now() + config.profile.runtime.timeouts.lockMillis >= deadline) throw error;
+      transactionStarted = false;
+      if (!await rollback(client)) throw error;
+      await begin();
+      await acquire();
+    }
     await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('projed:account:' || $1, 0))", [actor.localUserId]);
     const guard = await client.query<{ valid: boolean }>('SELECT projed_core.actor_context_valid_v1() AS valid');
     if (guard.rows[0]?.valid !== true) throw new KernelError('ACCESS_DENIED', 'Actor is not authorized', 403);
