@@ -482,7 +482,7 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
   const requestResolutions = new WeakMap<IncomingMessage, Promise<ResolvedSession>>();
   const logoutResolutions = new WeakMap<IncomingMessage, Promise<ResolvedSessionMetadata>>();
 
-  const readSessionMetadata = async (
+  const readBoundRecord = async (
     sessionToken: string,
     publicOrigin: string,
   ): Promise<StoredAppSession | null> => {
@@ -495,7 +495,6 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
     }
     if (!stored) return null;
     if (!validStoredSessionShape(stored, binding) || !safeEqual(stored.tokenHash, hash(sessionToken))
-        || (environment === 'production' && !stored.identity.loginSource)
         || stored.publicOrigin !== publicOrigin || !originByEntry[stored.entry].includes(stored.publicOrigin)
         || (!stored.rememberedDevice && stored.localSessionPolicy!=='local-unbounded'
           && stored.expiresAtMs > stored.identity.sourceSessionExpiresAtMs)
@@ -504,6 +503,14 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
     if (!pins.some((pin) => pinMatches(pin, binding))) {
       throw new KernelError('IDENTITY_CONTRACT_UNAVAILABLE', 'No ProJet identity contract is pinned', 503);
     }
+    return stored;
+  };
+
+  const legacyDevice = (stored: StoredAppSession) => environment === 'production' && !stored.identity.loginSource;
+
+  const readSessionMetadata = async (token: string, origin: string) => {
+    const stored = await readBoundRecord(token, origin);
+    if (stored && legacyDevice(stored)) invalidSession();
     return stored;
   };
 
@@ -780,7 +787,7 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
     } catch (error) {
       identityInvalidOrUnavailable(error);
     }
-    const oldSessionHash = tokens.sessionToken ? hash(tokens.sessionToken) : null;
+    let oldSessionHash = tokens.sessionToken ? hash(tokens.sessionToken) : null;
     if (tokens.loginToken) {
       const restartNowMs = nowFrom(now);
       let previousIntent: StoredLoginIntent | null;
@@ -815,15 +822,23 @@ export function createAppSessionService(options: AppSessionServiceOptions) {
     const currentNowMs = nowFrom(now);
     let oldSession: StoredAppSession | null = null;
     if (tokens.sessionToken) {
-      oldSession = await readSessionMetadata(tokens.sessionToken, publicOrigin);
-      const oldSessionCurrent=oldSession?.localSessionPolicy==='local-unbounded'
-        ||Boolean(oldSession&&oldSession.expiresAtMs-currentNowMs>=1_000);
-      if (!oldSession || oldSession.revokedAtMs !== null || !oldSessionCurrent) {
-        return response(409, requestId, {
-          error: { code: 'ACTOR_CHANGED', requestId, retryable: false },
-        }, { 'set-cookie': clearSessionCookie(cookieContext(publicOrigin)) });
+      oldSession = await readBoundRecord(tokens.sessionToken, publicOrigin);
+      // Pre-source cookies cannot authorize or resume a session. Only an explicit
+      // login may replace one with a login-only cookie and a fresh PKCE flow.
+      if (oldSession && legacyDevice(oldSession)) {
+        oldSession = null;
+        oldSessionHash = null;
+      } else {
+        const oldSessionCurrent=oldSession?.localSessionPolicy==='local-unbounded'
+          ||Boolean(oldSession&&oldSession.expiresAtMs-currentNowMs>=1_000);
+        if (!oldSession || oldSession.revokedAtMs !== null || !oldSessionCurrent) {
+          return response(409, requestId, {
+            error: { code: 'ACTOR_CHANGED', requestId, retryable: false },
+          }, { 'set-cookie': clearSessionCookie(cookieContext(publicOrigin)) });
+        }
       }
     }
+
     const entry = oldSession?.entry ?? requestedEntry;
     if (!originByEntry[entry].includes(publicOrigin)) {
       throw new KernelError('ACCESS_DENIED', 'Stored Session entry does not match this origin', 403);

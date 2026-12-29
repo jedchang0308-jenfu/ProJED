@@ -1476,16 +1476,26 @@ test('disabling remembered sessions fences a previously issued opt-in callback b
  assert.equal(result.status,503);assert.equal(disabled.counts().producerCallCount,0);assert.equal(disabled.store.calls.includes('claim'),false);assert.equal(disabled.store.sessions.size,0);
 });
 
-test('unbound legacy device is denied without changing the current login',async()=>{
+for (const entry of ['main','quick'] as const) test(entry+' unbound legacy device is denied without changing the current login',async()=>{
   const f=fixture({production:true,origins:{main:'https://main.example.test',quick:'https://quick.example.test'}});
-  const cookie=await rememberedLogin(f,'main');
+  const cookie=await rememberedLogin(f,entry);
   const key=digest(tokensFromCookie(cookie).sessionToken!);
   const current=f.store.sessions.get(key)!;
   const {loginSource,...legacy}=current.identity;
   assert.equal(loginSource,'portal');
   f.store.sessions.set(key,{...current,identity:legacy});
-  const req=request('GET','/api/v1/session',{host:host(f.origins.main),cookie});
+  const req=request('GET','/api/v1/session',{host:host(f.origins[entry]),cookie});
   await assert.rejects(f.service.resolveActor(req),{code:'IDENTITY_INVALID'});
+  const fresh=await start(f,entry,cookie);
+  const authorize=authorizationFrom(fresh);
+  const pending=cookieValue(fresh);
+  assert.equal(tokensFromCookie(pending).sessionToken,undefined);
+  assert.equal(intentFrom(f,pending).oldSessionHash,null);
+  const completed=await f.service.dispatchAuth(callbackRequest(f.origins[entry],pending,authorize.searchParams.get('state')!,f.identity().issuer),'fresh-callback');
+  assert.equal(completed.status,303);
+  const next=tokensFromCookie(cookieValue(completed)).sessionToken!;
+  assert.equal(f.store.sessions.get(digest(next))?.identity.loginSource,'portal');
+  await assert.rejects(f.service.resolveActor(request('GET','/api/v1/session',{host:host(f.origins[entry]),cookie})),{code:'IDENTITY_INVALID'});
   assert.equal(f.store.calls.includes('revokeSession'),false);
 });
 
