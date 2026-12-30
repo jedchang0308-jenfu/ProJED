@@ -4,12 +4,12 @@ import assert from 'node:assert/strict';
 import {existsSync,readFileSync,writeFileSync} from 'node:fs';
 assert(!existsSync('.git') && (process.cwd()==='/app'||(process.env.GITHUB_ACTIONS==='true'&&process.cwd().startsWith(process.env.RUNNER_TEMP+'/'))));
 const profile='config/dev-139/s3-managed.profile.json';
-import {mainOrigin as origin,quickOrigin} from './origins.mjs';
+import {mainOrigin as origin,quickOrigin,stagingSettings} from './origins.mjs';
 const pins=[
  ['https://projed-prod-56gnizku7q-de.a.run.app',quickOrigin],
  ['https://projed-cc78d.web.app',origin],['https://projed-cc78d.firebaseapp.com',quickOrigin],
  ['https://projed-prod-9536592944.asia-east1.run.app',origin],
- ['https://jenfu-platform-prod-9536592944.asia-east1.run.app','https://jenfu-platform-stg-1055054506544.asia-east1.run.app'],
+ ['https://jenfu-platform-prod-9536592944.asia-east1.run.app',stagingSettings({}).PROJED_SSO_BROKER_ORIGIN],
  ['https://orgmaster-prod-9536592944.asia-east1.run.app','https://orgmaster-stg-1055054506544.asia-east1.run.app'],
  ['jenfu_prod','jenfu_stg'],['projed-prod-runtime@','dev023-stg-projed-runtime@'],
  ['projed-prod-migrator@','dev023-stg-projed-migrator@'],

@@ -48,6 +48,7 @@ jobs:
           cd "$target"
           npm ci --no-audit --no-fund --ignore-scripts
           DEV139_PROFILE=config/dev-139/s3-managed.profile.json npm run check:db-boundary
+          node --test staging/dev023/origins.test.mjs
           node staging/dev023/project.mjs
           PROJED_RELEASE_ID=stg-$GITHUB_SHA npm run build:dev-139:cloud-run
           node staging/dev023/bind.mjs
