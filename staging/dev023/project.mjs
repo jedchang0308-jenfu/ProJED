@@ -19,7 +19,7 @@ const pins=[
 ];
 for(const file of [profile,'shared/dev139ManagedDatabase.mjs','shared/dev139DeploymentTarget.mjs',
  'shared/dev139DeploymentTarget.d.mts','server/config.ts','server/agentStatus.ts','server/externalBoardInvites.ts',
- 'src/features/quickTaskCapture/origins.ts','src/services/platformLogout.ts']){
+ 'src/features/quickTaskCapture/origins.ts','src/services/platformLogout.ts','public/pwa-update-bridge.html']){
  const input=readFileSync(file,'utf8');
  let text=pins.reduce((t,[from,to])=>t.replaceAll(from,to),input);
  assert.notEqual(text,input,file);

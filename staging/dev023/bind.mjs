@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {writeFileSync} from 'node:fs';
+import {readFileSync,readdirSync,writeFileSync} from 'node:fs';
+import {mainOrigin} from './origins.mjs';
 import {createManagedBinding,loadManagedBindingFiles,serializeManagedBinding} from '../../scripts/lib/dev139-managed-binding.mjs';
+// Both the live shell and retained offline copies must return to this STG service.
+const releases=readdirSync('dist/app-releases');
+assert(releases.length>0);
+for(const dir of ['dist',...releases.map(id=>'dist/app-releases/'+id)]){
+  const html=readFileSync(dir+'/pwa-update-bridge.html','utf8');
+  assert.deepEqual([...html.matchAll(/(?:url=|href=")([^"]+)"/gi)].map(m=>m[1]),
+    [mainOrigin+'/',mainOrigin+'/'],'STG update bridge destination mismatch');
+}
 const source=loadManagedBindingFiles('.');
 const binding=createManagedBinding({...source,
   instance:'jenfu-platform-nonprod:asia-east1:jenfu-platform-nonprod-pg',database:'jenfu_stg'});
