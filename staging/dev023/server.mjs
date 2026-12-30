@@ -8,17 +8,8 @@ import {runtimeMigrationPolicy} from '../../dist-server/server/migrationCompatib
 import {prepareManagedDatabaseSession} from '../../dist-server/shared/dev139ManagedDatabase.mjs';
 import {applySourceMigrations} from '../../scripts/lib/dev139-apply-migrations.mjs';
 
-import {mainOrigin as origin,quickOrigin} from './origins.mjs';
-const platform='https://jenfu-platform-stg-1055054506544.asia-east1.run.app';
-const dbUrl='postgresql://dev023-stg-projed-runtime%40jenfu-platform-nonprod.iam@127.0.0.1:5432/jenfu_stg';
-const env={
- PROJED_ENV:'managed',PROJED_APP_ENTRY:'main',PROJED_RUNTIME_BINDING_FILE:'binding.json',
- PROJED_DATABASE_URL:dbUrl,PROJED_PUBLIC_APP_URL:origin,PROJED_MAIN_PUBLIC_ORIGIN:origin,PROJED_QUICK_PUBLIC_ORIGIN:quickOrigin,
- PROJED_SSO_BROKER_ORIGIN:platform,PROJED_AI_PLATFORM_ORIGIN:platform,
- PROJED_AI_ENABLED:'1',PORTAL_AI_ENVIRONMENT:'staging',
- PROJED_AI_PLATFORM_SERVICE_SUBJECT:'105366197582286091124',
- PROJED_AI_PLATFORM_SERVICE_EMAIL:'dev010-stg-platform-runtime@jenfu-platform-nonprod.iam.gserviceaccount.com',
-};
+import {stagingSettings} from './origins.mjs';
+const env=stagingSettings(process.env);
 Object.assign(process.env,env);
 const config=loadRuntimeConfig({...env,PORT:process.env.PORT});
 export const binding=config.binding;
