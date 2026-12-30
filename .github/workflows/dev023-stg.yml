@@ -11,6 +11,7 @@ on:
       - 'shared/dev139ManagedDatabase.mjs'
       - 'src/services/sessionPolicy.ts'
       - 'src/services/platformLogout.ts'
+      - 'public/pwa-update-bridge.html'
       - 'server/runtimeSessionAuth.ts'
       - '.github/workflows/dev023-stg.yml'
   push:
