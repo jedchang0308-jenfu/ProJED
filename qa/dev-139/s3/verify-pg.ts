@@ -1014,6 +1014,32 @@ try {
   });
   assert.equal(missingCalendarOrigin.status, 403);
   assert.deepEqual(await calendarA.list(), []);
+  const inactiveScope = {
+    ...calendarInput.filters,
+    workspace_ids: ['ws-b', 'ws-a'],
+    project_ids: ['board-shared', 'board-a'],
+    board_filters: {
+      ...calendarInput.filters.board_filters,
+      'board-a': {
+        ...calendarInput.filters.board_filters['board-shared'],
+        included: false,
+        filters: {
+          ...calendarInput.filters.board_filters['board-shared'].filters,
+          people: { ids: ['abcdef01-abcd-4abc-8abc-123456789abc'], includeUnassigned: false },
+        },
+      },
+    },
+  };
+  const scopedInput = { name: 'Excluded assignee', filters: inactiveScope };
+  const scoped = await calendarA.create(scopedInput);
+  try {
+    await calendarA.update(scoped.subscription.id, scopedInput);
+    inactiveScope.board_filters['board-a'].included = true;
+    await assert.rejects(calendarA.update(scoped.subscription.id, scopedInput),
+      (error: unknown) => error instanceof HttpApiError && error.code === 'DOMAIN_DATA_INVALID');
+  } finally {
+    await calendarA.delete(scoped.subscription.id);
+  }
   const createdCalendar = await calendarA.create(calendarInput);
   assert.equal(createdCalendar.subscription.name, 'A calendar');
   assert.equal((createdCalendar.subscription as unknown as { tokenHash?: unknown }).tokenHash, undefined);
@@ -1078,6 +1104,30 @@ try {
     `, [calendarTenantId, calendarProjectId, refs]));
     assert.equal(removed.rowCount, refs.length);
   }
+  // External calendars keep the same URL and identify an edited event by its UID.
+  const readDueEvent = async (title: string, date: string) => {
+    const response = await fetch(feedUrl, { redirect: 'error' });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    const events = (await response.text()).replace(/\r?\n[ \t]/gu, '')
+      .split('BEGIN:VEVENT').slice(1).map(part => part.split('END:VEVENT')[0]);
+    const matches = events.filter(event => event.includes(title));
+    assert.equal(matches.length, 1);
+    assert.ok(matches[0].includes(`DTSTART;VALUE=DATE:${date}`));
+    const uid = matches[0].match(/^UID:([^\r\n]+)/mu)?.[1];
+    assert.ok(uid);
+    assert.equal(events.filter(event => event.includes(`UID:${uid}`)).length, 1);
+    return uid;
+  };
+  const originalUid = await readDueEvent('Calendar feed visible', '20261028');
+  await writeB.updateTask('ws-b', 'board-shared', 'calendar-feed-task', {
+    title: 'Calendar feed revised', endDate: '2026-10-30',
+  });
+  assert.equal(await readDueEvent('Calendar feed revised', '20261030'), originalUid);
+  await writeB.updateTask('ws-b', 'board-shared', 'calendar-feed-task', {
+    title: 'Calendar feed visible', endDate: '2026-10-28',
+  });
+  assert.equal(await readDueEvent('Calendar feed visible', '20261028'), originalUid);
   await verifyCalendarMachinePostgres(database, config, actorA, tokenHash, calendarProjectId, calendarTenantId);
   const legacyStatusFilter = {
     todo: true, in_progress: true, delayed: true, completed: false, unsure: true, onhold: true,

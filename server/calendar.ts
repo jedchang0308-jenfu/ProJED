@@ -187,7 +187,10 @@ async function normalizeV4Filters(
     if (statuses.some(status => !STATUS_SET.has(status)) || people.some(person => !UUID_RE.test(person))) {
       throw new KernelError('DOMAIN_DATA_INVALID', 'Calendar task filter selection is invalid', 400);
     }
-    if (people.length > 0) {
+    // Excluded boards retain their draft filters (including the default "me").
+    // Board visibility and input shape are still checked above. Re-enabling
+    // the board always revalidates its assignees before it can emit events.
+    if (rawSnapshot.included && people.length > 0) {
       const active = await port.query<{ user_id: string }>(`
         SELECT user_id::text FROM projed_core.tenant_members
          WHERE tenant_id = $1::uuid AND status = 'active' AND user_id = ANY($2::uuid[])
