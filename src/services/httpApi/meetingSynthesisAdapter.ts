@@ -5,6 +5,8 @@ import {
   type MeetingSynthesisResponse,
 } from '../../utils/meetingRecordSynthesis';
 import { HttpApiClient, HttpApiError } from './httpApiClient';
+import { hasOwn, isRecord } from './adapterValues';
+import { isValidResourceRef } from './resourcePath';
 
 export interface MeetingSynthesisScope {
   readonly workspaceId: string;
@@ -16,13 +18,11 @@ export interface HttpMeetingSynthesisAdapter {
   synthesize(input: MeetingSynthesisInput, scope: MeetingSynthesisScope): Promise<MeetingSynthesisResponse>;
 }
 
-const hasOwn = (value: object, key: PropertyKey): boolean => Object.prototype.hasOwnProperty.call(value, key);
-
 function object(value: unknown, label: string): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+  if (!isRecord(value)) {
     throw new HttpApiError(`INVALID_${label}`, 502, null, false);
   }
-  return value as Record<string, unknown>;
+  return value;
 }
 
 function exactKeys(value: Record<string, unknown>, required: readonly string[], optional: readonly string[] = []): boolean {
@@ -31,9 +31,7 @@ function exactKeys(value: Record<string, unknown>, required: readonly string[], 
 }
 
 function ref(value: string, label: string): string {
-  const hasControl = Array.from(value).some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127);
-  if (!value || value.trim() !== value || value === '.' || value === '..'
-      || value.includes('/') || value.includes('\\') || hasControl) {
+  if (!isValidResourceRef(value)) {
     throw new HttpApiError(`INVALID_${label}`, 400, null, false);
   }
   return encodeURIComponent(value);

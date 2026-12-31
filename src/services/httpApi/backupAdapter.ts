@@ -3,11 +3,8 @@ import { BackupError, type BackupBackendAdapter, type BackupErrorCode, type Back
 import type { TaskTrackingReference } from '../../features/taskTracking/types';
 import { parseHttpDependency, parseHttpTag, parseHttpTask } from './domainReadAdapter';
 import { HttpApiClient, HttpApiError } from './httpApiClient';
-
-function record(value: unknown, label: string): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`HTTP_API_INVALID_${label}`);
-  return value as Record<string, unknown>;
-}
+import { numberValue, record } from './adapterValues';
+import { isValidResourceRef } from './resourcePath';
 
 function envelopeData(value: unknown, label: string): unknown {
   return record(value, `${label}_ENVELOPE`).data;
@@ -23,11 +20,6 @@ function optionalString(value: unknown, label: string): string | undefined {
   return stringValue(value, label);
 }
 
-function numberValue(value: unknown, label: string): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(`HTTP_API_INVALID_${label}`);
-  return value;
-}
-
 function recordArray(value: unknown, label: string): unknown[] {
   if (!Array.isArray(value)) throw new Error(`HTTP_API_INVALID_${label}`);
   return value;
@@ -41,9 +33,7 @@ function stringArray(value: unknown, label: string): string[] {
 }
 
 function pathRef(value: string, label: string): string {
-  const control = Array.from(value).some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127);
-  if (!value || value.trim() !== value || value === '.' || value === '..'
-      || value.includes('/') || value.includes('\\') || control) {
+  if (!isValidResourceRef(value)) {
     throw new BackupError('INVALID_FILE', `${label} is invalid`);
   }
   return encodeURIComponent(value);

@@ -1,4 +1,5 @@
 import { HttpApiClient, HttpApiError } from './httpApiClient';
+import { hasOwn, isRecord } from './adapterValues';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const UUID_PATH_RE = /^([0-9a-f-]{36})\/([0-9a-f-]{36})\/([0-9a-f-]{36})\/([0-9a-f-]{36})\/v([1-9][0-9]{0,9})\/(0|[1-9][0-9]{0,3})\.(m4a|mp3|wav|ogg|webm)$/u;
@@ -88,18 +89,18 @@ function invalidResponse(): never {
 }
 
 function object(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) invalidResponse();
-  return value as Record<string, unknown>;
+  if (!isRecord(value)) invalidResponse();
+  return value;
 }
 
 function requestObject(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) invalidRequest();
-  return value as Record<string, unknown>;
+  if (!isRecord(value)) invalidRequest();
+  return value;
 }
 
 function hasExactKeys(value: Record<string, unknown>, required: readonly string[], optional: readonly string[] = []): boolean {
   const keys = Object.keys(value);
-  return required.every(key => Object.prototype.hasOwnProperty.call(value, key))
+  return required.every(key => hasOwn(value, key))
     && keys.every(key => required.includes(key) || optional.includes(key));
 }
 
@@ -130,7 +131,7 @@ function safeInteger(value: unknown, min: number, max = Number.MAX_SAFE_INTEGER)
 function audioMime(value: unknown): string {
   if (typeof value !== 'string' || CONTROL_CHARS.test(value)) invalidRequest();
   const mime = value.split(';', 1)[0]?.trim().toLowerCase() ?? '';
-  if (!Object.prototype.hasOwnProperty.call(AUDIO_MIME_EXTENSION, mime)) invalidRequest();
+  if (!hasOwn(AUDIO_MIME_EXTENSION, mime)) invalidRequest();
   return mime;
 }
 

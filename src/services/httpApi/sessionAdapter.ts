@@ -1,5 +1,6 @@
 import type { FirestoreUser } from '../../types';
 import { HttpApiClient, HttpApiError, type HttpExpectedActor } from './httpApiClient';
+import { record } from './adapterValues';
 
 export interface HttpSessionProfile extends FirestoreUser {
   expiresAt: number;
@@ -112,11 +113,6 @@ export function validateLoginAuthorizationUrl(value: unknown, appOrigin: string)
     throw new Error('HTTP_API_INVALID_LOGIN_URL');
   }
   return authorization.toString();
-}
-
-function record(value: unknown, label: string): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`HTTP_API_INVALID_${label}`);
-  return value as Record<string, unknown>;
 }
 
 export function parseSession(value: unknown): HttpSessionProfile {

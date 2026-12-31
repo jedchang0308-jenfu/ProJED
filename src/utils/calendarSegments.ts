@@ -13,12 +13,17 @@ export function buildWeekSegments<T extends ScheduledTask>(items: readonly T[], 
     const rows = weeks.map<Week<T>>(() => ({ segments: [], overflowByCol: {}, laneEnds: [] }));
     if (!weeks.length) return rows;
     const origin = weeks[0][0].date;
+    const offsets = new Map<string, number>();
+    const dayOffset = (value: string) => {
+        if (!offsets.has(value)) offsets.set(value, dayjs(value).startOf('day').diff(origin, 'day'));
+        return offsets.get(value)!;
+    };
 
     for (const item of items) {
-        if (!item.startDate && !item.endDate) continue;
-        const start = dayjs(item.startDate || item.endDate).startOf('day').diff(origin, 'day');
-        const end = item.startDate && item.endDate
-            ? dayjs(item.endDate).startOf('day').diff(origin, 'day') : start;
+        const first = item.startDate || item.endDate;
+        if (!first) continue;
+        const start = dayOffset(first);
+        const end = item.startDate && item.endDate ? dayOffset(item.endDate) : start;
         if (!(start <= end)) continue;
         const last = Math.min(weeks.length - 1, Math.floor(end / 7));
         for (let week = Math.max(0, Math.floor(start / 7)); week <= last; week++) {

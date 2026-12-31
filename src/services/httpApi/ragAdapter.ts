@@ -1,5 +1,7 @@
 import type { RagCitation, RagRetrievalRequest, RagRetrievalResponse, RagRetrievalResult } from '../rag/ragContract';
 import { HttpApiClient } from './httpApiClient';
+import { record } from './adapterValues';
+import { ref } from './resourcePath';
 
 export interface HttpRagAdapter {
   query(request: RagRetrievalRequest, signal?: AbortSignal): Promise<RagRetrievalResponse>;
@@ -12,11 +14,6 @@ const SOURCE_TYPES = new Set([
 const GENERATION_MODELS = new Set(['gemini-3.1-flash-lite', 'gemini-3.5-flash']);
 const MAX_ANSWER_CHARS = 256 * 1024;
 const MAX_CHUNK_CONTENT_CHARS = 64 * 1024;
-
-function record(value: unknown, label: string): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`HTTP_API_INVALID_RAG_${label}`);
-  return value as Record<string, unknown>;
-}
 
 function exactKeys(value: Record<string, unknown>, expected: readonly string[], label: string): void {
   const actual = Object.keys(value);
@@ -37,21 +34,12 @@ function nullableId(value: unknown, label: string): string | null {
   return boundedString(value, label, 256);
 }
 
-function resourceRef(value: string, label: string): string {
-  const hasControl = Array.from(value).some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127);
-  if (!value || value.trim() !== value || value === '.' || value === '..'
-      || value.includes('/') || value.includes('\\') || hasControl) {
-    throw new Error(`HTTP_API_INVALID_RAG_${label}`);
-  }
-  return encodeURIComponent(value);
-}
-
 function validateRequest(request: RagRetrievalRequest): {
   path: string;
   body: Record<string, unknown>;
 } {
-  const workspacePath = resourceRef(request.tenantId, 'WORKSPACE_REF');
-  if (request.projectId !== null) resourceRef(request.projectId, 'PROJECT_REF');
+  const workspacePath = ref(request.tenantId, 'RAG_WORKSPACE_REF');
+  if (request.projectId !== null) ref(request.projectId, 'RAG_PROJECT_REF');
   if (typeof request.query !== 'string' || request.query.trim().length === 0 || request.query.length > 4000) {
     throw new Error('HTTP_API_INVALID_RAG_QUERY');
   }
@@ -79,7 +67,7 @@ function validateRequest(request: RagRetrievalRequest): {
 }
 
 function parseCitation(value: unknown): RagCitation {
-  const row = record(value, 'CITATION');
+  const row = record(value, 'RAG_CITATION');
   exactKeys(row, ['documentId', 'chunkId', 'sourceTable', 'sourceId', 'sourceType', 'title'], 'CITATION');
   if (typeof row.sourceTable !== 'string' || !SOURCE_TABLES.has(row.sourceTable)
       || typeof row.sourceType !== 'string' || !SOURCE_TYPES.has(row.sourceType)) {
@@ -96,7 +84,7 @@ function parseCitation(value: unknown): RagCitation {
 }
 
 function parseChunk(value: unknown): RagRetrievalResult {
-  const row = record(value, 'CHUNK');
+  const row = record(value, 'RAG_CHUNK');
   exactKeys(row, ['chunkId', 'documentId', 'title', 'content', 'similarity', 'citation'], 'CHUNK');
   if (typeof row.similarity !== 'number' || !Number.isFinite(row.similarity)
       || row.similarity < 0 || row.similarity > 1) {
@@ -113,9 +101,9 @@ function parseChunk(value: unknown): RagRetrievalResult {
 }
 
 function parseResponse(value: unknown): RagRetrievalResponse {
-  const envelope = record(value, 'ENVELOPE');
+  const envelope = record(value, 'RAG_ENVELOPE');
   exactKeys(envelope, ['data'], 'ENVELOPE');
-  const data = record(envelope.data, 'DATA');
+  const data = record(envelope.data, 'RAG_DATA');
   exactKeys(data, ['answer', 'chunks'], 'DATA');
   if (typeof data.answer !== 'string' || data.answer.length > MAX_ANSWER_CHARS
       || !Array.isArray(data.chunks) || data.chunks.length > 50) {

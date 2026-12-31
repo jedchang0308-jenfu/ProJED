@@ -83,8 +83,8 @@ export const projectTaskFilterResults = <T extends TaskFilterProjectionNode>(
   const visibleContainerIds = new Set<string>();
   const visibleTaskIds = new Set<string>();
   const matchedTasks: TaskFilterProjectionNode[] = [];
-  const matchedProjectionNodes: TaskFilterProjectionNode[] = [];
   const matchedPlacementIds = new Set<string>();
+  const expanded = new Set<string>();
   const { boardId = null } = options;
   const compiled = compileTaskFilter(filters, options.today);
 
@@ -93,22 +93,16 @@ export const projectTaskFilterResults = <T extends TaskFilterProjectionNode>(
     if (!isTaskEffectivelyVisible(node, nodesById, { boardId })) return;
     const canonicalTaskId = node.canonicalTaskId || node.id;
     boardTaskIds.add(canonicalTaskId);
-    if (compiled.matches(node)) {
-      if (!matchedTaskIds.has(canonicalTaskId)) matchedTasks.push(node);
-      matchedTaskIds.add(canonicalTaskId);
-      matchedPlacementIds.add(node.id);
-      matchedProjectionNodes.push(node);
-    }
-  });
+    if (!compiled.matches(node)) return;
+    if (!matchedTaskIds.has(canonicalTaskId)) matchedTasks.push(node);
+    matchedTaskIds.add(canonicalTaskId);
+    matchedPlacementIds.add(node.id);
+    visibleTaskIds.add(node.id);
+    if (!node.parentId || expanded.has(node.id)) return;
 
-  // A structural root can also exist as a row. Never reuse a path cut short by a cycle.
-  const expanded = new Set<string>();
-  matchedProjectionNodes.forEach(matchedNode => {
-    visibleTaskIds.add(matchedNode.id);
-    if (!matchedNode.parentId || expanded.has(matchedNode.id)) return;
-
-    const visited = new Set<string>([matchedNode.id]);
-    let currentParentId: string | null = matchedNode.parentId;
+    // A structural root can also exist as a row. Never reuse a path cut short by a cycle.
+    const visited = new Set<string>([node.id]);
+    let currentParentId: string | null = node.parentId;
     while (currentParentId) {
       if (visited.has(currentParentId)) return;
       const parent: T | null | undefined = nodesById[currentParentId];

@@ -22,14 +22,12 @@ export const normalizeTaskAssignmentSelection = (
   primaryIds: readonly (string | null | undefined)[] = [],
   collaboratorIds: readonly (string | null | undefined)[] = [],
 ): TaskAssignmentSelection => {
-  const normalizedPrimaryIds = uniqueNonEmptyIds(primaryIds);
-  const primarySet = new Set(normalizedPrimaryIds);
-
-  return {
-    primaryIds: normalizedPrimaryIds,
-    // Primary membership wins when legacy data contains the same person in both roles.
-    collaboratorIds: uniqueNonEmptyIds(collaboratorIds).filter(id => !primarySet.has(id)),
-  };
+  const primary = uniqueNonEmptyIds(primaryIds);
+  const collaborators = uniqueNonEmptyIds(collaboratorIds);
+  if (!primary.length || !collaborators.length) return { primaryIds: primary, collaboratorIds: collaborators };
+  // Primary membership wins when legacy data contains the same person in both roles.
+  const primarySet = new Set(primary);
+  return { primaryIds: primary, collaboratorIds: collaborators.filter(id => !primarySet.has(id)) };
 };
 
 export const normalizeTaskAssignmentNode = <T extends TaskNode>(node: T): T => {

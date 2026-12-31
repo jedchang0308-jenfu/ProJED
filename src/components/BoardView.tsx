@@ -744,6 +744,7 @@ const BoardView = () => {
             }
         }
 
+        // Column drags must return here, before task-surface collision handling.
         if (activeType === 'wbs-column') {
             const unplacedLaneCollision = collisions.find((collision: any) => (
                 getCollisionContainer(collision)?.data.current?.type === 'task-workbench-unplaced-lane'
@@ -888,106 +889,62 @@ const BoardView = () => {
                     return [resolvedTarget.collision];
                 }
             }
-        }
 
-        // Exact task-surface ownership is only for task sources. A list/column
-        // drag must keep dnd-kit's sortable collision path; routing wbs-column
-        // through the task intent resolver makes every header target invalid.
-        if (activeType !== 'wbs-column'
-            && exactPointer
-            && typeof document !== 'undefined') {
+            const containsPointer = (rect: DesktopColumnGapTarget['validRect']) =>
+                exactPointer.x >= rect.left && exactPointer.x <= rect.right
+                && exactPointer.y >= rect.top && exactPointer.y <= rect.bottom;
             const sourceRect = desktopDragSourceRectRef.current;
-            if (sourceRect) {
-                const pointerInsideSource = exactPointer.x >= sourceRect.left
-                    && exactPointer.x <= sourceRect.right
-                    && exactPointer.y >= sourceRect.top
-                    && exactPointer.y <= sourceRect.bottom;
-                const sourceScopeRect = desktopDragSourceScopeRectRef.current;
-                const pointerInsideSourceScope = Boolean(sourceScopeRect
-                    && exactPointer.x >= sourceScopeRect.left
-                    && exactPointer.x <= sourceScopeRect.right
-                    && exactPointer.y >= sourceScopeRect.top
-                    && exactPointer.y <= sourceScopeRect.bottom);
-                if (pointerInsideSource || pointerInsideSourceScope) {
-                    recordDesktopTaskDragDebug({
-                        type: 'collision:source-block',
-                        activeId: String(args.active?.id),
-                        sourceRect,
-                        sourceScopeRect,
-                        pointer: exactPointer,
-                    });
-                    return [];
-                }
+            const sourceScopeRect = desktopDragSourceScopeRectRef.current;
+            if (sourceRect && (containsPointer(sourceRect) || (sourceScopeRect && containsPointer(sourceScopeRect)))) {
+                recordDesktopTaskDragDebug({
+                    type: 'collision:source-block',
+                    activeId: String(args.active?.id),
+                    sourceRect,
+                    sourceScopeRect,
+                    pointer: exactPointer,
+                });
+                return [];
             }
 
-            const rawElement = document.elementFromPoint(
-                exactPointer.x,
-                exactPointer.y,
-            );
-            const rawDirectSurface = rawElement instanceof Element
-                ? rawElement.closest<HTMLElement>('[data-desktop-drop-surface="true"]')
-                : null;
-            // The fixed drag overlay and the nested scroll rail can make
-            // elementFromPoint return a non-surface node for the last few
-            // pixels of a column body.  Recover the owning column by its
-            // actual viewport rectangle before falling back to dnd-kit's
-            // translated active-rect collision (which may select the next
-            // horizontally adjacent column).
-            const pointColumnSurface = rawDirectSurface ? null : Array.from(
-                document.querySelectorAll<HTMLElement>(
+            const surfaceAtPointer = (kind: 'checklist-row' | 'kanban-card') => {
+                const selector = `[data-desktop-drop-surface="true"][data-task-drop-surface-kind="${kind}"]`;
+                for (const surface of document.querySelectorAll<HTMLElement>(selector)) {
+                    if (containsPointer(surface.getBoundingClientRect())) return surface;
+                }
+                return null;
+            };
+            // A placeholder can hide a nested row from elementFromPoint. Check
+            // geometry in priority order and stop at the first matching surface.
+            let directSurface = surfaceAtPointer('checklist-row')
+                || surfaceAtPointer('kanban-card')
+                || pointerElement?.closest<HTMLElement>('[data-desktop-drop-surface="true"]')
+                || null;
+
+            // The overlay or scroll rail can obscure a column. Keep the first
+            // exterior hit only as a fallback if no column contains the pointer.
+            let exteriorColumnSurface: HTMLElement | null = null;
+            if (!directSurface) {
+                const columns = document.querySelectorAll<HTMLElement>(
                     '[data-desktop-drop-surface="true"][data-task-drop-surface-kind="column-drop"]',
-                ),
-            ).find((column) => {
-                const rect = column.getBoundingClientRect();
-                return exactPointer.x >= rect.left
-                    && exactPointer.x <= rect.right
-                    && exactPointer.y >= rect.top
-                    && exactPointer.y <= rect.bottom;
-            }) || null;
-            const checklistSurfaceAtPointer = Array.from(
-                document.querySelectorAll<HTMLElement>(
-                    '[data-desktop-drop-surface="true"][data-task-drop-surface-kind="checklist-row"]',
-                ),
-            ).find((row) => {
-                const rect = row.getBoundingClientRect();
-                return exactPointer.x >= rect.left
-                    && exactPointer.x <= rect.right
-                    && exactPointer.y >= rect.top
-                    && exactPointer.y <= rect.bottom;
-            }) || null;
-            const cardSurfaceAtPointer = Array.from(
-                document.querySelectorAll<HTMLElement>(
-                    '[data-desktop-drop-surface="true"][data-task-drop-surface-kind="kanban-card"]',
-                ),
-            ).find((card) => {
-                const rect = card.getBoundingClientRect();
-                return exactPointer.x >= rect.left
-                    && exactPointer.x <= rect.right
-                    && exactPointer.y >= rect.top
-                    && exactPointer.y <= rect.bottom;
-            }) || null;
-            const exteriorColumnSurface = rawDirectSurface ? null : Array.from(
-                document.querySelectorAll<HTMLElement>(
-                    '[data-desktop-drop-surface="true"][data-task-drop-surface-kind="column-drop"]',
-                ),
-            ).find((column) => {
-                const rect = column.getBoundingClientRect();
-                return isDesktopPointerInColumnTailExterior({
-                    pointerX: exactPointer.x,
-                    pointerY: exactPointer.y,
-                    columnLeft: rect.left,
-                    columnRight: rect.right,
-                    columnBottom: rect.bottom,
-                    });
-                }) || null;
-            // A nested checklist row has priority even when elementFromPoint
-            // reports its enclosing column (e.g. the row's pointer-events
-            // state changes during a sortable placeholder render).
-            const directSurface = checklistSurfaceAtPointer
-                || cardSurfaceAtPointer
-                || rawDirectSurface
-                || pointColumnSurface
-                || exteriorColumnSurface;
+                );
+                for (const column of columns) {
+                    const rect = column.getBoundingClientRect();
+                    if (containsPointer(rect)) {
+                        directSurface = column;
+                        break;
+                    }
+                    if (!exteriorColumnSurface && isDesktopPointerInColumnTailExterior({
+                        pointerX: exactPointer.x,
+                        pointerY: exactPointer.y,
+                        columnLeft: rect.left,
+                        columnRight: rect.right,
+                        columnBottom: rect.bottom,
+                    })) {
+                        exteriorColumnSurface = column;
+                    }
+                }
+                directSurface ??= exteriorColumnSurface;
+            }
 
             if (directSurface) {
                 if (directSurface.getAttribute('data-task-drop-surface-kind') === 'column-drop') {
@@ -1214,52 +1171,44 @@ const BoardView = () => {
                     return [];
                 }
                 const targetData = getCollisionContainer(directCollision)?.data.current;
-                const orderingScope = directSurface.closest<HTMLElement>('[data-task-surface-scope="true"]');
-                const orderingRect = orderingScope?.getBoundingClientRect();
-                const directRect = directSurface.getBoundingClientRect();
-                // A collapsed card/row already has an edge close to the pointer.
-                // Only an expanded L2 title can otherwise inherit source-order
-                // direction and send its marker to a distant subtree tail.
-                const isDirectOrderingSurface = Boolean(
-                    orderingRect
-                    && targetData?.type === 'wbs-card'
-                    && orderingRect.height > directRect.height + 8
-                );
-                // Keep the canonical source-order fallback for a direct
-                // expanded-card title.  The complete-scope geometry is still
-                // used by the indicator renderer, while the intent itself
-                // resolves before/after from the source and target sibling
-                // order.  The explicit pointer-edge policy is reserved for
-                // column gaps (where the pointer is actually between rows).
-                const pointerTargetData = targetData;
-                const resolved = resolveDesktopTaskDropIntent({
+                const dropInput = {
                     activeData: args.active?.data.current,
-                    targetData: pointerTargetData,
+                    targetData,
                     nodesRecord: useWbsStore.getState().nodes,
+                };
+                const directPreview = resolveDesktopTaskDropPreview({
+                    ...dropInput,
+                    targetDndId: String(directCollision.id),
+                    targetElement: directSurface,
                 });
-                const directPreview = resolved && pointerTargetData
-                    ? resolveDesktopTaskDropPreview({
-                        activeData: args.active?.data.current,
-                        targetData: pointerTargetData,
-                        targetDndId: String(directCollision.id),
-                        targetElement: directSurface,
-                        nodesRecord: useWbsStore.getState().nodes,
-                    })
-                    : null;
-                desktopColumnGapTargetRef.current = directPreview && isDirectOrderingSurface ? {
-                    ownership: 'direct-ordering',
-                    validRect: {
-                        left: directRect.left,
-                        right: directRect.right,
-                        top: directRect.top,
-                        bottom: directRect.bottom,
-                    },
-                    preview: directPreview,
-                    over: {
-                        id: String(directCollision.id),
-                        data: { current: pointerTargetData },
-                    },
-                } : null;
+                // A preview already resolved the intent. Without drawable geometry
+                // a valid drop can still exist, so check the intent separately.
+                const resolved = directPreview !== null || resolveDesktopTaskDropIntent(dropInput) !== null;
+
+                // Only expanded card titles need a direct ordering target. Keep
+                // sibling order for titles and reserve pointer edges for gaps.
+                desktopColumnGapTargetRef.current = null;
+                if (directPreview && targetData?.type === 'wbs-card') {
+                    const orderingScope = directSurface.closest<HTMLElement>('[data-task-surface-scope="true"]');
+                    const orderingRect = orderingScope?.getBoundingClientRect();
+                    const directRect = directSurface.getBoundingClientRect();
+                    if (orderingRect && orderingRect.height > directRect.height + 8) {
+                        desktopColumnGapTargetRef.current = {
+                            ownership: 'direct-ordering',
+                            validRect: {
+                                left: directRect.left,
+                                right: directRect.right,
+                                top: directRect.top,
+                                bottom: directRect.bottom,
+                            },
+                            preview: directPreview,
+                            over: {
+                                id: String(directCollision.id),
+                                data: { current: targetData },
+                            },
+                        };
+                    }
+                }
 
                 // Exact innermost ownership: an invalid child/source surface blocks
                 // its ancestors instead of silently redirecting the task elsewhere.

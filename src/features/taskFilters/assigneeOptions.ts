@@ -1,6 +1,8 @@
 import type { BoardMember, CollaborationMemberProfile, TaskNode, TaskTag, WorkspaceMember } from '../../types';
 import { getTaskAssignmentIds } from '../../utils/taskAssignments';
 
+const compareLabel = new Intl.Collator('zh-Hant').compare;
+
 export type TaskAssigneeFilterOption = {
   id: string;
   label: string;
@@ -50,7 +52,7 @@ export const createBoardAssigneeFilterOptions = (
   });
   selectedIds.forEach(addMissing);
   return Array.from(labels, ([id, label]) => ({ id, label }))
-    .sort((left, right) => left.label.localeCompare(right.label, 'zh-Hant'));
+    .sort((left, right) => compareLabel(left.label, right.label));
 };
 
 export const createTaskTagFilterOptions = (
@@ -65,5 +67,5 @@ export const createTaskTagFilterOptions = (
     (node.tagIds ?? []).forEach(id => { if (!labels.has(id)) labels.set(id, `標籤 ${id.slice(0, 8)}`); });
   });
   selectedIds.forEach(id => { if (!labels.has(id)) labels.set(id, `標籤 ${id.slice(0, 8)}`); });
-  return Array.from(labels, ([id, name]) => ({ id, name })).sort((left, right) => left.name.localeCompare(right.name, 'zh-Hant'));
+  return Array.from(labels, ([id, name]) => ({ id, name })).sort((left, right) => compareLabel(left.name, right.name));
 };

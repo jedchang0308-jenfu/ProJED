@@ -32,23 +32,22 @@ const normalizeDescription = (value: string | null | undefined): string | null =
   return trimmed ? trimmed : null;
 };
 
-const projectColumn = (
-  rows: readonly GoalProjectionInputRow[],
-  valueOf: (row: GoalProjectionInputRow) => string | null,
-): GoalOwnedCell<string>[] => {
-  const result: GoalOwnedCell<string>[] = rows.map(() => ({ kind: 'empty' }));
-  for (let index = 0; index < rows.length; index += 1) {
-    const value = valueOf(rows[index]);
-    if (!value || result[index].kind !== 'empty') continue;
-    let end = index + 1;
-    while (end < rows.length && rows[end].level > rows[index].level && !valueOf(rows[end])) end += 1;
-    const rowSpan = end - index;
-    result[index] = { kind: 'owner', value, rowSpan };
-    for (let coveredIndex = index + 1; coveredIndex < end; coveredIndex += 1) {
-      result[coveredIndex] = { kind: 'covered' };
+const createColumn = () => {
+  let owner: { kind: 'owner'; value: string; rowSpan: number } | undefined;
+  let ownerLevel = 0;
+  return (value: string | null, level: number): GoalOwnedCell<string> => {
+    if (value) {
+      ownerLevel = level;
+      owner = { kind: 'owner', value, rowSpan: 1 };
+      return owner;
     }
-  }
-  return result;
+    if (owner && level > ownerLevel) {
+      owner.rowSpan += 1;
+      return { kind: 'covered' };
+    }
+    owner = undefined;
+    return { kind: 'empty' };
+  };
 };
 
 /**
@@ -59,20 +58,20 @@ const projectColumn = (
 export const buildGoalSparseProjection = (
   inputRows: readonly GoalProjectionInputRow[],
 ): GoalSparseProjection => {
-  const rows = inputRows.map(row => ({
-    ...row,
-    description: normalizeDescription(row.description),
-    meeting: normalizeDescription(row.meeting),
-  }));
-  const descriptionCells = projectColumn(rows, row => normalizeDescription(row.description));
-  const meetingCells = projectColumn(rows, row => normalizeDescription(row.meeting));
+  const descriptionCell = createColumn();
+  const meetingCell = createColumn();
+  const rows = inputRows.map(row => {
+    const description = normalizeDescription(row.description);
+    const meeting = normalizeDescription(row.meeting);
+    return {
+      ...row, description, meeting,
+      descriptionCell: descriptionCell(description, row.level),
+      meetingCell: meetingCell(meeting, row.level),
+    };
+  });
   return {
-    rows: rows.map((row, index) => ({
-      ...row,
-      descriptionCell: descriptionCells[index],
-      meetingCell: meetingCells[index],
-    })),
-    hasDescriptionColumn: descriptionCells.some(cell => cell.kind === 'owner'),
-    hasMeetingColumn: meetingCells.some(cell => cell.kind === 'owner'),
+    rows,
+    hasDescriptionColumn: rows.some(row => Boolean(row.description)),
+    hasMeetingColumn: rows.some(row => Boolean(row.meeting)),
   };
 };

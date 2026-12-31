@@ -9,6 +9,8 @@ import type {
 import { verifyChange } from './pendingChange';
 import { canonicalizeJsonValue } from '../../utils/taskNotePersistence';
 import { HttpApiClient } from './httpApiClient';
+import { record, requiredData, requiredItems } from './adapterValues';
+import { boardPath, ref, workspacePath } from './resourcePath';
 
 export interface ProJetRecordActivityAdapter {
   listRecords(workspaceRef: string, boardRef: string, signal?: AbortSignal): Promise<EditableKnowledgeRecord[]>;
@@ -31,37 +33,12 @@ export interface ProJetRecordActivityAdapter {
   logAudit(entry: Omit<AuditLogEntry, 'id' | 'actorId' | 'createdAt'>, signal?: AbortSignal): Promise<void>;
 }
 
-const hasOwn = (value: object, key: PropertyKey): boolean => Object.prototype.hasOwnProperty.call(value, key);
 const ACTIVITY_EVENT_TYPES = new Set<string>([
   'task_created', 'task_assigned', 'task_collaborators_changed', 'task_status_changed',
   'task_moved', 'task_dates_changed', 'task_archived', 'task_collected', 'task_restored',
   'task_tags_changed', 'dependency_created', 'dependency_updated', 'dependency_deleted',
   'project_workspace_transferred',
 ]);
-
-function record(value: unknown, label: string): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`HTTP_API_INVALID_${label}`);
-  return value as Record<string, unknown>;
-}
-
-function data(value: unknown, label: string): unknown {
-  const envelope = record(value, `${label}_ENVELOPE`);
-  if (!hasOwn(envelope, 'data')) throw new Error(`HTTP_API_INVALID_${label}_DATA`);
-  return envelope.data;
-}
-
-function items(value: unknown, label: string): unknown[] {
-  const parsed = data(value, label);
-  if (!Array.isArray(parsed)) throw new Error(`HTTP_API_INVALID_${label}_DATA`);
-  return parsed;
-}
-
-function ref(value: string, label: string): string {
-  const hasControl = Array.from(value).some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127);
-  if (!value || value.trim() !== value || value === '.' || value === '..'
-      || value.includes('/') || value.includes('\\') || hasControl) throw new Error(`HTTP_API_INVALID_${label}`);
-  return encodeURIComponent(value);
-}
 
 function integer(value: unknown, label: string): number {
   if (!Number.isSafeInteger(value) || Number(value) < 0) throw new Error(`HTTP_API_INVALID_${label}`);
@@ -77,14 +54,6 @@ function optionalString(value: unknown, label: string, nullable = false): string
   if (nullable && value === null) return null;
   if (typeof value !== 'string') throw new Error(`HTTP_API_INVALID_${label}`);
   return value;
-}
-
-function jsonRecord(value: unknown, label: string): Record<string, unknown> {
-  return record(value, label);
-}
-
-function boardPath(workspaceRef: string, boardRef: string, suffix: string): string {
-  return `/api/v1/workspaces/${ref(workspaceRef, 'WORKSPACE_REF')}/boards/${ref(boardRef, 'BOARD_REF')}/${suffix}`;
 }
 
 function parseLink(value: unknown): RecordTaskLink {
@@ -117,7 +86,7 @@ export function parseHttpKnowledgeRecord(value: unknown): EditableKnowledgeRecor
       || typeof row.ragEnabled !== 'boolean' || !Array.isArray(row.taskLinks)) {
     throw new Error('HTTP_API_INVALID_RECORD_SHAPE');
   }
-  const metadata = row.metadata === undefined ? undefined : jsonRecord(row.metadata, 'RECORD_METADATA');
+  const metadata = row.metadata === undefined ? undefined : record(row.metadata, 'RECORD_METADATA');
   return {
     id: row.id as string,
     workspaceId: row.workspaceId as string,
@@ -158,7 +127,7 @@ function parseActivity(value: unknown): ActivityEvent {
     eventType: row.eventType as ActivityEvent['eventType'],
     entityTable: row.entityTable as string,
     entityId: optionalString(row.entityId, 'ACTIVITY_ENTITY_ID', true),
-    payload: jsonRecord(row.payload, 'ACTIVITY_PAYLOAD'),
+    payload: record(row.payload, 'ACTIVITY_PAYLOAD'),
     createdAt: integer(row.createdAt, 'ACTIVITY_CREATED_AT'),
   };
 }
@@ -181,37 +150,34 @@ function recordBody(input: KnowledgeRecordInput): Record<string, unknown> {
 }
 
 function activityPath(workspaceId: string, boardId?: string | null, suffix = 'activity'): string {
-  const workspace = `/api/v1/workspaces/${ref(workspaceId, 'WORKSPACE_REF')}`;
-  return boardId
-    ? `${workspace}/boards/${ref(boardId, 'BOARD_REF')}/${suffix}`
-    : `${workspace}/${suffix}`;
+  return boardId ? boardPath(workspaceId, boardId, suffix) : `${workspacePath(workspaceId)}/${suffix}`;
 }
 
 export function createHttpRecordActivityAdapter(client: HttpApiClient): ProJetRecordActivityAdapter {
   return {
     async listRecords(workspaceRef, boardRef, signal) {
       const response = await client.request<unknown>(boardPath(workspaceRef, boardRef, 'records'), { signal });
-      return items(response, 'RECORDS').map(parseHttpKnowledgeRecord);
+      return requiredItems(response, 'RECORDS').map(parseHttpKnowledgeRecord);
     },
     async listRecordsByTask(workspaceRef, boardRef, taskRef, options = {}, signal) {
       const query = options.includeArchived ? '?includeArchived=true' : '';
       const response = await client.request<unknown>(boardPath(
         workspaceRef, boardRef, `tasks/${ref(taskRef, 'TASK_REF')}/records${query}`,
       ), { signal });
-      return items(response, 'TASK_RECORDS').map(parseHttpKnowledgeRecord);
+      return requiredItems(response, 'TASK_RECORDS').map(parseHttpKnowledgeRecord);
     },
     async upsertRecord(workspaceRef, boardRef, input, signal) {
       const path = input.id === undefined
         ? boardPath(workspaceRef, boardRef, 'records')
         : boardPath(workspaceRef, boardRef, `records/${ref(input.id, 'RECORD_REF')}`);
       const body = recordBody(input);
-      const send = async () => parseHttpKnowledgeRecord(data(await client.request<unknown>(path, {
+      const send = async () => parseHttpKnowledgeRecord(requiredData(await client.request<unknown>(path, {
         method: input.id === undefined ? 'POST' : 'PUT', body, signal,
       }), 'RECORD_UPSERT'));
       if (!input.id) return send();
       return verifyChange(client, path, body, send, async () => {
         const response = await client.request<unknown>(boardPath(workspaceRef, boardRef, 'records'), {signal: AbortSignal.timeout(15000)});
-        const row = items(response, 'RECORDS').map(parseHttpKnowledgeRecord).find(record => record.id === input.id);
+        const row = requiredItems(response, 'RECORDS').map(parseHttpKnowledgeRecord).find(record => record.id === input.id);
         if (!row || row.workspaceId !== workspaceRef || row.boardId !== boardRef ||
             row.updatedBy !== client.getExpectedActor()?.accountId) throw Error('unconfirmed owner');
         const signature = (value: KnowledgeRecordInput) => JSON.stringify(canonicalizeJsonValue(recordBody({
@@ -250,7 +216,7 @@ export function createHttpRecordActivityAdapter(client: HttpApiClient): ProJetRe
       const response = await client.request<unknown>(`${activityPath(
         query.workspaceId, query.scope === 'board' ? query.boardId : null,
       )}?${params}`, { signal });
-      return items(response, 'ACTIVITY').map(parseActivity);
+      return requiredItems(response, 'ACTIVITY').map(parseActivity);
     },
     async logAudit(entry, signal) {
       await client.request<unknown>(activityPath(entry.workspaceId, entry.boardId, 'audit'), {

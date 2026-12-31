@@ -36,10 +36,11 @@ export function buildGoalTaskRows({
     }
   }
   const childrenOf = (primaryIds: readonly string[], parentPlacementId: string | null) => {
-    const primaryTasks = primaryIds.flatMap(id => {
+    const primaryTasks: TaskNode[] = [];
+    for (const id of primaryIds) {
       const task = nodes[id];
-      return task?.boardId === boardId && visibleTaskIds.has(id) ? [task] : [];
-    });
+      if (task?.boardId === boardId && visibleTaskIds.has(id)) primaryTasks.push(task);
+    }
     return buildTaskPlacementTreeRows({
       primaryTasks, trackingReferences: referencesByParent.get(parentPlacementId) ?? [], tasksById: nodes, parentPlacementId,
     });
@@ -55,11 +56,12 @@ export function buildGoalTaskRows({
     const rowId = reference?.id ?? task.id;
     const childIds = reference ? [] : parentNodesIndex[task.id] ?? [];
     const type = level === 0 ? 'list' : level === 1 ? 'card' : 'checklist';
+    const hasChildren = childIds.length > 0 || referencesByParent.has(placementId);
     rows.push({
       ...task, rowId, rowParentId, reference, type, row: rows.length, level,
-      hasChildren: childIds.length > 0 || referencesByParent.has(placementId),
+      hasChildren,
     });
-    if (childIds.length || referencesByParent.has(placementId)) {
+    if (hasChildren) {
       const children = childrenOf(childIds, placementId);
       for (let i = children.length - 1; i >= 0; i--) {
         pending.push({ placement: children[i], rowParentId: rowId, level: level + 1 });

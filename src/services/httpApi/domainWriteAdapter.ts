@@ -4,6 +4,8 @@ import type { Dependency, TaskNode, TaskTag, TaskNoteCompareAndSetResult, TaskNo
 import type { BoardTaskOrderCommand, BoardTaskOrderResult } from '../../features/taskCreation/boardTaskOrder';
 import { parseHttpDependency, parseHttpTag, parseHttpTask } from './domainReadAdapter';
 import { HttpApiClient, HttpApiError } from './httpApiClient';
+import { hasOwn, requiredEnvelopeData } from './adapterValues';
+import { boardPath, ref, workspacePath } from './resourcePath';
 import type { ScheduleCommand } from '../../../shared/dependencySchedule';
 import type { ScheduleGroupResult } from '../../features/dependencySchedule/recovery';
 
@@ -39,26 +41,6 @@ export interface ProJetDomainWriteAdapter {
     signal?: AbortSignal,
   ): Promise<Dependency>;
   deleteDependency(workspaceRef: string, boardRef: string, dependencyRef: string, signal?: AbortSignal): Promise<void>;
-}
-
-const hasOwn = (value: object, key: PropertyKey): boolean => Object.prototype.hasOwnProperty.call(value, key);
-
-function ref(value: string, label: string): string {
-  const hasControl = Array.from(value).some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127);
-  if (!value || value.trim() !== value || value === '.' || value === '..'
-      || value.includes('/') || value.includes('\\') || hasControl) throw new Error(`HTTP_API_INVALID_${label}`);
-  return encodeURIComponent(value);
-}
-
-function boardPath(workspaceRef: string, boardRef: string, suffix: string): string {
-  return `/api/v1/workspaces/${ref(workspaceRef, 'WORKSPACE_REF')}/boards/${ref(boardRef, 'BOARD_REF')}/${suffix}`;
-}
-
-function data(value: unknown, label: string): unknown {
-  if (!value || typeof value !== 'object' || Array.isArray(value) || !hasOwn(value, 'data')) {
-    throw new Error(`HTTP_API_INVALID_${label}_ENVELOPE`);
-  }
-  return (value as { data: unknown }).data;
 }
 
 function taskCreateBody(task: TaskNode): Record<string, unknown> {
@@ -145,7 +127,7 @@ export function createHttpDomainWriteAdapter(client: HttpApiClient): ProJetDomai
       client.request(method === 'POST' ? tasks : target, { method, body, signal }, (payload, requestId) =>
         confirmTask((payload as { data?: unknown } | null)?.data, workspace, board, id, body, requestId)),
     async () => {
-      const rows = data(await client.request(tasks, {signal: AbortSignal.timeout(15000)}), 'TASKS');
+      const rows = requiredEnvelopeData(await client.request(tasks, {signal: AbortSignal.timeout(15000)}), 'TASKS');
       if (!Array.isArray(rows)) throw Error('invalid tasks');
       const row = rows.find(task => task?.id === id || task?.storageId === id);
       return confirmTask(row, workspace, board, id, body, null);
@@ -153,7 +135,7 @@ export function createHttpDomainWriteAdapter(client: HttpApiClient): ProJetDomai
   };
   return {
     async commitDependencySchedule(workspaceRef, boardRef, command, readOnly = false, signal) {
-      const result = data(await client.request<unknown>(boardPath(workspaceRef, boardRef,
+      const result = requiredEnvelopeData(await client.request<unknown>(boardPath(workspaceRef, boardRef,
         readOnly ? 'tasks:schedule-status' : 'tasks:commit-schedule'), { method: 'POST', body: command, signal }), 'TASK_SCHEDULE') as ScheduleGroupResult;
       if (!result || !['applied', 'not-applied'].includes(result.status) || !Array.isArray(result.nodes)) throw new Error('HTTP_API_INVALID_TASK_SCHEDULE');
       return { status: result.status, nodes: result.nodes.map(parseHttpTask) };
@@ -162,7 +144,7 @@ export function createHttpDomainWriteAdapter(client: HttpApiClient): ProJetDomai
       const body = command.kind === 'create'
         ? {kind:command.kind,node:taskCreateBody(command.node),destination:command.destination,protectedTaskIds:command.protectedTaskIds,...(command.reopenParent === undefined ? {} : {reopenParent:command.reopenParent})}
         : {kind:command.kind,taskId:command.taskId,sourceParentId:command.sourceParentId,destination:command.destination,protectedTaskIds:command.protectedTaskIds};
-      const result = data(await client.request<unknown>(boardPath(command.workspaceId,command.boardId,'tasks:commit-order'), {method:'POST',body,signal}), 'TASK_ORDER') as BoardTaskOrderResult;
+      const result = requiredEnvelopeData(await client.request<unknown>(boardPath(command.workspaceId,command.boardId,'tasks:commit-order'), {method:'POST',body,signal}), 'TASK_ORDER') as BoardTaskOrderResult;
       const statuses = new Set(['todo','in_progress','delayed','completed','unsure','onhold']);
       if (!result || typeof result !== 'object' || typeof result.reopenedParent !== 'boolean' || !Array.isArray(result.nodes) || result.nodes.length === 0
           || result.nodes.some(node => !node || typeof node.id !== 'string' || !node.id || !(node.parentId === null || typeof node.parentId === 'string')
@@ -176,7 +158,7 @@ export function createHttpDomainWriteAdapter(client: HttpApiClient): ProJetDomai
         method:'POST',body:{expected,next},signal,
       }, (payload, requestId): TaskNoteCompareAndSetResult => {
         try {
-          const value = data(payload, 'TASK_NOTES') as TaskNoteCompareAndSetResult;
+          const value = requiredEnvelopeData(payload, 'TASK_NOTES') as TaskNoteCompareAndSetResult;
           if (!value || !['persisted','conflict'].includes(value.status) || !value.snapshot || !Array.isArray(value.snapshot.detailNotes)
               || !(value.snapshot.description === null || typeof value.snapshot.description === 'string') || !Number.isSafeInteger(value.snapshot.updatedAt)) {
             throw new Error('HTTP_API_INVALID_TASK_NOTES');
@@ -219,27 +201,27 @@ export function createHttpDomainWriteAdapter(client: HttpApiClient): ProJetDomai
       const response = await client.request<unknown>(boardPath(
         workspaceRef, boardRef, `tasks/${ref(taskRef, 'TASK_REF')}/tags`,
       ), { method: 'PUT', body: { tagIds: tagRefs }, signal });
-      return parseHttpTask(data(response, 'TASK_TAGS'));
+      return parseHttpTask(requiredEnvelopeData(response, 'TASK_TAGS'));
     },
     async createTag(workspaceRef, tag, signal) {
       const response = await client.request<unknown>(
-        `/api/v1/workspaces/${ref(workspaceRef, 'WORKSPACE_REF')}/tags`,
+        `${workspacePath(workspaceRef)}/tags`,
         { method: 'POST', body: { id: tag.id, name: tag.name, color: tag.color, order: tag.order }, signal },
       );
-      return parseHttpTag(data(response, 'TAG_CREATE'));
+      return parseHttpTag(requiredEnvelopeData(response, 'TAG_CREATE'));
     },
     async updateTag(workspaceRef, tagRef, updates, signal) {
       const body: Record<string, unknown> = {};
       for (const field of ['name', 'color', 'order'] as const) if (hasOwn(updates, field)) body[field] = updates[field];
       const response = await client.request<unknown>(
-        `/api/v1/workspaces/${ref(workspaceRef, 'WORKSPACE_REF')}/tags/${ref(tagRef, 'TAG_REF')}`,
+        `${workspacePath(workspaceRef)}/tags/${ref(tagRef, 'TAG_REF')}`,
         { method: 'PATCH', body, signal },
       );
-      return parseHttpTag(data(response, 'TAG_UPDATE'));
+      return parseHttpTag(requiredEnvelopeData(response, 'TAG_UPDATE'));
     },
     async deleteTag(workspaceRef, tagRef, signal) {
       await client.request<unknown>(
-        `/api/v1/workspaces/${ref(workspaceRef, 'WORKSPACE_REF')}/tags/${ref(tagRef, 'TAG_REF')}`,
+        `${workspacePath(workspaceRef)}/tags/${ref(tagRef, 'TAG_REF')}`,
         { method: 'DELETE', signal },
       );
     },
@@ -247,13 +229,13 @@ export function createHttpDomainWriteAdapter(client: HttpApiClient): ProJetDomai
       const response = await client.request<unknown>(boardPath(workspaceRef, boardRef, 'dependencies'), {
         method: 'POST', body: dependency, signal,
       });
-      return parseHttpDependency(data(response, 'DEPENDENCY_CREATE'));
+      return parseHttpDependency(requiredEnvelopeData(response, 'DEPENDENCY_CREATE'));
     },
     async setDependency(workspaceRef, boardRef, dependency, signal) {
       const response = await client.request<unknown>(boardPath(
         workspaceRef, boardRef, `dependencies/${ref(dependency.id, 'DEPENDENCY_REF')}`,
       ), { method: 'PUT', body: dependency, signal });
-      return parseHttpDependency(data(response, 'DEPENDENCY_SET'));
+      return parseHttpDependency(requiredEnvelopeData(response, 'DEPENDENCY_SET'));
     },
     async updateDependency(workspaceRef, boardRef, dependencyRef, updates, signal) {
       const body = { ...updates };
@@ -261,7 +243,7 @@ export function createHttpDomainWriteAdapter(client: HttpApiClient): ProJetDomai
       const response = await client.request<unknown>(boardPath(
         workspaceRef, boardRef, `dependencies/${ref(dependencyRef, 'DEPENDENCY_REF')}`,
       ), { method: 'PATCH', body, signal });
-      return parseHttpDependency(data(response, 'DEPENDENCY_UPDATE'));
+      return parseHttpDependency(requiredEnvelopeData(response, 'DEPENDENCY_UPDATE'));
     },
     async deleteDependency(workspaceRef, boardRef, dependencyRef, signal) {
       await client.request<unknown>(boardPath(

@@ -12,11 +12,8 @@ import type {
 } from '../../features/taskTracking/types';
 import { parseHttpTask } from './domainReadAdapter';
 import { HttpApiClient, HttpApiError } from './httpApiClient';
-
-function record(value: unknown, label: string): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`HTTP_API_INVALID_${label}`);
-  return value as Record<string, unknown>;
-}
+import { numberValue, record } from './adapterValues';
+import { ref } from './resourcePath';
 
 function data(value: unknown, label: string): unknown {
   return record(value, `${label}_ENVELOPE`).data;
@@ -31,20 +28,6 @@ function arrayData(value: unknown, label: string): unknown[] {
 function stringValue(value: unknown, label: string): string {
   if (typeof value !== 'string' || !value) throw new Error(`HTTP_API_INVALID_${label}`);
   return value;
-}
-
-function numberValue(value: unknown, label: string): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(`HTTP_API_INVALID_${label}`);
-  return value;
-}
-
-function ref(value: string): string {
-  const control = Array.from(value).some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127);
-  if (!value || value.trim() !== value || value === '.' || value === '..'
-      || value.includes('/') || value.includes('\\') || control) {
-    throw new Error('HTTP_API_INVALID_TRACKING_REF');
-  }
-  return encodeURIComponent(value);
 }
 
 function parseReference(value: unknown): TaskTrackingReference {
@@ -96,8 +79,10 @@ function parseStaged(value: unknown): StagedTaskTrackingReference {
   };
 }
 
+const trackingRef = (value: string) => ref(value, 'TRACKING_REF');
+
 function trackingPath(workspaceId: string, suffix = ''): string {
-  return `/api/v1/workspaces/${ref(workspaceId)}/tracking-references${suffix}`;
+  return `/api/v1/workspaces/${trackingRef(workspaceId)}/tracking-references${suffix}`;
 }
 
 function operationBody(input: TrackingReferenceMutation, expectedSubtreeIds?: string[]) {
@@ -190,7 +175,7 @@ export function createHttpTaskTrackingAdapter(client: HttpApiClient): TrackingRe
       try {
         const current = await service.listByWorkspace(workspaceId);
         const subtree = getReferenceSubtree(current, input.sourcePlacementId).map(item => item.id);
-        const response = await client.request<unknown>(trackingPath(workspaceId, `/${ref(input.sourcePlacementId)}/move`), {
+        const response = await client.request<unknown>(trackingPath(workspaceId, `/${trackingRef(input.sourcePlacementId)}/move`), {
           method: 'POST', body: operationBody(input, subtree.length ? subtree : [input.sourcePlacementId]),
         });
         return parseReference(data(response, 'TRACKING_MOVE'));
@@ -203,7 +188,7 @@ export function createHttpTaskTrackingAdapter(client: HttpApiClient): TrackingRe
       try {
         const current = await service.listByWorkspace(workspaceId);
         const subtree = getReferenceSubtree(current, input.sourcePlacementId).map(item => item.id);
-        const response = await client.request<unknown>(trackingPath(workspaceId, `/${ref(input.sourcePlacementId)}/stage`), {
+        const response = await client.request<unknown>(trackingPath(workspaceId, `/${trackingRef(input.sourcePlacementId)}/stage`), {
           method: 'POST', body: operationBody(input, subtree.length ? subtree : [input.sourcePlacementId]),
         });
         return parseStaged(data(response, 'TRACKING_STAGE'));
@@ -214,7 +199,7 @@ export function createHttpTaskTrackingAdapter(client: HttpApiClient): TrackingRe
 
     async placeStaged(workspaceId, input: PlaceStagedTrackingReferenceInput) {
       try {
-        const response = await client.request<unknown>(trackingPath(workspaceId, `/${ref(input.sourcePlacementId)}/place-staged`), {
+        const response = await client.request<unknown>(trackingPath(workspaceId, `/${trackingRef(input.sourcePlacementId)}/place-staged`), {
           method: 'POST', body: operationBody(input),
         });
         return parseReference(data(response, 'TRACKING_PLACE_STAGED'));
@@ -227,7 +212,7 @@ export function createHttpTaskTrackingAdapter(client: HttpApiClient): TrackingRe
       try {
         const current = await service.listByWorkspace(workspaceId);
         const subtree = getReferenceSubtree(current, input.sourcePlacementId).map(item => item.id);
-        await client.request<unknown>(trackingPath(workspaceId, `/${ref(input.sourcePlacementId)}/remove`), {
+        await client.request<unknown>(trackingPath(workspaceId, `/${trackingRef(input.sourcePlacementId)}/remove`), {
           method: 'POST', body: operationBody(input, subtree.length ? subtree : [input.sourcePlacementId]),
         });
       } catch (error) {
@@ -237,7 +222,7 @@ export function createHttpTaskTrackingAdapter(client: HttpApiClient): TrackingRe
 
     async restore(workspaceId, input: TrackingReferenceMutation) {
       try {
-        const response = await client.request<unknown>(trackingPath(workspaceId, `/${ref(input.sourcePlacementId)}/restore`), {
+        const response = await client.request<unknown>(trackingPath(workspaceId, `/${trackingRef(input.sourcePlacementId)}/restore`), {
           method: 'POST', body: operationBody(input),
         });
         return parseReference(data(response, 'TRACKING_RESTORE'));
