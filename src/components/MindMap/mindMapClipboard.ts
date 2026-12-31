@@ -72,12 +72,12 @@ export const createMindMapCopyClipboard = (
   dependencies: readonly Dependency[],
   createdAt = Date.now(),
 ): MindMapCopyClipboard => {
-  const forestIds = new Set(collectMindMapForestTaskIds(rootIds, nodes));
   const snapshotNodes = Object.fromEntries(
-    [...forestIds].map(id => [id, cloneSnapshotNode(nodes[id])]),
+    collectSourceForest(rootIds, nodes).map(({ id }) => [id, cloneSnapshotNode(nodes[id])]),
   );
+  const inSnapshot = (id: string) => Object.prototype.hasOwnProperty.call(snapshotNodes, id);
   const snapshotDependencies = dependencies
-    .filter(dependency => forestIds.has(dependency.fromId) && forestIds.has(dependency.toId))
+    .filter(dependency => inSnapshot(dependency.fromId) && inSnapshot(dependency.toId))
     .map(dependency => ({ ...dependency }));
   return Object.freeze({
     mode: 'copy' as const,
@@ -111,12 +111,6 @@ export type MindMapCutPastePlan = Readonly<{
   sideBefore: Readonly<Record<string, MindMapDirection | null>>;
   sideAfter: Readonly<Record<string, MindMapDirection | null>>;
 }>;
-
-const getSiblings = (nodes: Readonly<Record<string, TaskNode>>, boardId: string, parentId: string | null) => (
-  Object.values(nodes)
-    .filter(node => node.boardId === boardId && !node.isArchived && (node.parentId || null) === parentId)
-    .sort((left, right) => left.order - right.order || left.id.localeCompare(right.id))
-);
 
 type MindMapCutPastePlacement = 'after' | 'under';
 
@@ -233,8 +227,11 @@ const planMindMapCopyPaste = (
   const anchor = input.currentNodes[input.anchorTaskId];
   if (!anchor || anchor.isArchived || anchor.boardId !== input.clipboard.boardId) throw new Error('貼上目標已失效。');
   const destinationParentId = placement === 'under' ? anchor.id : anchor.parentId || null;
-  const siblings = getSiblings(input.currentNodes, input.clipboard.boardId, destinationParentId);
-  const anchorIndex = siblings.findIndex(node => node.id === anchor.id);
+  const siblings = Object.values(input.currentNodes).filter(node =>
+    node.boardId === input.clipboard.boardId && !node.isArchived && (node.parentId || null) === destinationParentId);
+  const anchorIndex = placement === 'under' ? -1 : siblings
+    .sort((left, right) => left.order - right.order || left.id.localeCompare(right.id))
+    .findIndex(node => node.id === anchor.id);
   if (placement === 'after' && anchorIndex < 0) throw new Error('貼上錨點不在目的層級。');
   const firstRootOrder = placement === 'under'
     ? siblings.reduce((maxOrder, node) => Math.max(maxOrder, node.order), -1) + 1

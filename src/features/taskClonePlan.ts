@@ -61,19 +61,8 @@ export const buildTaskTreeClonePlan = (input: BuildTaskTreeClonePlanInput): Task
   const idMap = new Map(sourceForest.map(node => [node.id, input.createTaskId()]));
   if (new Set(idMap.values()).size !== idMap.size) throw new Error('複製計畫產生重複任務識別碼。');
   const rootSet = new Set(sourceRootIds);
-  const normalizedChildOrderById = new Map<string, number>();
-  const childrenByParent = new Map<string, TaskNode[]>();
-  sourceForest.forEach(node => {
-    if (!node.parentId || rootSet.has(node.id)) return;
-    const siblings = childrenByParent.get(node.parentId) || [];
-    siblings.push(node);
-    childrenByParent.set(node.parentId, siblings);
-  });
-  childrenByParent.forEach(siblings => {
-    siblings
-      .sort((left, right) => left.order - right.order || left.id.localeCompare(right.id))
-      .forEach((node, index) => normalizedChildOrderById.set(node.id, index));
-  });
+  // The forest is in depth-first sibling order. Explicit roots get their own orders.
+  const nextOrderByParent = new Map<string, number>();
 
   const nodes = sourceForest.map(source => {
     const id = idMap.get(source.id);
@@ -84,6 +73,8 @@ export const buildTaskTreeClonePlan = (input: BuildTaskTreeClonePlanInput): Task
       : source.parentId
         ? idMap.get(source.parentId) || null
         : null;
+    const childOrder = source.parentId ? nextOrderByParent.get(source.parentId) ?? 0 : 0;
+    if (!isRoot && source.parentId) nextOrderByParent.set(source.parentId, childOrder + 1);
     const rootOrder = input.rootOrders[source.id];
     if (isRoot && !Number.isSafeInteger(rootOrder)) throw new Error('貼上根任務排序必須是安全整數。');
     return {
@@ -96,7 +87,7 @@ export const buildTaskTreeClonePlan = (input: BuildTaskTreeClonePlanInput): Task
       assigneeIds: source.assigneeIds ? [...source.assigneeIds] : undefined,
       collaboratorIds: source.collaboratorIds ? [...source.collaboratorIds] : undefined,
       tagIds: source.tagIds ? [...source.tagIds] : undefined,
-      order: isRoot ? rootOrder : normalizedChildOrderById.get(source.id) ?? 0,
+      order: isRoot ? rootOrder : childOrder,
       createdAt: input.now,
       updatedAt: input.now,
       isArchived: false,

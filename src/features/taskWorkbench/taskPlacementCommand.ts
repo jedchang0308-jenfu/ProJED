@@ -113,11 +113,6 @@ export const getTaskSubtreeIds = (
     children.push(node);
     childrenByParent.set(node.parentId, children);
   });
-  childrenByParent.forEach(children => children.sort((left, right) => {
-    const orderDifference = (left.order ?? 0) - (right.order ?? 0);
-    return orderDifference !== 0 ? orderDifference : left.id.localeCompare(right.id);
-  }));
-
   const orderedIds: string[] = [];
   const visited = new Set<string>();
   const pending = [rootTaskId];
@@ -128,6 +123,7 @@ export const getTaskSubtreeIds = (
     orderedIds.push(nodeId);
     const children = childrenByParent.get(nodeId);
     if (children) {
+      children.sort(compareScopeNodes);
       for (let i = children.length - 1; i >= 0; i--) pending.push(children[i].id);
     }
   }
@@ -163,9 +159,10 @@ const assertDestinationIntent = (
   }
 };
 
-export const assertMoveTaskSubtreeCommand = (
+const validateMove = (
   command: MoveTaskSubtreeCommand,
   nodesRecord: Record<string, TaskNode>,
+  canonical?: string[],
 ) => {
   if (command.commandVersion !== 2) throw new Error('Unsupported task placement command version.');
   if (!command.operationId.trim()) throw new Error('Task placement operation id is required.');
@@ -177,7 +174,7 @@ export const assertMoveTaskSubtreeCommand = (
   if (command.source.kind === command.destination.ownership.kind) {
     throw new Error('Task placement command must cross the unplaced ownership boundary.');
   }
-  const actualSubtreeIds = getTaskSubtreeIds(command.rootTaskId, nodesRecord);
+  const actualSubtreeIds = canonical ?? getTaskSubtreeIds(command.rootTaskId, nodesRecord);
   if (actualSubtreeIds.length > MAX_TASKS_PER_PLACEMENT) {
     throw new TaskPlacementValidationError('TASK_PLACEMENT_LIMIT_EXCEEDED', `Task placement supports at most ${MAX_TASKS_PER_PLACEMENT} tasks at a time.`);
   }
@@ -187,6 +184,9 @@ export const assertMoveTaskSubtreeCommand = (
   }
   assertDestinationIntent(command.destination, nodesRecord, new Set(actualSubtreeIds));
 };
+
+export const assertMoveTaskSubtreeCommand = (command: MoveTaskSubtreeCommand, nodes: Record<string, TaskNode>) =>
+  validateMove(command, nodes);
 
 export const buildMoveTaskSubtreeCommand = ({
   rootTaskId,
@@ -215,14 +215,16 @@ export const buildMoveTaskSubtreeCommand = ({
     },
     clientPlatform,
   };
-  assertMoveTaskSubtreeCommand(command, nodesRecord);
+  validateMove(command, nodesRecord, command.expectedSubtreeIds);
   return command;
 };
 
-const sortScopeNodes = (nodes: TaskNode[]) => [...nodes].sort((left, right) => {
+const compareScopeNodes = (left: TaskNode, right: TaskNode) => {
   const orderDifference = (left.order ?? 0) - (right.order ?? 0);
   return orderDifference !== 0 ? orderDifference : left.id.localeCompare(right.id);
-});
+};
+
+const sortScopeNodes = (nodes: TaskNode[]) => nodes.sort(compareScopeNodes);
 
 const getDestinationInsertionIndex = (
   destinationSiblings: TaskNode[],
@@ -247,16 +249,20 @@ export const projectMoveTaskSubtreeCommand = (
     ownership: command.destination.ownership,
     parentId: command.destination.parentId,
   };
-  const sourceSiblings = sortScopeNodes(Object.values(nodesRecord).filter(node =>
-    node && !node.isArchived && !subtreeIds.has(node.id) && taskBelongsToPlacementScope(node, sourceScope)));
-  const destinationSiblings = sortScopeNodes(Object.values(nodesRecord).filter(node =>
-    node && !node.isArchived && !subtreeIds.has(node.id) && taskBelongsToPlacementScope(node, destinationScope)));
-  const insertionIndex = getDestinationInsertionIndex(destinationSiblings, command.destination);
-  const destinationOrder = [...destinationSiblings];
-  destinationOrder.splice(insertionIndex, 0, rootBefore);
+  const sourceSiblings: TaskNode[] = [];
+  const destinationOrder: TaskNode[] = [];
+  for (const node of Object.values(nodesRecord)) {
+    if (!node || node.isArchived || subtreeIds.has(node.id)) continue;
+    if (taskBelongsToPlacementScope(node, sourceScope)) sourceSiblings.push(node);
+    else if (taskBelongsToPlacementScope(node, destinationScope)) destinationOrder.push(node);
+  }
+  sortScopeNodes(sourceSiblings);
+  sortScopeNodes(destinationOrder);
+  const rootOrder = getDestinationInsertionIndex(destinationOrder, command.destination);
+  destinationOrder.splice(rootOrder, 0, rootBefore);
   const canonicalById = new Map<string, TaskPlacementCanonicalNode>();
 
-  sourceSiblings.forEach((node, order) => canonicalById.set(node.id, {
+  const setSibling = (node: TaskNode, order: number) => canonicalById.set(node.id, {
     id: node.id,
     workspaceId: node.workspaceId,
     boardId: node.boardId,
@@ -265,9 +271,9 @@ export const projectMoveTaskSubtreeCommand = (
     nodeType: node.nodeType || 'task',
     kanbanStageId: node.kanbanStageId,
     updatedAt: now,
-  }));
+  });
+  sourceSiblings.forEach((node, order) => setSibling(node, order));
 
-  const rootOrder = destinationOrder.findIndex(node => node.id === command.rootTaskId);
   command.expectedSubtreeIds.forEach((nodeId) => {
     const node = nodesRecord[nodeId];
     const isRoot = nodeId === command.rootTaskId;
@@ -288,16 +294,7 @@ export const projectMoveTaskSubtreeCommand = (
 
   destinationOrder.forEach((node, order) => {
     if (node.id === command.rootTaskId) return;
-    canonicalById.set(node.id, {
-      id: node.id,
-      workspaceId: node.workspaceId,
-      boardId: node.boardId,
-      parentId: normalizeParentId(node.parentId),
-      order,
-      nodeType: node.nodeType || 'task',
-      kanbanStageId: node.kanbanStageId,
-      updatedAt: now,
-    });
+    setSibling(node, order);
   });
 
   return {

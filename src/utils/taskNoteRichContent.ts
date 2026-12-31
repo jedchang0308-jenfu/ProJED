@@ -223,15 +223,11 @@ export const taskNoteRichContentToMarkdown = (richContent: TaskDetailNoteRichCon
 };
 
 export const taskNoteToPlainText = (note: Pick<TaskDetailNote, 'content' | 'richContent'>): string => {
-  if (!isTaskNoteRichContent(note.richContent)) return note.content;
-  const projection = taskNoteRichContentToPlainText(note.richContent);
-  return projection || note.content;
+  return note.richContent && taskNoteRichContentToPlainText(note.richContent) || note.content;
 };
 
 export const taskNoteToAiMarkdown = (note: Pick<TaskDetailNote, 'content' | 'richContent'>): string => {
-  if (!isTaskNoteRichContent(note.richContent)) return note.content.trim();
-  const projection = taskNoteRichContentToMarkdown(note.richContent);
-  return projection || note.content.trim();
+  return note.richContent && taskNoteRichContentToMarkdown(note.richContent) || note.content.trim();
 };
 
 export const TASK_PURPOSE_NOTE_ID = 'note_default' as const;
