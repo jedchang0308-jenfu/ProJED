@@ -1,6 +1,6 @@
 # SPEC-041: PWA 更新通知與快取恢復
 
-狀態: DEV-041 Historical Production Release Deployed / DEV-096 Implemented Local Baseline / DEV-097 RD Implemented / Local Automated QA PASS / Independent QC PASS / Physical Device Supplemental Not Verified / Not Released
+歷史交付紀錄（當時版本）: DEV-041 Historical Production Release Deployed / DEV-096 Implemented Local Baseline / DEV-097 RD Implemented / Local Automated QA PASS / Independent QC PASS / Physical Device Supplemental Not Verified / Not Released
 關聯 DEV: DEV-041 / DEV-096 / DEV-097
 關聯 ADR: ADR-047 PWA每分頁重新載入隔離與Workbox effect ownership
 節點類型: 交付點
@@ -12,11 +12,12 @@
 
 ## DEV-141 新版先通知，由使用者手動更新
 
+一般更新、提醒及計數見 [通知中心](SPEC-152-notification-center.md#updates)。本節維護舊安裝、跨版本檢查與恢復。
+
 ### DEV-152 本人決定套用時機
 
-[通知中心版本更新契約](SPEC-152-notification-center.md#updates)取代下列自動切版與收起後不再計數的條款。新建置的穩定入口只在全新安裝或本頁持有有效、有期限的手動切版保留時採用新版。#196 的一次性工具列切版及既有裝置記號不再覆寫本頁固定版本，已採用版本仍保留。保留原版本、明確重試、過期版本另行確認與快取復原。既有舊程式可能仍按舊規則運作。
+以下舊文中的自動切版及收起後取消計數已被取代。新建置的穩定入口只在全新安裝或本頁持有有效、有期限的手動切版保留時採用新版。#196 的一次性工具列切版及既有裝置記號不再覆寫本頁固定版本，已採用版本仍保留。保留原版本、明確重試、過期版本另行確認與快取復原。既有舊程式可能仍按舊規則運作。
 
-- 主站與 Quick 可檢查、準備新版，不再啟動或參與自動切版。先繼續工作、先前已收起、正在套用及失敗待重試時，有效目標仍計一件。程式與頁面版本一致且成功啟動才解除，其他分頁獨立。
 - 使用者明確操作後仍核對目標、維護停寫、本頁草稿與同步狀態。正常更新不得代替本人提交草稿，退回安全狀態後須重新點擊。保留 worker 精確版本、交易鎖、重新載入位置與防重送。
 - 使用 `verify:dev-141-safe-auto-update` 保留歷史協定相容案例及新程式的手動更新斷言。`verify:dev-141-safe-auto-update-browser` 驗證兩個實際建置在恢復連線及安全狀態後仍無自動導航，分別點擊才更新。另以 `verify:dev-141-manual-update` 覆蓋三版及原版失效情境。
 
@@ -46,7 +47,7 @@
 
 若正在輸入、錄音、保存或同步而無法確認資料已安全保存，保持原頁並顯示原因；由使用者完成保存後再次按「更新」。若目標已變更，重新顯示新目標並要求確認。離線、資產不可用或其他失敗不得假報成功；留在 App 內提供重試，不將異常操作變成常規更新前提。
 
-2026-11-19 實機案例已確認：舊 canonical manifest 快取修復到達手機後，原生改名仍曾等待「檢查新名稱」確認；只停止 WebAPK 外層時，Chrome 宿主執行頁仍可能存在。該手機最後已讀回「ProJED-建待辦」、versionCode 3、standalone、Succeeded。這是安裝資訊遷移的實機證據，不替代一般功能更新的 A01–A08 驗證，也不表示網站可以跳過 Chrome 的原生確認。來源：[實機紀錄](../../output/android-diagnostics/verification-summary.md)（本機產物）、[Chrome 名稱／圖示確認邏輯](https://chromium.googlesource.com/chromium/src/+/main/chrome/android/java/src/org/chromium/chrome/browser/webapps/WebApkUpdateManager.java)。
+2026-11-19 實機案例已確認：舊 canonical manifest 快取修復到達手機後，原生改名仍曾等待「檢查新名稱」確認；只停止 WebAPK 外層時，Chrome 宿主執行頁仍可能存在。該手機最後已讀回「ProJED-建待辦」、versionCode 3、standalone、Succeeded。這是安裝資訊遷移的實機證據，不替代一般功能更新的 A01–A08 驗證，也不表示網站可以跳過 Chrome 的原生確認。來源：實機紀錄（當時本機路徑 `../../output/android-diagnostics/verification-summary.md`）（本機產物）、[Chrome 名稱／圖示確認邏輯](https://chromium.googlesource.com/chromium/src/+/main/chrome/android/java/src/org/chromium/chrome/browser/webapps/WebApkUpdateManager.java)。
 
 ### 需求與適用範圍
 

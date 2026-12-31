@@ -135,7 +135,7 @@ npm.cmd run create:dev-139:analysis-job-update -- --paired-web=web.json --baseli
 
 ## DEV-139／DEV-143 · 看板與 Quick 持續登入（2026-12-13）
 
-**P1 · PROJED/DEV-139 ＋ PROJED/DEV-143**　來源 ID [`JENFU/DEV-015#six-app-health`](../../../../Jenfu-Platform/ai-doc/specs/DEV-015-portal-login-performance-and-pdm-publication.md#six-app-health)。依[共用量測與成長測試](../../../../Jenfu-Platform/ai-doc/specs/DEV-015-portal-login-performance-and-pdm-publication.md#health-measurement)回填本站版本、樣本、失敗及未驗範圍。沿[相容、回復與退役條件](../../../../Jenfu-Platform/ai-doc/specs/DEV-015-portal-login-performance-and-pdm-publication.md#health-retirement)獨立交付。本節為新一輪開發契約。
+**P1 · PROJED/DEV-139 ＋ PROJED/DEV-143**　來源 ID [`JENFU/DEV-015#six-app-health`](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-015-portal-login-performance-and-pdm-publication.md#six-app-health)。依[共用量測與成長測試](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-015-portal-login-performance-and-pdm-publication.md#health-measurement)回填本站版本、樣本、失敗及未驗範圍。沿[相容、回復與退役條件](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-015-portal-login-performance-and-pdm-publication.md#health-retirement)獨立交付。本節為新一輪開發契約。
 
 **接手基線。** 先比對 [#103](https://github.com/jedchang0308-jenfu/ProJED/pull/103) 合併來源 `ac8b4129` 與 [DEV-143 裝置契約](SPEC-143-projed-remembered-device-session.md#device-health-20261213)。正式 `projed-prod-dev143-20261213-r2` 已採用 0061。不要從較舊的 90 日規則重新開發。先分開量測主站開啟到首個看板可操作、Quick 開啟到可輸入、Calendar 既有回訪。保留原 503 首敗的兩個責任來源。
 
@@ -243,8 +243,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File qa/dev-139/s3/verify-iso
 
 | 首敗位置 | 修法與責任 |
 | --- | --- |
-| 11 次 · `orgmaster_contract.v_projed_application_administrators_v1` | ProJED 呼叫時已指定本人、App，且有員工條件時一併比對。由 OrgMaster 在資料源限縮到該人；若另版 reader，ProJED 改用相容介面並比對管理員／非管理員、任期與歧義結果。[OrgMaster DEV-070 查詢契約](../../../../OrgMaster/ai-doc/specs/DEV-070-platform-super-admin-authority-contract.md#projed-admin-timeout) · [消費位置](../../server/applicationAdministration.ts) |
-| 1 次 · `platform_contract.read_projed_principal_state_v1` | Platform 分解准入關係與身分撤銷狀態的成本，ProJED 保留既有 issuer、subject、Principal、撤銷世代核對。[Platform DEV-007 修復與相容條件](../../../../Jenfu-Platform/ai-doc/specs/DEV-007-projed-onboarding.md#projed-principal-timeout) · [消費位置](../../server/platformPrincipalState.ts) |
+| 11 次 · `orgmaster_contract.v_projed_application_administrators_v1` | ProJED 呼叫時已指定本人、App，且有員工條件時一併比對。由 OrgMaster 在資料源限縮到該人；若另版 reader，ProJED 改用相容介面並比對管理員／非管理員、任期與歧義結果。[OrgMaster DEV-070 查詢契約](https://github.com/jedchang0308-jenfu/OrgMaster/blob/master/ai-doc/specs/DEV-070-platform-super-admin-authority-contract.md#projed-admin-timeout) · [消費位置](../../server/applicationAdministration.ts) |
+| 1 次 · `platform_contract.read_projed_principal_state_v1` | Platform 分解准入關係與身分撤銷狀態的成本，ProJED 保留既有 issuer、subject、Principal、撤銷世代核對。[Platform DEV-007 修復與相容條件](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/DEV-007-projed-onboarding.md#projed-principal-timeout) · [消費位置](../../server/platformPrincipalState.ts) |
 | 登入後 `/api/v1/scope-revisions` | 14:19:45 前 953 筆中 31 筆失敗，其後 109 筆中 0 筆失敗。獨立檢查 ProJED 的版本查詢，用實際 actor 與代表性看板數檢視 `resource_revisions`、關聯、排序及逐列權限判斷。依計畫先收窄到可見範圍或補對應索引，維持原 RLS、版本順序及隔離。此組樣本不能證明登入回呼已恢復。[版本讀取](../../server/collaborationRead.ts) |
 
 **隔離驗收。** 用候選的 ProJED 與上述兩個 reader，在相同資料、負載及現行 timeout 重播。用有看板權限的一般成員、應用管理員分別從 Platform 進 Main，完成回呼、讀本人 session、打開第一個看板並讀出正確的 scope revisions；共用登入讀取的 Quick 亦驗回原入口。比對同人在改前後的帳號、看板集合、角色及修訂值。無 App 資格、已撤權或已到期者沿原規則拒絕；有 App 資格但無該看板權的人不可讀其內容或修訂。必要身分來源不可用時不建立可用 session。
@@ -2701,4 +2701,4 @@ Dispatch增加真正唯讀的exact-payload readback RPC；unknown COMMIT不重�
 
 ## 收到的邀請（0065、0066）
 
-主站 POST /api/v1/invites:inbox 由綁定的目前工作階段與有效信箱篩選。join、lookup、decline 只接受本站邀請 id，使用同一收件者、撤權、期限與外部資格檢查。清單不傳權杖、信箱或看板內容。新內部邀請附建立時的標題，外部先顯示邀請者與角色。接受後走原權限更新，不自行增權。連結接受仍驗證原始憑證。婉拒使用 revoked 終態，外部通知失敗可按同一 id 重送 withdraw。重生連結不改站內邀請。狀態取決於唯一邀請與 OrgMaster，設定中心的系統通知顯示摘要與數量，原公告不變。點開通知後才取信件，可接受或婉拒。邀請附言為選填純文字（最多 500 個 UTF-16 單位），僅受邀身分可透過有效邀請讀取，不寫入 URL 或 OrgMaster 通知。連結先顯示邀請再由收件者確認；重發連結不更新原信。不寫已讀紀錄，帳號選單不變。有信時在帳號與 AI 組合旁顯示獨立信封，共用同一份摘要及讀信視窗。原 status 只查狀態，letter 另驗證連結。AI 不參與。
+主站 POST /api/v1/invites:inbox 由綁定的目前工作階段與有效信箱篩選。join、lookup、decline 只接受本站邀請 id，使用同一收件者、撤權、期限與外部資格檢查。清單不傳權杖、信箱或看板內容。新內部邀請附建立時的標題，外部先顯示邀請者與角色。接受後走原權限更新，不自行增權。連結接受仍驗證原始憑證。婉拒使用 revoked 終態，外部通知失敗可按同一 id 重送 withdraw。重生連結不改站內邀請。狀態取決於唯一邀請與 OrgMaster，提醒、數量與操作入口見[通知中心的邀請規格](SPEC-152-notification-center.md#invitations)。點開通知後才取信件，可接受或婉拒。邀請附言為選填純文字（最多 500 個 UTF-16 單位），僅受邀身分可透過有效邀請讀取，不寫入 URL 或 OrgMaster 通知。連結先顯示邀請再由收件者確認；重發連結不更新原信。不寫已讀紀錄，帳號選單不變。原 status 只查狀態，letter 另驗證連結。AI 不參與。
