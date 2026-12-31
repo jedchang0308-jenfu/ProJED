@@ -86,30 +86,28 @@ export const extractTaskRecordSnippets = (
 ): TaskKnowledgeSnippet[] => {
   const maxSnippets = options.maxSnippets ?? 3;
   const maxLength = options.maxLength ?? 260;
-  const headingSnippets = extractHeadingSnippets(content, nodeId, maxSnippets, maxLength);
+  const hasMentions = content.includes('@[');
+  const headingSnippets = hasMentions ? extractHeadingSnippets(content, nodeId, maxSnippets, maxLength) : [];
   if (headingSnippets.length > 0) return headingSnippets;
 
-  const paragraphs = content
-    .replace(/\r\n?/g, '\n')
-    .split(/\n\s*\n/)
-    .map(paragraph => paragraph.trim())
-    .filter(Boolean);
   const snippets: TaskKnowledgeSnippet[] = [];
   const seen = new Set<string>();
-
-  paragraphs.forEach((paragraph, index) => {
-    if (snippets.length >= maxSnippets) return;
-    if (!paragraphHasTaskMention(paragraph, nodeId)) return;
-
+  let index = -1;
+  for (const part of hasMentions ? content.replace(/\r\n?/g, '\n').split(/\n\s*\n/) : []) {
+    if (snippets.length >= maxSnippets) break;
+    const paragraph = part.trim();
+    if (!paragraph) continue;
+    index++;
+    if (!paragraphHasTaskMention(paragraph, nodeId)) continue;
     const text = truncateText(normalizePreviewText(renderRecordContentAsPlainText(paragraph)), maxLength);
-    if (!text || seen.has(text)) return;
+    if (!text || seen.has(text)) continue;
     seen.add(text);
     snippets.push({
       id: `mention-${index}`,
       text,
       kind: 'mention',
     });
-  });
+  }
 
   if (snippets.length > 0) return snippets;
 

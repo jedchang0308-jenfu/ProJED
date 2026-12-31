@@ -28,6 +28,7 @@ export const taskDetailsFieldEqual = (
   left: unknown,
   right: unknown,
 ): boolean => {
+  if (Object.is(left, right)) return true;
   if (key === 'assigneeIds') {
     // The first primary assignee is also persisted as legacy assigneeId.
     return arePersistedValuesEqual(left ?? [], right ?? []);

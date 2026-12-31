@@ -117,7 +117,7 @@ export const parseMeetingTaskQuickNotesMetadata = (
   if (!isObject(raw) || raw.schemaVersion !== MEETING_TASK_QUICK_NOTES_SCHEMA_VERSION || !Array.isArray(raw.entries)) {
     return { status: 'invalid', namespace: null, message: 'meetingTaskQuickNotes schema 不可辨識。' };
   }
-  const entries = raw.entries.filter(isValidEntry).map(cloneEntry);
+  const entries = raw.entries.filter(isValidEntry);
   if (entries.length !== raw.entries.length) {
     return { status: 'invalid', namespace: null, message: 'meetingTaskQuickNotes 含有無效 entry。' };
   }
@@ -128,7 +128,7 @@ export const parseMeetingTaskQuickNotesMetadata = (
   }
   return {
     status: 'valid',
-    namespace: { schemaVersion: MEETING_TASK_QUICK_NOTES_SCHEMA_VERSION, entries },
+    namespace: { schemaVersion: MEETING_TASK_QUICK_NOTES_SCHEMA_VERSION, entries: entries.map(cloneEntry) },
   };
 };
 

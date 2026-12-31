@@ -5,6 +5,7 @@ import ts from 'typescript';
 
 const tempRoot = join(process.cwd(), 'node_modules', '.cache', 'verify-dev-008');
 const sources = [
+  'src/utils/recordTaskMentionSyntax.ts',
   'src/utils/recordContentMentions.ts',
   'src/utils/taskKnowledgeSnippets.ts',
 ];
