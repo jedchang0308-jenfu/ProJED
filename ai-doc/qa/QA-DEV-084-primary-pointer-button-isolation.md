@@ -13,7 +13,7 @@ QA 的目標不是證明程式「有寫 `button === 0`」，而是證明 raw inp
 - QA：維護本計畫、FMEA、case／AC traceability 與 evidence schema；QA 不修改產品程式來讓案例通過。
 - QC：在 RD 完成後以真實 UI 操作執行本矩陣、保存客觀 evidence、掃描可見錯誤並判定 PASS／FAIL；失敗只回報事實與重現，不修產品碼。
 
-執行只限 `C:\VIBE CODING\ProJED\ProJED` 與 local-test fixture。不得連線或寫入 production，不得 commit、push、PR、merge、deploy 或 release。Build／TypeScript／static source scan 只是輔助證據，不能取代 rendered mouse/pointer QC。
+執行只限 `【ProJED 專案根目錄】` 與 local-test fixture。不得連線或寫入 production，不得 commit、push、PR、merge、deploy 或 release。Build／TypeScript／static source scan 只是輔助證據，不能取代 rendered mouse/pointer QC。
 
 使用思考習慣：#多層次分析、#風險導向、#事實驗證、#可驗證性
 

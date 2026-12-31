@@ -1612,7 +1612,7 @@ Spec Impact：對 SPEC-028 先前「L2 無框、L3+ 無容器框」為 `Intentio
 
 ## Active Repository / Cold Start Rule
 
-- Active repo 固定為 `C:\VIBE CODING\ProJED\ProJED`。
+- 當時的專案根目錄為 `【ProJED 專案根目錄】`。
 - 不要從 active repo 外層遞迴讀取任何 sibling clone、已刪除 worktree 或備份資料夾。
 - 冷啟動先讀 `ai-doc/dev_task.md` 的 `## 總任務清單` 與本檔最前方最新狀態；選定 DEV 後，只讀該 DEV 直接連結的 SPEC / QA / QC / release 文件。
 - 歷史 PM Update 已歸檔至 `ai-doc/archived/dev_task_pm_updates_2026-07-15.md`；只有追查特定 DEV 歷史、release evidence 或 cross-task consistency 時才搜尋該檔。

@@ -42,7 +42,7 @@
 - selection effect 以 rAF 再呼叫 `getMindMapNodeElement(...selectedNodeId)` 與 `focus()`。
 - `MindMapNode` selection class 使用 `transition-all` 加 ring／shadow，會放大快速巡覽 paint；border width保持不變，選取不得改 bounds。
 - 現行 `selectedNodeId` 不在 DEV-074 geometry dirty dependencies；此邊界必須維持。
-- Active repo：`C:\VIBE CODING\ProJED\ProJED`；盤點 branch：`持續優化3`；HEAD：`df27be99711fe44462c96174c0e495d44d6a7209`。
+- Active repo：`【ProJED 專案根目錄】`；盤點 branch：`持續優化3`；HEAD：`df27be99711fe44462c96174c0e495d44d6a7209`。
 - 工作樹已有 DEV-074、MindMap、verifier、package 與文件修改。RD 必須以實作開始當下 working tree 為 baseline，禁止從 HEAD 重建、整檔覆寫、`git reset --hard` 或 `git checkout --` 使用者變更。
 
 ## 5. End-State Architecture

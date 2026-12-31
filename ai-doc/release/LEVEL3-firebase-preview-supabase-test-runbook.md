@@ -97,7 +97,7 @@ https://projed-cc78d--level3-smoke-*.web.app/**
 
 ## Every Required Level 3 Run
 
-Run these commands from `C:\VIBE CODING\ProJED\ProJED`.
+Run these commands from `【ProJED 專案根目錄】`.
 
 ```powershell
 git status --short --branch

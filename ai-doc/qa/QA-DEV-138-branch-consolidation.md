@@ -10,7 +10,7 @@
 
 ## 來源與範圍
 
-- canonical repository：`C:\VIBE CODING\ProJED\ProJED`；整合分支：`codex/projed-branch-consolidation`。
+- canonical repository：`【ProJED 專案根目錄】`；整合分支：`codex/projed-branch-consolidation`。
 - 起點 `bc58584a87b15fcc1136d1630a3f07f2046a6882`，合併 `origin/codex/dev133-production-baseline` 的 `9577183a1902c7c3c6a30b503e1a2a234c7a0cdd`。
 - 只恢復 `8a0e738` 的 Auth／offline ownership guard、`673aeee` 的 typed RPC／原 capture recovery、`9e67d5d` 的晚到 recovery feedback 保護。產品改動限於 auth.ts、outbox.ts、quickTask/main.ts、quickTaskCaptureService.ts。
 - 主程式 PWA、安裝選單、會議與 DEV-137 AI 整理來源保留；已取代的舊圖示自動遷移不重新引入。無 schema、Auth 設定、IAM、Secret 或業務資料變更。

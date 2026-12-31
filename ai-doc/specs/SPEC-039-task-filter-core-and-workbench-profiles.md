@@ -72,7 +72,7 @@ RD 先移除自動選板 effect 的持久化副作用，此切片可在現有 v6
 Architecture Closure Review：`PASS / 2026-10-19 / P0-P1 unresolved architecture blockers = 0`。
 產品狀態：`V6 Interaction Revision Implemented / Local Verification PASS / Production Hosting Deployed / Authenticated Feature Smoke Pending / Production Migration Permission Pending`；原Architecture Closure保留為基線；本機與發布收據見 [QA-DEV-118 addendum](../qa/QA-DEV-118-task-filter-positive-inclusion-and-shared-controls.md#dev-118-release-addendum-20261019) 與 [REL-017](../release/REL-017-DEV-118-20261019.md)。
 來源為 [DEV-118 本輪產品矩陣](../dev_task.md#dev-118-selection-matrix-20261019)，以及 canonical worktree
-`C:/VIBE CODING/ProJED/ProJED`、branch `持續優化` 的 release source commit `920b3744331d5f9b2cecc5ab45a6ffadb248efd4`；文件收尾另由 commit `544e0b1` 記錄。所有實作在同一 worktree 收斂。
+`【ProJED 專案根目錄】`、branch `持續優化` 的 release source commit `920b3744331d5f9b2cecc5ab45a6ffadb248efd4`；文件收尾另由 commit `544e0b1` 記錄。所有實作在同一 worktree 收斂。
 
 本節為本輪工程 authority，取代下方歷史 v5 在 Board／Workbench 的預設、選取、日期、計數、持久化與 UI 契約。
 產品矩陣仍以本輪 dev_task 段落為準；下方 2026-09-11 v5 契約與舊 QA 的 PASS 保留為歷史基線。

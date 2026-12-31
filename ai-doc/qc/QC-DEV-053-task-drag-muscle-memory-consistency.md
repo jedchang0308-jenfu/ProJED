@@ -21,7 +21,7 @@ Physical phone supplemental not executed。未宣稱 iOS Safari / Android Chrome
 
 ## 2. 執行環境
 
-- Repo：`C:\VIBE CODING\ProJED\ProJED`
+- Repo：`【ProJED 專案根目錄】`
 - Route：`http://127.0.0.1:4173/`；DEV-053 / DEV-029 fixture route 為 `http://127.0.0.1:4173/?qcReset=1&qcSize=72`
 - Server：`npm.cmd run dev:test:status` = `RUNNING http://127.0.0.1:4173/`，listener PID `55864`
 - 核心輸入：Playwright mouse down/move/up、right click、keyboard Escape、CDP `Input.dispatchTouchEvent`、PointerEvent / blur / visibility lifecycle
