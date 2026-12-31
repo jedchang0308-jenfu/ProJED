@@ -52,7 +52,7 @@
 
 ### 4.1 實作基線與 Git 邊界（2026-08-19）
 
-- Active repo：`C:\VIBE CODING\ProJED\ProJED`；盤點時 branch：`持續優化3`；HEAD：`df27be9`。
+- Active repo：`【ProJED 專案根目錄】`；盤點時 branch：`持續優化3`；HEAD：`df27be9`。
 - 工作樹不是乾淨狀態。`MindMapView.tsx`、`MindMapNode.tsx`、`MindMapRelationshipStyleDrawer.tsx`、`mindMapExpansion.ts`、`mindMapKeyboard.ts`、`mindMapTree.ts`、既有 027E／027F／027G／070／073 verifier 與 `package.json` 都已有使用者修改。
 - DEV-074 RD 必須以「實作開始當下的 working tree」為 baseline；禁止從 HEAD 重建上述檔案、禁止 `git checkout --`、`git reset --hard` 或以整檔覆寫消除既有 quick-title、Delete、expansion、interaction ownership 與 verifier 變更。
 - S0 先執行 `npm.cmd run verify:dev-074-mindmap-single-scene -- --capture-baseline`；verifier 以 Node API 保存 HEAD、`git status --short` 與 DEV-074 touched-path diff 到 `output/playwright/dev-074-single-scene/baseline/`。後續只接受可逐檔說明的增量 diff，且不得覆寫 baseline。

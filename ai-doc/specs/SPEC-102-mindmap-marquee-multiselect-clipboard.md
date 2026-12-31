@@ -62,7 +62,7 @@ ADR not needed。此變更不改schema、provider API、角色來源或跨模式
 
 現況盤點：
 
-- Active repo：`C:\VIBE CODING\ProJED\ProJED`；盤點 branch：`持續優化3`；HEAD：`13888b27221b`。2026-09-03 工作樹已有大量未提交產品、verifier與文件變更，包含MindMap／DEV-076／084等重疊面；RD必須以實作開始當下working tree為baseline，逐檔確認owner並做增量patch，禁止`git reset --hard`、`git checkout --`或整檔覆寫。
+- Active repo：`【ProJED 專案根目錄】`；盤點 branch：`持續優化3`；HEAD：`13888b27221b`。2026-09-03 工作樹已有大量未提交產品、verifier與文件變更，包含MindMap／DEV-076／084等重疊面；RD必須以實作開始當下working tree為baseline，逐檔確認owner並做增量patch，禁止`git reset --hard`、`git checkout --`或整檔覆寫。
 - `mindMapSelectionStore.ts` 只持有單一 `selectedNodeId`。
 - `MindMapView.tsx` 已有 `nodeElementRegistryRef`，可在圈選開始時一次擷取 node client-space center，不需每個 pointermove 查詢 DOM。
 - `GlobalContextMenu.tsx` 以 `filter(enabled)` 移除 disabled actions，無法呈現「可見但上鎖」的多選清單。

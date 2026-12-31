@@ -307,7 +307,7 @@ U01～U10分母保持不變；下表明列各層證據，未以單一adapter ass
 
 ## 2026-10-03 更新提示規則去重
 
-- 模式／範圍：使用者明確指定 `optimization-system-health`「執行優化」，本輪採直接低風險修改。Canonical repo `C:\VIBE CODING\ProJED\ProJED`、branch `持續優化3`、起始 HEAD `9924eaa945305b8f8df5f2df0cf3c6f829d84618`，工作樹原為 clean；沿用 DEV-134 的提示維護範圍。
+- 模式／範圍：使用者明確指定 `optimization-system-health`「執行優化」，本輪採直接低風險修改。Canonical repo `【ProJED 專案根目錄】`、branch `持續優化3`、起始 HEAD `9924eaa945305b8f8df5f2df0cf3c6f829d84618`，工作樹原為 clean；沿用 DEV-134 的提示維護範圍。
 - 問題證據：`AppUpdatePrompt.tsx` 與 Quick Task `pwaUpdatePrompt.ts` 各自持有相同的顯示條件、失敗分類、標題與 fallback 訊息。相同產品契約分成兩處維護 → 調整時需同步修改 → 有漏改其中一處而出現行為分歧的風險；此處是維護風險，未宣稱已造成線上故障。
 - 修改：合併至 `src/services/pwaUpdatePresentation.ts` 的純函式，兩個 renderer 使用同一份結果。該模組只以 type import 參考 state，執行時無 React／Workbox／DOM 依賴。主程式測試 override、兩個 renderer 的操作中狀態、按鈕、樣式、reload safety、更新服務與資料存取不變。
 - 次要問題：以起始 HEAD 全部原始檔執行 DEV-041，重現 21/22、唯一失敗為「global prompt remains mounted outside AuthGate」。原檢查依賴已不在 `App.tsx` 的 `<AppInstallAssistant />`，實際 prompt 仍在 `</AuthGate>` 後。改為直接檢查 prompt 位於 AuthGate 結束後、PwaReloadSafetyBridge 結束前；保留相同的隔離要求。原失敗證據保存在 `baseline-041.json`。
@@ -358,7 +358,7 @@ DEV-134 routing fixture 依既有 harness 記錄 PID `38356`／port `50733`，�
 
 歷史快照（2026-10-01）：人類指令為本 chat「請依此修復」「繼續」，當時執行本地程式／設定／文件／驗證，沒有正式部署授權。2026-10-02 後續收到 live 部署明確授權，部署證據記於本文件發布後補記及 [REL-015](../release/REL-015-DEV-134-QUICK-TASK-PWA-20261002.md)。
 
-Canonical repo `C:\VIBE CODING\ProJED\ProJED`，branch `持續優化3`，起始 HEAD `57f8c8d3a751c8698a0e28539a9187868aff1873`。本輪 PWA／release target 起始為 clean；其他 DEV-133／122／034／038 等既有 dirty 修改保留，未 stage／commit／還原。QA frozen R01～R10 位於 [SPEC-041 DEV-134 addendum](../specs/SPEC-041-pwa-update-notification-cache-recovery.md#dev-134-pwa-失敗恢復-corrective-addendum2026-10-01)，發布封裝補正見 [SPEC-083 §18](../specs/SPEC-083-production-release-environment-integrity.md#18-dev-134-前版資產相容補正2026-10-01)。RD 自驗與本地 QA 蒐證由同一 Agent 分階段執行，不宣稱獨立 QC。
+Canonical repo `【ProJED 專案根目錄】`，branch `持續優化3`，起始 HEAD `57f8c8d3a751c8698a0e28539a9187868aff1873`。本輪 PWA／release target 起始為 clean；其他 DEV-133／122／034／038 等既有 dirty 修改保留，未 stage／commit／還原。QA frozen R01～R10 位於 [SPEC-041 DEV-134 addendum](../specs/SPEC-041-pwa-update-notification-cache-recovery.md#dev-134-pwa-失敗恢復-corrective-addendum2026-10-01)，發布封裝補正見 [SPEC-083 §18](../specs/SPEC-083-production-release-environment-integrity.md#18-dev-134-前版資產相容補正2026-10-01)。RD 自驗與本地 QA 蒐證由同一 Agent 分階段執行，不宣稱獨立 QC。
 
 已確認的故障鏈：舊 chunk URL 在 Hosting 回 HTML 200；舊頁面可能仍受舊 Service Worker 控制；failed transaction 被持續重用、原因遭後續檢查清空；背景 registration/update 失敗也被誤歸類為畫面載入失敗。[REL-014](../release/REL-014-DEV-133-INDEPENDENT-AUTH-20261001.md) 的舊 profile／waiting SW／人工清快取歷史保留，未被本地 PASS 改判為自動更新成功。
 

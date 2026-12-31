@@ -162,7 +162,7 @@ type Dev075Evidence = {
 
 ### 12.1 執行環境與證據邊界
 
-- Active repo：`C:\VIBE CODING\ProJED\ProJED`；branch=`持續優化3`；S0 baseline HEAD=`df27be99711fe44462c96174c0e495d44d6a7209`。
+- Active repo：`【ProJED 專案根目錄】`；branch=`持續優化3`；S0 baseline HEAD=`df27be99711fe44462c96174c0e495d44d6a7209`。
 - Browser：Chromium `151.0.7922.140`；fixture=`dev-075-v1`；artifact generatedAt=`2026-08-20T02:38:43.809Z`。
 - 重用既有且匹配的`http://127.0.0.1:4000` primary runtime（listener PID 42856）；本任務未啟動runtime，因此不得停止且沒有cleanup obligation。
 - Before evidence：`output/playwright/dev-075-mindmap-keyboard-performance/baseline/keyboard-before.json`與同目錄Git/status/touched-path records；After evidence：`output/playwright/dev-075-mindmap-keyboard-performance/result.json`。

@@ -29,7 +29,7 @@
 
 ## 2. Source revision 與 Architecture Closure Baseline
 
-- Repository：`C:\VIBE CODING\ProJED\ProJED`
+- Repository：`【ProJED 專案根目錄】`
 - Branch：`持續優化3`
 - HEAD：`1b6450355ed81180c5abd419ac756564cff1b3c0`
 - Baseline kind：`HEAD + dirty working-tree file SHA-256`

@@ -19,7 +19,7 @@
 
 ### 2.1 Runtime
 
-- canonical repo：`C:\VIBE CODING\ProJED\ProJED`
+- canonical repo：`【ProJED 專案根目錄】`
 - 預設 URL：`http://127.0.0.1:4000/?dev074Phase=after`
 - 執行前先偵測相同 project／port／purpose 的既有 runtime；可重用則不得重啟。若由本輪啟動暫時 runtime，需記錄 PID／process tree／cleanup condition，結束只清理本輪擁有的 process tree。
 - 建議 AI 操作入口：Codex Browser 或 Playwright CLI；`npx`、Node/npm 必須可用。

@@ -40,7 +40,7 @@ PROD 既有 canonical RPC prosrc MD5 `3ef7e8731dd6893594e0d66918ddfe16`，invoke
 
 ## 收據、Git 與 cleanup
 
-完整 package／activation resume 收據位於 release worktree `C:\Users\user\.codex\worktrees\dev133-independent-auth-release\ProJED\output\release\dev-083\20261001061118-144be8\` 的 `manifest.json`、`dev133-cohort.json`、`activation-resume-evidence.json`。canonical sanitized terminal：`output/qa/dev-133/independent-auth/production/terminal-evidence.json`；feature 與 source runner 的 SHA 綁定收據，原 FAIL 未覆寫。
+完整 package／activation resume 收據位於 release worktree `【ProJED 任務根目錄】\output\release\dev-083\20261001061118-144be8\` 的 `manifest.json`、`dev133-cohort.json`、`activation-resume-evidence.json`。canonical sanitized terminal：`output/qa/dev-133/independent-auth/production/terminal-evidence.json`；feature 與 source runner 的 SHA 綁定收據，原 FAIL 未覆寫。
 
 Git 已有隔離 product commit；推送至既有 origin `https://github.com/jedchang0308-jenfu/ProJED` 的新 baseline／release 分支遭自動審查拒絕，理由是可信人類訊息尚未明確確認目的地。目的地確認問題已提出；本次未繞過、未 push／PR／merge／覆寫共享分支。後續 evidence-only commit 不改 product source，不能被誤當 sealed artifact 的 source commit。
 

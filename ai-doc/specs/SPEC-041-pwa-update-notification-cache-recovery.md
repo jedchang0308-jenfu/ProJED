@@ -924,7 +924,7 @@ ADR-047、DEV-096 transaction v1、DEV-097 local safety 及本文件 R01～R12 �
 
 ### 架構規劃時的程式基線與失效模型
 
-canonical repo `C:\VIBE CODING\ProJED\ProJED`，branch `持續優化3`，
+canonical repo `【ProJED 專案根目錄】`，branch `持續優化3`，
 HEAD `9924eaa945305b8f8df5f2df0cf3c6f829d84618`；下表為 Rev 2 規劃時的 readback，
 包含既有兩輪未提交提示維護，不能當作 Rev 4 實作中的現況。實作／驗收進度以 QA 最新紀錄為準。
 

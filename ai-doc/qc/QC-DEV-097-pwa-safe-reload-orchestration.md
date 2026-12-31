@@ -17,7 +17,7 @@ QC PASS，也不代表 production release PASS。
 
 ## 環境與 Git Boundary
 
-- Repo：`C:\VIBE CODING\ProJED\ProJED`
+- Repo：`【ProJED 專案根目錄】`
 - Branch：`持續優化3`
 - QC 起始 HEAD：`3a924ae5890f958d1010beb66db4c57c9cd76e20`
 - Source boundary：既有 working tree changes；QC 未修改產品／測試／設定。

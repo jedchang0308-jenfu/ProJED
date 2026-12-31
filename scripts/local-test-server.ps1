@@ -304,6 +304,10 @@ function Start-Watcher {
 }
 
 function Install-LoginTask {
+  # A login trigger outlives a temporary checkout. Do not install from a linked worktree.
+  if (-not (Test-Path -LiteralPath (Join-Path $ProjectRoot ".git") -PathType Container)) {
+    throw "Install from a persistent primary checkout. For a temporary test use start without install."
+  }
   Ensure-StateRoot
 
   $powershellPath = (Get-Command powershell.exe).Source
