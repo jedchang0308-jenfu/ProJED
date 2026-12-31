@@ -21,28 +21,19 @@ export const buildTaskPlacementTreeRows = ({
   parentPlacementId: string | null;
 }): TaskPlacementTreeRow[] => {
   const seen = new Set<string>();
-  const rows = [
-    ...primaryTasks.map(task => ({
-      task,
-      order: task.order,
-      placementId: primaryPlacementId(task.id),
-    })),
-    ...trackingReferences
-      .filter(reference => !reference.removedAt && reference.parentPlacementId === parentPlacementId)
-      .map(reference => ({
-        task: tasksById[reference.taskId],
-        reference,
-        order: reference.order,
-        placementId: reference.id,
-      }))
-      .filter((row): row is TaskPlacementTreeRow & { reference: TaskTrackingReference } => Boolean(row.task)),
-  ]
-    .filter(row => !row.task.isArchived)
-    .filter(row => {
-      if (seen.has(row.placementId)) return false;
-      seen.add(row.placementId);
-      return true;
-    })
-    .sort((left, right) => left.order - right.order || left.placementId.localeCompare(right.placementId));
-  return rows;
+  const rows: TaskPlacementTreeRow[] = [];
+  for (const task of primaryTasks) {
+    const placementId = primaryPlacementId(task.id);
+    if (task.isArchived || seen.has(placementId)) continue;
+    seen.add(placementId);
+    rows.push({ task, order: task.order, placementId });
+  }
+  for (const reference of trackingReferences) {
+    if (reference.removedAt || reference.parentPlacementId !== parentPlacementId || seen.has(reference.id)) continue;
+    const task = tasksById[reference.taskId];
+    if (!task || task.isArchived) continue;
+    seen.add(reference.id);
+    rows.push({ task, reference, order: reference.order, placementId: reference.id });
+  }
+  return rows.sort((left, right) => left.order - right.order || left.placementId.localeCompare(right.placementId));
 };

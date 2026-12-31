@@ -44,6 +44,7 @@ export function createTaskVisibilityCheck(taskById: Pick<ReadonlyMap<string, Tas
   const known = new Map<TaskNode, boolean>();
   return (task: TaskNode | null | undefined): boolean => {
     if (!task || task.isArchived) return false;
+    if (!task.parentId) return true;
     const cached = known.get(task);
     if (cached !== undefined) return cached;
     const canonical = taskById.get(task.id) === task;
@@ -285,37 +286,35 @@ export const buildExpandedProjectionTasks = (
   if (!boardId) return [];
   const taskById = new Map(tasks.map(task => [task.id, task]));
   const isVisible = createTaskVisibilityCheck(taskById);
-  const referenceById = new Map(activeTrackingReferences(references).map(reference => [reference.id, reference]));
-  const primaryTasks = tasks
-    .filter(task => task.boardId === boardId && isVisible(task))
-    .map(task => ({ ...task }));
-  const referenceTasks = activeTrackingReferences(references, undefined, boardId)
-    .map(reference => {
-      const task = taskById.get(reference.taskId);
-      if (!task || !isVisible(task)) return null;
-      const parentPlacementId = reference.parentPlacementId;
-      const parentId = parentPlacementId
-        ? parentPlacementId.startsWith(PRIMARY_PLACEMENT_PREFIX)
-          ? parentPlacementId.slice(PRIMARY_PLACEMENT_PREFIX.length)
-          : referenceById.get(parentPlacementId)?.id ?? null
-        : null;
-      return {
-        ...task,
-        id: reference.id,
-        boardId: reference.boardId,
-        parentId,
-        order: reference.order,
-        kanbanStageId: reference.kanbanStageId,
-        isTrackingReference: true,
-        trackingReferenceId: reference.id,
-        trackingReferenceParentPlacementId: reference.parentPlacementId,
-        // Ephemeral only; never persisted as part of the canonical task.
-        canonicalTaskId: task.id,
-      } as TaskNode & { canonicalTaskId: string };
-    })
-    .filter(Boolean) as TaskNode[];
-  return [...primaryTasks, ...referenceTasks]
-    .sort((left, right) => left.order - right.order || left.id.localeCompare(right.id));
+  const active = activeTrackingReferences(references);
+  const referenceIds = new Set(active.map(reference => reference.id));
+  const placements: TaskNode[] = [];
+  for (const task of tasks) {
+    if (task.boardId === boardId && isVisible(task)) placements.push({ ...task });
+  }
+  for (const reference of active) {
+    if (reference.boardId !== boardId) continue;
+    const task = taskById.get(reference.taskId);
+    if (!task || !isVisible(task)) continue;
+    const parent = reference.parentPlacementId;
+    const parentId = parent && isPrimaryPlacementId(parent)
+      ? parent.slice(PRIMARY_PLACEMENT_PREFIX.length)
+      : parent && referenceIds.has(parent) ? parent : null;
+    placements.push({
+      ...task,
+      id: reference.id,
+      boardId: reference.boardId,
+      parentId,
+      order: reference.order,
+      kanbanStageId: reference.kanbanStageId,
+      isTrackingReference: true,
+      trackingReferenceId: reference.id,
+      trackingReferenceParentPlacementId: parent,
+      // Ephemeral only; never persisted as part of the canonical task.
+      canonicalTaskId: task.id,
+    });
+  }
+  return placements.sort((left, right) => left.order - right.order || left.id.localeCompare(right.id));
 };
 
 export const buildProjectionParentIndex = (tasks: readonly TaskNode[]) => tasks.reduce<Record<string, string[]>>((index, task) => {

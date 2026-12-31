@@ -134,24 +134,20 @@ export const reconcileMeetingResolutionTaskLinks = (
   previousAutoLinkSet: string[],
   previousResolutionLinkSet: string[],
 ): MeetingResolutionTaskLinkState => {
-  const readIds = (ids: string[]) => Array.from(new Set(ids.filter(id => typeof id === 'string' && id.length > 0)));
-  const previousAuto = readIds(previousAutoLinkSet);
-  const previousResolution = readIds(previousResolutionLinkSet);
+  const readIds = (ids: string[]) => new Set(ids.filter(id => typeof id === 'string' && id.length > 0));
+  const previous = readIds(previousResolutionLinkSet);
+  const managedTaskIds = previous.size ? previous : readIds(previousAutoLinkSet);
   const accepted = readIds(acceptedTaskIds);
-  const manual = readIds(manuallyResolvedTaskIds).filter(taskId => accepted.includes(taskId));
-  const auto = accepted.filter(taskId => !manual.includes(taskId));
-  const managedTaskIds = new Set(previousResolution.length > 0 ? previousResolution : previousAuto);
+  const acceptedIds = [...accepted];
+  const manual = readIds(manuallyResolvedTaskIds);
   const existingByTaskId = new Map(existingLinks.map(link => [link.nodeId, link]));
   const retainedLinks = existingLinks.filter(link => !managedTaskIds.has(link.nodeId));
-  const resolutionLinkSet = accepted.filter(taskId => managedTaskIds.has(taskId) || !existingByTaskId.has(taskId));
-  const retainedTaskIds = new Set(retainedLinks.map(link => link.nodeId));
-  const resolvedLinks = accepted
-    .filter(taskId => !retainedTaskIds.has(taskId))
-    .map(nodeId => existingByTaskId.get(nodeId) ?? { nodeId, role: 'related' as const });
+  const resolutionLinkSet = acceptedIds.filter(taskId => managedTaskIds.has(taskId) || !existingByTaskId.has(taskId));
+  const resolvedLinks = resolutionLinkSet.map(nodeId => existingByTaskId.get(nodeId) ?? { nodeId, role: 'related' as const });
   return {
     taskLinks: [...retainedLinks, ...resolvedLinks],
-    autoLinkSet: auto,
-    manualLinkSet: manual,
+    autoLinkSet: acceptedIds.filter(id => !manual.has(id)),
+    manualLinkSet: [...manual].filter(id => accepted.has(id)),
     resolutionLinkSet,
   };
 };

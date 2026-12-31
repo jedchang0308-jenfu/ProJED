@@ -2,7 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Copy, SlidersHorizontal, X } from 'lucide-react';
 import {
   countActiveTaskFiltersV5,
-  matchesTaskFilters,
+  compileTaskFilter,
+  getDeferredTaskStatusForFilters,
+  getTaipeiToday,
+  type CompiledTaskFilter,
   normalizeTaskFiltersV5,
   type LegacyTaskFilterQueryV5,
 } from '../features/taskFilters';
@@ -82,6 +85,10 @@ type MissingPreviewEvent = PreviewTask & {
 };
 
 type PreviewGroupMode = 'date' | 'board';
+
+const compareText = new Intl.Collator('zh-TW').compare;
+const compareBoard = (left: PreviewTask, right: PreviewTask) => compareText(left.board.path, right.board.path);
+const compareDate = (left: PreviewEvent, right: PreviewEvent) => left.date.localeCompare(right.date);
 
 const unique = (values: Array<string | undefined>) => Array.from(new Set(values.filter((value): value is string => Boolean(value))));
 
@@ -260,21 +267,26 @@ const CalendarSubscriptionBuilderPreview: React.FC<Props> = ({
     });
   }, [includedBoards.length, isComplete, missingDateTypeBoardIds, onValidationChange, previewSource.failedBoardIds, previewSource.loading]);
 
-  const matchedPreviewTasks = useMemo<PreviewTask[]>(() => previewSource.nodes
-    .filter(node => !node.isArchived)
-    .filter(node => node.nodeType !== 'group')
-    .flatMap(node => {
+  const matchedPreviewTasks = useMemo(() => {
+    const filters = new Map<string, { today: string; matches: CompiledTaskFilter['matches'] }>();
+    const tasks: PreviewTask[] = [];
+    for (const node of previewSource.nodes) {
+      if (node.isArchived || node.nodeType === 'group') continue;
       const board = boardByAlias.get(node.boardId);
-      if (!board) return [];
+      if (!board) continue;
       const snapshot = boardFilters[board.id];
-      if (!snapshot?.included) return [];
-      return matchesTaskFilters(node, snapshot.filters) ? [{ node, board }] : [];
-    })
-    .sort((left, right) => {
-      const boardCompare = left.board.path.localeCompare(right.board.path, 'zh-TW');
-      if (boardCompare !== 0) return boardCompare;
-      return (left.node.endDate || left.node.startDate || '').localeCompare(right.node.endDate || right.node.startDate || '');
-    }), [boardByAlias, boardFilters, previewSource.nodes]);
+      if (!snapshot?.included) continue;
+      const today = getTaipeiToday();
+      let filter = filters.get(board.id);
+      if (filter?.today !== today) {
+        filter = { today, matches: compileTaskFilter(snapshot.filters, today).matches };
+        filters.set(board.id, filter);
+      }
+      if (filter.matches(node, getDeferredTaskStatusForFilters(node.id, node.status))) tasks.push({ node, board });
+    }
+    return tasks.sort((left, right) => compareBoard(left, right)
+      || (left.node.endDate || left.node.startDate || '').localeCompare(right.node.endDate || right.node.startDate || ''));
+  }, [boardByAlias, boardFilters, previewSource.nodes]);
 
   const { previewEvents, missingPreviewEvents } = useMemo(() => {
     const events: PreviewEvent[] = [];
@@ -294,31 +306,24 @@ const CalendarSubscriptionBuilderPreview: React.FC<Props> = ({
     () => new Set(previewEvents.map(event => event.node.id)).size,
     [previewEvents],
   );
-  const orderedPreviewEvents = useMemo(() => [...previewEvents].sort((left, right) => {
-    if (previewGroupMode === 'date') {
-      const dateCompare = left.date.localeCompare(right.date);
-      if (dateCompare !== 0) return dateCompare;
-      const boardCompare = left.board.path.localeCompare(right.board.path, 'zh-TW');
-      if (boardCompare !== 0) return boardCompare;
-    } else {
-      const boardCompare = left.board.path.localeCompare(right.board.path, 'zh-TW');
-      if (boardCompare !== 0) return boardCompare;
-      const dateCompare = left.date.localeCompare(right.date);
-      if (dateCompare !== 0) return dateCompare;
-    }
-    const titleCompare = left.node.title.localeCompare(right.node.title, 'zh-TW');
-    if (titleCompare !== 0) return titleCompare;
-    return left.dateType.localeCompare(right.dateType);
-  }), [previewEvents, previewGroupMode]);
+  const orderedPreviewEvents = useMemo(() => {
+    const byDate = previewGroupMode === 'date';
+    const first = byDate ? compareDate : compareBoard;
+    const second = byDate ? compareBoard : compareDate;
+    return [...previewEvents].sort((left, right) => first(left, right) || second(left, right)
+      || compareText(left.node.title, right.node.title) || left.dateType.localeCompare(right.dateType));
+  }, [previewEvents, previewGroupMode]);
   const visiblePreviewEvents = previewExpanded ? orderedPreviewEvents : orderedPreviewEvents.slice(0, 12);
   const groupedPreviewEvents = useMemo(() => {
     const groups = new Map<string, { key: string; label: string; events: PreviewEvent[] }>();
     visiblePreviewEvents.forEach(event => {
       const key = previewGroupMode === 'date' ? event.date : event.board.id;
-      const label = previewGroupMode === 'date' ? formatCalendarDate(event.date) : event.board.path;
-      const current = groups.get(key) ?? { key, label, events: [] };
-      current.events.push(event);
-      groups.set(key, current);
+      const current = groups.get(key);
+      if (current) current.events.push(event);
+      else {
+        const label = previewGroupMode === 'date' ? formatCalendarDate(event.date) : event.board.path;
+        groups.set(key, { key, label, events: [event] });
+      }
     });
     return Array.from(groups.values());
   }, [previewGroupMode, visiblePreviewEvents]);
