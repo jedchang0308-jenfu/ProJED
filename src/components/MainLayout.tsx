@@ -18,7 +18,6 @@ import {
 } from 'lucide-react';
 import useBoardStore from '../store/useBoardStore';
 import useUndoStore from '../store/useUndoStore';
-import useRagStore from '../store/useRagStore';
 import useRecordStore, { isMeetingContinuityView } from '../store/useRecordStore';
 import { useMemberStore } from '../store/useMemberStore';
 import { useMeetingModeExitGuard } from '../hooks/useMeetingModeExitGuard';
@@ -59,7 +58,7 @@ interface MainLayoutProps {
   children: React.ReactNode;
 }
 
-function AgentSettings() {
+function AgentSettings({ folded }: { folded: boolean }) {
   const user = useAuthStore(s => s.user);
   const links = user && agentSettingsUrls();
   const petFrame = React.useRef<HTMLIFrameElement>(null)
@@ -77,11 +76,15 @@ function AgentSettings() {
     window.addEventListener('message', receive)
     return () => window.removeEventListener('message', receive)
   }, [links?.pet])
-  return links ? <span className="jf-agent" data-status={connected ? "connected" : undefined} style={{ display: 'inline-flex', position: 'relative', flex: '0 0 40px', height: 40 }}>
+  // Keep the cross-origin document and its animation alive while the menu owns the link.
+  return links ? <span className="jf-agent" data-status={connected ? "connected" : undefined}
+    inert={folded}
+    style={{ display: 'inline-flex', position: folded ? 'absolute' : 'relative', visibility: folded ? 'hidden' : 'visible',
+      flex: '0 0 44px', width: 44, height: 44, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
     <iframe ref={petFrame} src={links.pet} title="AI 代理人狀態" referrerPolicy="origin" width={40} height={40}
-      aria-hidden="true" tabIndex={-1} style={{ border: 0, pointerEvents: 'none' }} />
-    <a href={links.manage} target="_blank" rel="noopener noreferrer" aria-label="我的 AI 代理人"
-      title="我的 AI 代理人（另開分頁）" style={{ position: 'absolute', inset: 0, borderRadius: 8 }} />
+      scrolling="no" aria-hidden="true" tabIndex={-1} style={{ border: 0, pointerEvents: 'none' }} />
+    {!folded && <a href={links.manage} target="_blank" rel="noopener noreferrer" aria-label="我的 AI 代理人"
+      title="我的 AI 代理人（另開分頁）" style={{ position: 'absolute', inset: 0, borderRadius: 8 }} />}
   </span> : null;
 }
 
@@ -97,8 +100,6 @@ const MainLayout: React.FC<MainLayoutProps> = ({ children, refreshData }) => {
 
   const { undo, redo, canUndo, canRedo, undoStack, redoStack } = useUndoStore();
   const pendingTaskFilterRefreshCount = useDeferredTaskFilterRefreshStore(selectPendingTaskFilterRefreshCount);
-  const isRagOpen = useRagStore(s => s.isOpen);
-  const toggleRagPanel = useRagStore(s => s.togglePanel);
   const isRecordOpen = useRecordStore(s => s.isPanelOpen);
   const isRecordPanelCollapsed = useRecordStore(s => s.isPanelCollapsed);
   const isMeetingMode = useRecordStore(s => s.isMeetingMode);
@@ -133,6 +134,28 @@ const MainLayout: React.FC<MainLayoutProps> = ({ children, refreshData }) => {
   const isSettingsScopeView = currentView === 'settings' || currentView === 'calendar_subscriptions';
   const isSystemPageView = isSettingsScopeView || currentView === 'records';
   const isMobileLayout = isMeetingRecordUnavailable;
+  const toolbarRef = React.useRef<HTMLElement>(null);
+  const [toolbarWidth, setToolbarWidth] = React.useState(() => window.innerWidth);
+  const [compactDesktop, setCompactDesktop] = React.useState(false);
+  React.useLayoutEffect(() => {
+    const nav = toolbarRef.current;
+    if (!nav) return;
+    const observer = new ResizeObserver(([entry]) => {
+      setToolbarWidth(entry.contentRect.width);
+      // Compare the outer width so changing toolbar padding cannot oscillate at the breakpoint.
+      setCompactDesktop(nav.offsetWidth < 38 * parseFloat(getComputedStyle(document.documentElement).fontSize));
+    });
+    observer.observe(nav);
+    return () => observer.disconnect();
+  }, []);
+  const compactToolbar = isMobileLayout || compactDesktop;
+  const syncFailed = useTaskFilterStore(s => s.syncStatus === 'sync-error');
+  const showFilters = Boolean(isTaskFilterView && activeWorkspace && activeBoard);
+  // Reserve 100px for the board, two 44px actions and the 48px view picker.
+  const filterWidth = showFilters ? 44 + (pendingTaskFilterRefreshCount ? 48 : 0) + (syncFailed ? 48 : 0) : 0;
+  const available = toolbarWidth - 188 - (showFilters ? 48 : 0);
+  const foldAgent = compactToolbar && available < filterWidth + 44;
+  const foldFilters = compactToolbar && available < filterWidth;
   const { mainRef, refresh, refreshing, pull } = usePullRefresh(
     refreshData,
     isMobileLayout && !isSelectingMode && !isRecordOpen && ['home', 'board', 'list', 'goal'].includes(currentView)
@@ -339,14 +362,23 @@ const MainLayout: React.FC<MainLayoutProps> = ({ children, refreshData }) => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [canRedo, canUndo, isSystemPageView, redo, returnToBoard, setSidebarOpen, undo]);
 
+  const filters = showFilters && (
+    <StatusFilterBar
+      inMenu={foldFilters}
+      pendingUpdateCount={pendingTaskFilterRefreshCount}
+      onApplyPendingUpdate={handleApplyTaskFilterRefresh}
+    />
+  );
+
   return (
     <PanelPreviewProvider value={{ previewedPanel, setPreviewedPanel }}>
       <div className="viewport-screen flex flex-col bg-slate-100 text-slate-800" data-mobile-density="compact">
       <nav
+        ref={toolbarRef}
         className="app-main-nav z-40 flex h-10 shrink-0 items-center justify-between gap-2 border-b border-slate-300/80 bg-white/95 px-2 shadow-[0_1px_8px_rgba(15,23,42,0.08)] backdrop-blur sm:px-3"
         data-layout-region="topbar"
         data-app-topbar="true"
-        data-mobile-toolbar={isMobileLayout}
+        data-mobile-toolbar={compactToolbar}
       >
         <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
           <button
@@ -365,7 +397,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({ children, refreshData }) => {
             aria-label="開啟或收合所有任務"
             data-mobile-task-workbench-nav-entry="true"
           >
-            {isMobileLayout && <Menu size={20} aria-hidden="true" />}
+            {compactToolbar && <Menu size={20} aria-hidden="true" />}
             <span
               aria-hidden="true"
               className="min-w-0 truncate"
@@ -400,11 +432,11 @@ const MainLayout: React.FC<MainLayoutProps> = ({ children, refreshData }) => {
           >
             <span
               data-topbar-board-title="true"
-              className="app-board-title min-w-0 truncate text-slate-600 sm:overflow-visible sm:text-clip"
+              className="app-board-title min-w-0 truncate text-slate-600"
             >
               {activeBoard?.title || '選擇看板'}
             </span>
-            {isMobileLayout && <ChevronDown size={15} className="shrink-0" aria-hidden="true" />}
+            {compactToolbar && <ChevronDown size={15} className="shrink-0" aria-hidden="true" />}
           </button>
 
           <div
@@ -449,15 +481,9 @@ const MainLayout: React.FC<MainLayoutProps> = ({ children, refreshData }) => {
                     disabledTitle="選取模式中無法切換檢視"
                   />
 
-                  {isTaskFilterView ? (
-                    <StatusFilterBar
-                      compactLabel
-                      pendingUpdateCount={pendingTaskFilterRefreshCount}
-                      onApplyPendingUpdate={handleApplyTaskFilterRefresh}
-                    />
-                  ) : null}
+                  {!foldFilters && filters}
 
-                  <div className="ml-1 hidden items-center gap-1 border-l border-slate-300 pl-2 sm:flex">
+                  <div className="ml-1 hidden items-center gap-1 border-l border-slate-300 pl-2 sm:flex" data-history-actions>
                     <button
                       id="btn-undo"
                       type="button"
@@ -496,26 +522,10 @@ const MainLayout: React.FC<MainLayoutProps> = ({ children, refreshData }) => {
           className="relative z-20 flex shrink-0 items-center gap-1 rounded-lg sm:gap-2"
           data-topbar-action-group="true"
         >
-          <button
-            type="button"
-            onClick={toggleRagPanel}
-            className={cn(
-              topbarClassNames.textButton,
-              'px-2 sm:px-3',
-              isRagOpen
-                  ? 'border-primary-300 bg-primary-50 hover:border-primary-400 hover:bg-primary-100'
-                  : 'hover:border-primary-400 hover:bg-primary-50',
-            )}
-            title="AI"
-            aria-label="AI"
-            data-ai-analysis-open="true"
-            data-ai-analysis-supported="true"
-          >
-            <span>AI</span>
-          </button>
-
+          <AgentSettings folded={foldAgent} />
           <AppMoreMenu
-            agent={<AgentSettings />}
+            agentInMenu={foldAgent}
+            filters={foldFilters && filters}
             onRefresh={refresh}
             refreshing={refreshing}
             isRecordsView={isRecordsView}
@@ -525,7 +535,6 @@ const MainLayout: React.FC<MainLayoutProps> = ({ children, refreshData }) => {
             isMeetingRecordUnavailable={isMeetingRecordUnavailable}
             isMeetingMode={isMeetingMode}
             isNonMeetingRecordOpen={isNonMeetingRecordOpen}
-            isRecordOpen={isRecordOpen}
             onOpenRecords={handleOpenRecords}
             onOpenSettings={handleOpenSettings}
             onOpenShareDialog={() => setShareDialogOpen(true)}
