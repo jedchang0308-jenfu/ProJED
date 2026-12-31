@@ -44,9 +44,18 @@ export function projectBoardTaskOrder<T extends BoardTaskOrderNode>(
   now = Date.now(),
 ): BoardTaskOrderResult {
   const { boardId, workspaceId, destination } = command;
-  const tasks = snapshot.filter(node => node.workspaceId === workspaceId && node.boardId === boardId && !node.isArchived);
+  const swap = destination.position === 'swap';
+  const targetId = command.kind === 'create' ? command.node?.id : command.taskId;
   const byId = new Map<string, T>();
-  for (const node of tasks) byId.set(node.id, node);
+  let siblings: T[] = [];
+  let invalidRank = false;
+  for (const node of snapshot) {
+    if (node.workspaceId !== workspaceId || node.boardId !== boardId || node.isArchived) continue;
+    byId.set(node.id, node);
+    if (node.parentId !== destination.parentId || (!swap && node.id === targetId)) continue;
+    siblings.push(node);
+    if (Number.isNaN(node.order)) invalidRank = true;
+  }
   const parent = destination.parentId ? byId.get(destination.parentId) : undefined;
   if (destination.parentId && !parent) throw new Error('找不到目標父任務。');
   const target = command.kind === 'create' ? command.node : byId.get(command.taskId);
@@ -59,17 +68,16 @@ export function projectBoardTaskOrder<T extends BoardTaskOrderNode>(
     if (ancestor.id === target.id || visited.has(ancestor.id)) throw new Error('任務階層不能形成循環。');
     visited.add(ancestor.id);
   }
-  const swap = destination.position === 'swap';
-  const siblings = tasks.filter(node => node.parentId === destination.parentId && (swap || node.id !== target.id))
-    .sort(compareBoardTaskOrder);
+  siblings.sort(compareBoardTaskOrder);
   const anchor = destination.position === 'append' ? -1 : siblings.findIndex(node => node.id === destination.anchorId);
-  if (destination.position !== 'append' && (anchor < 0 || !siblings[anchor] || siblings[anchor]!.id === target.id)) throw new Error('找不到排序基準任務。');
+  if (destination.position !== 'append' && (!siblings[anchor] || siblings[anchor]!.id === target.id)) throw new Error('找不到排序基準任務。');
   const index = destination.position === 'append' ? siblings.length : anchor + Number(destination.position === 'after');
   const before = siblings[index - 1]?.order;
   const after = siblings[index]?.order;
   const gap = before === undefined ? (after === undefined ? 0 : after - 1024)
     : after === undefined ? before + 1024
     : after - before >= 2 ? Math.floor((before + after) / 2) : undefined;
+  const compact = swap || !Number.isSafeInteger(gap);
   if (swap) {
     const from = siblings.findIndex(node => node.id === target.id);
     if (from < 0) throw new Error('只能交換同層任務。');
@@ -89,10 +97,11 @@ export function projectBoardTaskOrder<T extends BoardTaskOrderNode>(
       };
     }
     [siblings[from], siblings[index]] = [siblings[index]!, siblings[from]!];
+  } else if (!compact && !invalidRank) {
+    siblings = [target];
   } else {
     siblings.splice(index, 0, target);
   }
-  const compact = swap || !Number.isSafeInteger(gap);
   const nodes: BoardTaskOrderPatch[] = [];
   for (const [ordinal, node] of siblings.entries()) {
     const order = compact ? ordinal * 1024 : node.id === target.id ? gap! : node.order;
@@ -105,6 +114,7 @@ export function projectBoardTaskOrder<T extends BoardTaskOrderNode>(
     id: parent.id, parentId: parent.parentId, order: parent.order, status: 'in_progress',
     createdAt: parent.createdAt, updatedAt: now,
   });
+  if (!command.protectedTaskIds.length) return { nodes, reopenedParent };
   const protectedIds = new Set(command.protectedTaskIds);
   if (nodes.some(node => (command.kind === 'move' || node.id !== target.id) && (protectedIds.has('*') || protectedIds.has(node.id)))) {
     throw new Error('前一筆操作仍待確認，暫時無法變更重疊任務。');
