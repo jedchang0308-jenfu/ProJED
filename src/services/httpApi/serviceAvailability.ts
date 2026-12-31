@@ -1,13 +1,17 @@
 let paused = false;
 let serviceNotice = '';
+let collapsedNotice = '';
+export const getCollapsedNotice = () => collapsedNotice;
 const noticeObservers = new Set<() => void>();
 export const getServiceNotice = () => serviceNotice;
 export function subscribeServiceNotice(listener: () => void) {
   noticeObservers.add(listener);
   return () => { noticeObservers.delete(listener); };
 }
-function publishServiceNotice(value: string) {
-  if (serviceNotice === value) return;
+function publishServiceNotice(value: string, collapsed: boolean) {
+  const next = collapsed ? value : '';
+  if (serviceNotice === value && collapsedNotice === next) return;
+  collapsedNotice = next;
   serviceNotice = value;
   for (const listener of noticeObservers) listener();
 }
@@ -75,7 +79,7 @@ export function installServiceStatus() {
   };
   function display(text: string, collapsed = false) {
     shownSchedule = null;
-    publishServiceNotice(text);
+    publishServiceNotice(text, collapsed);
     message.hidden = !text || collapsed;
     message.style.background = writesPaused() ? '#ffebe9' : '#fff4cc';
     message.style.color = writesPaused() ? '#912318' : '#302200';

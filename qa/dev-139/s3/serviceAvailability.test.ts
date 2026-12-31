@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { HttpApiClient } from '../../../src/services/httpApi/httpApiClient';
-import { getServiceNotice, installServiceStatus, subscribeServiceNotice, writesPaused } from '../../../src/services/httpApi/serviceAvailability';
+import { getCollapsedNotice, getServiceNotice, installServiceStatus, subscribeServiceNotice, writesPaused } from '../../../src/services/httpApi/serviceAvailability';
 
 test('scheduled notices accept writes and all scopes, expire and never announce a hold', async t => {
   let button: {onclick: () => void; textContent: string} | undefined;
@@ -58,13 +58,15 @@ test('scheduled notices accept writes and all scopes, expire and never announce 
     assert.ok(banner.textContent.includes(notice.startsAt.toLocaleString('zh-TW')));
     assert.equal(button?.textContent, '×');
     const scheduled = getServiceNotice();
+    assert.equal(getCollapsedNotice(), '');
     const before = changes.length;
     assert.equal(scheduled, banner.textContent);
     button!.onclick();
     await check();
     assert.equal(banner.hidden, true);
     assert.equal(getServiceNotice(), scheduled);
-    assert.equal(changes.length, before);
+    assert.equal(changes.length, before + 1);
+    assert.equal(getCollapsedNotice(), scheduled);
     notice.startsAt = new Date(+notice.startsAt + 30000);
     await check();
     assert.equal(banner.hidden, false);

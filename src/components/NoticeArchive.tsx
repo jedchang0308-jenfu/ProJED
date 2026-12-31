@@ -12,7 +12,7 @@ export function CalendarGuide({ calendar }: {calendar: () => void}) {
       <li>在電腦版 Google 日曆，按「其他日曆」旁的 ＋，選「加入日曆網址」，貼上連結並新增。</li>
       <li>同步可能需要一些時間。確認符合條件的新任務已出現，再從外部日曆移除舊訂閱。</li>
     </ol>
-    <button type="button" className="min-h-11 font-semibold text-primary-700" onClick={calendar}>前往行事曆訂閱</button>
+    <button type="button" className="min-h-11 rounded-md bg-primary-600 px-4 font-semibold text-white hover:bg-primary-700" onClick={calendar}>前往行事曆訂閱</button>
   </div>;
 }
 
@@ -33,28 +33,26 @@ const SYSTEM_NOTICES = [
   },
 ] as const;
 
-export function NoticeArchive({ calendar }: {calendar: () => void}) {
-  const [selectedNotice, setSelectedNotice] = useState<(typeof SYSTEM_NOTICES)[number] | null>(null);
-  const closeNoticeDetails = useCallback(() => setSelectedNotice(null), []);
-  return <>
+export function NoticeArchive({ calendar, guide, setGuide }: {calendar: () => void; guide: boolean; setGuide: (value: boolean) => void}) {
+  const [selection, setSelectedNotice] = useState<(typeof SYSTEM_NOTICES)[number] | null>(null);
+  const selectedNotice = guide ? SYSTEM_NOTICES[0] : selection;
+  const closeNoticeDetails = useCallback(() => { setGuide(false); setSelectedNotice(null); }, [setGuide]);
+  return <section>
     <h3 className="px-4 pt-4 text-sm font-semibold text-slate-600">公告與更新說明</h3>
     <ul className="divide-y divide-slate-100">
       {SYSTEM_NOTICES.map((notice) => (
         <li key={notice.id}>
           <button
             type="button"
-            className="group flex w-full items-center justify-between gap-4 px-4 py-4 text-left transition-colors hover:bg-slate-50 focus:outline-none focus-visible:bg-slate-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/50"
+            className="group flex w-full items-center justify-between gap-4 px-4 py-4 text-left transition-colors hover:bg-slate-50 focus:outline-none focus-visible:bg-slate-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-700"
             aria-haspopup="dialog"
             data-system-notice={notice.id}
             data-system-notice-item="true"
             onClick={() => setSelectedNotice(notice)}
           >
-            <span className="min-w-0 flex-1">
-              <time className="text-xs text-slate-500" dateTime={notice.date}>{notice.date}</time>
-              <span className="mt-1 block text-sm font-bold text-slate-900 group-hover:underline group-focus-visible:underline">{notice.title}</span>
-              <span className="mt-1 block text-sm leading-6 text-slate-600">{notice.message}</span>
-            </span>
-            <ChevronRight size={18} className="shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5 group-focus-visible:translate-x-0.5" aria-hidden="true" />
+            <span className="min-w-0 flex-1 font-medium text-slate-800 group-hover:underline group-focus-visible:underline">{notice.title}</span>
+            <time className="shrink-0 text-xs text-slate-500" dateTime={notice.date}>{notice.date.slice(5).replace('-', '/')}</time>
+            <ChevronRight size={18} className="shrink-0 text-slate-600 transition-transform group-hover:translate-x-0.5 group-focus-visible:translate-x-0.5" aria-hidden="true" />
           </button>
         </li>
       ))}
@@ -65,8 +63,9 @@ export function NoticeArchive({ calendar }: {calendar: () => void}) {
           title={selectedNotice.title}
           onClose={closeNoticeDetails}
         >
+          <p className="mb-3 text-slate-600">{selectedNotice.message}</p>
           {selectedNotice.details ?? <CalendarGuide calendar={() => { closeNoticeDetails(); calendar(); }} />}
         </SystemNoticeDetailsDialog>, document.body
     )}
-  </>;
+  </section>;
 }

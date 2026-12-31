@@ -192,17 +192,20 @@ export function useReceivedInvites() {
   const count=rows.filter(row=>row.approval!=='PENDING').length
   const content=<>{!selected && feedback}
     {error && <button type="button" className="p-4 text-sm text-red-700" onClick={reload}>無法更新邀請，點此重試</button>}
-    {destination && <button type="button" className="px-4 pb-3 text-teal-700" onClick={()=>enter(destination)}>更新權限並開啟看板</button>}
-    {retry && <button type="button" className="p-4 text-teal-700" disabled={paused||busy||error} onClick={()=>act(retry,true)}>重試婉拒及撤回通知</button>}
+    {destination && <button type="button" className="px-4 pb-3 text-primary-700" onClick={()=>enter(destination)}>更新權限並開啟看板</button>}
+    {retry && <button type="button" className="p-4 text-primary-700" disabled={paused||busy||error} onClick={()=>act(retry,true)}>重試婉拒及撤回通知</button>}
     <ul className="divide-y divide-slate-100">
     {!error && rows.map(i=><li key={i.id}>
       <button type="button" data-invitation-notice aria-haspopup="dialog" disabled={paused||busy}
-        className="flex w-full items-center gap-3 border-b border-slate-100 px-4 py-4 text-left text-sm hover:bg-slate-50"
+        className="group flex w-full items-center gap-3 px-4 py-3 text-left text-sm hover:bg-slate-50"
         onClick={()=>show(i)}>
-        <span className="shrink-0 rounded bg-teal-50 px-2 py-1 text-xs font-bold text-teal-800">{i.approval==='PENDING'?'等候核准':'看板邀請'}</span>
-        <span className="min-w-0 flex-1 [overflow-wrap:anywhere] font-semibold text-slate-800">{i.sender || 'ProJet 使用者'} 邀請您加入{i.title?'「'+i.title+'」':'看板'}</span>
+        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+          <span className="block font-bold text-slate-800">{i.approval==='PENDING'?'等候核准':'看板邀請'}{i.title && ' · '+i.title}</span>
+          <span className="text-slate-600">{i.sender || 'ProJet 使用者'} 邀請您加入</span>
+          <span className="ml-2 inline-block font-semibold text-primary-700 group-hover:underline">查看邀請</span>
+        </span>
         <time className="shrink-0 text-xs tabular-nums text-slate-500">{new Date(Number(i.created)).toLocaleDateString('zh-TW',{month:'numeric',day:'numeric'})}</time>
-        <ChevronRight className="shrink-0 text-slate-400" size={16}/>
+        <ChevronRight className="shrink-0 text-slate-600" size={16}/>
       </button>
     </li>)}
     </ul>
@@ -211,8 +214,8 @@ export function useReceivedInvites() {
       title={selected.title|| (selected.external?'外部協作邀請':'看板邀請')} onClose={close}>
       {active && rows.length>1 && <div className="mb-3 flex items-center justify-between text-xs text-slate-500">
         <span>第 {rows.findIndex(i=>i.id===selected.id)+1} 封，共 {rows.length} 封</span>
-        <button type="button" className="min-h-9 font-bold text-teal-700" disabled={busy}
-          onClick={()=>show(rows[(rows.findIndex(i=>i.id===selected.id)+1)%rows.length]!)}>下一封 →</button>
+        <button type="button" className="min-h-9 font-bold text-primary-700" disabled={busy}
+          onClick={()=>show(rows[(rows.findIndex(i=>i.id===selected.id)+1)%rows.length]!)}>下一封</button>
       </div>}
       {!active || (letter && letter.status!=='pending') ? <p>這封邀請已處理或失效。</p> :
         detailError ? <p>無法讀取邀請，請確認帳號或稍後重試。</p> : !letter ? <p>正在讀取邀請…</p> : <>
@@ -230,7 +233,7 @@ export function useReceivedInvites() {
           </> : <>
             <button type="button" disabled={busy} className="min-h-11 px-3" onClick={()=>setConfirming(true)}>婉拒</button>
             <button type="button" disabled={busy} className="min-h-11 px-3" onClick={close}>稍後處理</button>
-            {active.approval!=='PENDING' && <button type="button" disabled={paused||busy} className="min-h-11 rounded-md bg-primary-700 px-3 font-semibold text-white" onClick={()=>act(selected.id,false)}>{active.approval==='ACTIVE'?'加入看板':'接受邀請'}</button>}
+            {active.approval!=='PENDING' && <button type="button" disabled={paused||busy} className="min-h-11 rounded-md bg-primary-600 hover:bg-primary-700 px-3 font-semibold text-white" onClick={()=>act(selected.id,false)}>{active.approval==='ACTIVE'?'加入看板':'接受邀請'}</button>}
           </>}
         </div>
       </>}

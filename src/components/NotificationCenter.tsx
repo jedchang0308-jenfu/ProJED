@@ -1,10 +1,10 @@
-import { Bell, X } from 'lucide-react';
+import { Bell, ChevronRight, X } from 'lucide-react';
 import { useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { InvitationContext } from './useReceivedInvites';
-import { CalendarGuide, NoticeArchive } from './NoticeArchive';
+import { NoticeArchive } from './NoticeArchive';
 import { CalendarNoticeContext } from './useCalendarNotice';
-import { getServiceNotice, subscribeServiceNotice, watchWrites, writesPaused } from '../services/httpApi/serviceAvailability';
+import { getCollapsedNotice, subscribeServiceNotice, watchWrites, writesPaused } from '../services/httpApi/serviceAvailability';
 import { getPwaCheckPresentation } from '../services/pwaUpdatePresentation';
 import { applyPwaUpdate, getPwaUpdateState, subscribePwaUpdateState } from '../services/pwaUpdateService';
 import useBoardStore from '../store/useBoardStore';
@@ -21,40 +21,43 @@ function useUpdate() {
 export function Notifications({ calendar, close }: {calendar: () => void; close?: () => void}) {
   const inbox = useContext(InvitationContext);
   const reminder = useContext(CalendarNoticeContext);
-  const service = useSyncExternalStore(subscribeServiceNotice, getServiceNotice);
+  const service = useSyncExternalStore(subscribeServiceNotice, getCollapsedNotice);
   const paused = useSyncExternalStore(watchWrites, writesPaused);
   const { state, presentation } = useUpdate();
   const reload = inbox?.reload;
   const check = reminder?.check;
   useEffect(() => { void reload?.(); void check?.(); }, [reload, check]);
+  const [guide, setGuide] = useState(false);
   const target = state.targetVersion || state.latestVersion;
-  return <div className="divide-y divide-slate-100 text-sm leading-6 text-slate-800">
+  return <div className="divide-y divide-slate-200 bg-white text-sm leading-6 text-slate-800">
     {inbox?.content}
-    {presentation.showUpdate && target && <section className="bg-primary-50 px-4 py-3">
-      <h3 className="font-bold">請安排時間更新 ProJet</h3>
+    {presentation.showUpdate && target && <section className="px-4 py-3">
+      <h3 className="font-bold">ProJet 有新版本</h3>
       <p className="text-slate-600">更新會重新載入畫面，請先儲存工作。</p>
       <div className="flex flex-wrap gap-2 pt-2">
-        <button type="button" className="min-h-11 rounded-md bg-primary-600 px-4 font-semibold text-white disabled:opacity-60"
+        <button type="button" className="min-h-11 rounded-md bg-primary-600 hover:bg-primary-700 px-4 font-semibold text-white disabled:opacity-60"
           disabled={paused || state.localUpdateBusy}
           onClick={() => void applyPwaUpdate(target).catch(() => { /* service owns recovery feedback */ })}>立即更新</button>
-        {close && <button type="button" className="min-h-11 px-3 text-primary-700" onClick={close}>先繼續工作</button>}
+        {close && <button type="button" className="min-h-11 px-3 text-slate-600" onClick={close}>先繼續工作</button>}
       </div>
       <p role="status">{paused ? '服務恢復後再更新。' : presentation.statusMessage}</p>
     </section>}
     {reminder?.pending && <section className="px-4 py-3">
       <h3 className="font-bold">行事曆訂閱需要重新設定</h3>
-      <p>如果仍在使用舊連結，行事曆可能看不到新任務。確認所有訂閱都已正常後再結束提醒。</p>
-      <details>
-        <summary className="cursor-pointer py-2 text-primary-700">查看設定教學</summary>
-        <CalendarGuide calendar={calendar} />
-      </details>
-      <button type="button" className="min-h-11 pr-4 font-semibold text-primary-700" onClick={calendar}>前往設定</button>
-      <button type="button" className="min-h-11 disabled:opacity-60" disabled={paused || reminder.busy || reminder.failed}
-        onClick={reminder.confirm}>已確認正常</button>
+      <p className="text-slate-600">舊連結可能看不到新任務。請確認訂閱是否正常。</p>
+      <button type="button" aria-haspopup="dialog" onClick={() => setGuide(true)}
+        className="flex min-h-11 items-center gap-1 font-semibold text-primary-700 hover:underline">
+        查看設定教學<ChevronRight size={16} className="text-slate-600" aria-hidden="true"/>
+      </button>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className="min-h-11 rounded-md bg-primary-600 px-4 font-semibold text-white hover:bg-primary-700" onClick={calendar}>前往設定</button>
+        <button type="button" className="min-h-11 px-3 text-slate-600 disabled:opacity-60" disabled={paused || reminder.busy || reminder.failed}
+          onClick={reminder.confirm}>已確認正常</button>
+      </div>
     </section>}
-    {reminder?.failed && <button type="button" className="min-h-11 px-4 text-amber-800" onClick={reminder.check}>未能確認行事曆提醒，點此重查</button>}
-    {service && <section className="px-4 py-3"><h3 className="font-bold">服務狀態</h3><p>{service}</p></section>}
-    <NoticeArchive calendar={calendar}/>
+    {reminder?.failed && <button type="button" className="min-h-11 px-4 text-red-700" onClick={reminder.check}>未能確認行事曆提醒，點此重查</button>}
+    {service && <section className="px-4 py-3"><h3 className="font-bold">服務狀態</h3><p className="text-amber-800">{service}</p></section>}
+    <NoticeArchive calendar={calendar} guide={guide} setGuide={setGuide}/>
   </div>;
 }
 
@@ -102,7 +105,7 @@ export function NotificationBell() {
   return <>
     <button ref={trigger} type="button" data-notification-bell="true" aria-expanded={open}
       aria-label={count ? '通知中心，' + count + ' 件需要處理' : '通知中心'} title="通知中心"
-      className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-slate-700 hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-primary"
+      className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-slate-700 hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-primary-700"
       onClick={() => setOpen(!open)}>
       <Bell size={19} aria-hidden="true"/>
       {count > 0 && <span data-notification-count="true" aria-hidden="true"

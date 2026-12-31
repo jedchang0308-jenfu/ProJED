@@ -10,7 +10,7 @@ const cliPlaywright = (process.env.PATH || '').split(path.delimiter)
   .map(dir => path.resolve(dir, '..', 'playwright'))
   .find(dir => fs.existsSync(path.join(dir, 'package.json')));
 const { chromium } = require(process.env.PROJED_PLAYWRIGHT_MODULE || cliPlaywright || 'playwright');
-const dir = path.resolve('output/dev152/test-dist');
+const dir = path.resolve('output/dev152/brand/test-dist');
 if (!process.argv.includes('--reuse')) {
   process.env.VITE_DATA_BACKEND = 'http';
   await build({mode: 'test', logLevel: 'error', build: {outDir: dir, minify: false}});
@@ -39,7 +39,7 @@ try {
       const data = value => route.fulfill({json:{data:value}});
       if (p === '/api/service-status') return route.fulfill(service ? {json:service,headers:{'retry-after':'1'}} : {status:404});
       if (p === '/api/v1/session') return data({localUserId:'owner',email:'qa@example.invalid',displayName:'QA',createdAt:1,expiresAt:Date.now()+3600000,authContextId:'test-context',entry:'main'});
-      if (p === '/api/v1/invites:inbox') return data(Array.from({length:invites},(_,i)=>({id:String(i),sender:'測試同事',title:i===10?'A'.repeat(120):'設計審查',role:'viewer',external:false,created:String(Date.now()),expires:String(Date.now()+90000)})));
+      if (p === '/api/v1/invites:inbox') return data(Array.from({length:invites},(_,i)=>({id:String(i),sender:['林怡君','陳志明','王雅婷'][i%3],title:['新品設計審查','年度採購計畫','產品上市準備','客服改善','包裝改版','供應商評鑑','專案週會','年度預算','市場調查','試產排程','跨部門協作與新產品上市前最後一輪設計審查及驗證'][i],role:'viewer',external:false,created:String(Date.now()),expires:String(Date.now()+86400000)})));
       if (p === '/api/v1/invites:join') {
         assert.equal(invites,1);
         invites=0;
@@ -75,6 +75,11 @@ try {
     const focus=()=>page.evaluate(()=>window.dispatchEvent(new Event('focus')));
     const esc=()=>page.keyboard.press('Escape');
     try{
+      const shot=async name=>{
+        await page.mouse.move(0,0);
+        await page.evaluate(()=>document.fonts.ready);
+        await page.screenshot({path:dir+'/../'+name+'-'+width+'.png',animations:'disabled'});
+      };
       await bell.waitFor();
       await number('');
       if (width===320) {
@@ -87,6 +92,7 @@ try {
       }
       assert.equal(await page.locator('[data-app-more-badge],[data-inbox-envelope]').count(),0);
       await bell.click();
+      await shot('archive');
       await panel.locator('[data-system-notice="calendar-transition"]').click();
       await page.locator('[data-system-notice-dialog]').waitFor();
       await esc();
@@ -98,16 +104,39 @@ try {
       await page.evaluate(()=>window.__projedPwaUpdateTest.simulateUpdateAvailable());
       await focus(); await number('4');
       await bell.click();
-      await page.screenshot({path:dir+'/../center-'+width+'.png'});
+      await shot('center');
+      const atTime=ms=>new Date(Date.now()+ms).toISOString();
+      service={version:1,eventId:'preview',scope:'writes',updatedAt:atTime(-1000),startsAt:atTime(3600000),expiresAt:atTime(7200000),state:'scheduled'};
+      await page.evaluate(()=>window.dispatchEvent(new Event('pageshow')));
+      await page.getByRole('button',{name:'關閉維護預告'}).waitFor();
+      assert.equal(await panel.getByText(/預計維護時間/).count(),0);
+      await page.setViewportSize({width,height:900});
+      await page.waitForFunction(()=>{const el=document.querySelector('[data-notification-panel]');return el && el.scrollHeight<=el.clientHeight+1});
+      await number('4');
+      await shot('all');
+      await page.setViewportSize({width,height:1480});
+      invites=11;await focus();await number('9+');
+      await shot('everything');
+      await page.setViewportSize({width,height:760});
+      await shot('overflow');
+      invites=2;await focus();await number('4');
+      service=null;
+      await page.evaluate(()=>window.dispatchEvent(new Event('pageshow')));
+      await page.getByRole('button',{name:'關閉維護預告'}).waitFor({state:'hidden'});
       await panel.getByText('先繼續工作').click();
       await number('4');
       await bell.click();
       await panel.locator('[data-invitation-notice]').first().click();
       await page.locator('[data-invitation-letter]').waitFor();
+      await shot('invite');
       await esc();
       await page.locator('[data-system-notice-dialog]').waitFor({state:'hidden'});
       await panel.getByText('查看設定教學',{exact:true}).click();
-      await panel.getByText(/在電腦版 Google 日曆/).waitFor();
+      const guide=page.locator('[data-system-notice-dialog]');
+      await guide.getByText(/在電腦版 Google 日曆/).waitFor();
+      await shot('guide');
+      await esc();
+      await guide.waitFor({state:'hidden'});
       await number('4');
       await panel.getByText('已確認正常').click();
       await number('3');assert.equal(confirmed,1);
@@ -132,6 +161,7 @@ try {
       await focus();await number('1');
       await page.locator('[data-system-notice-dialog]').waitFor({state:'hidden'});
       if(await panel.isVisible()) await esc();
+      await bell.click();await shot('update');await esc();
       await page.evaluate(()=>window.__projedPwaUpdateTest.simulateUpdated());
       await number('');
       await page.screenshot({path:dir+'/../resolved-'+width+'.png'});
@@ -165,6 +195,7 @@ try {
         service.state='degraded';service.scope='writes';
         await refresh();
         await page.getByText(/可讀取，暫停儲存/).waitFor();
+        await shot('paused');
         service.state='ready';service.scope='all';
         await page.getByText(/可讀取，暫停儲存/).waitFor({state:'hidden'});
         assert.equal(await page.getByText(/尚未儲存，現在可以儲存|恢復正常|尚待確認/).count(),0);
