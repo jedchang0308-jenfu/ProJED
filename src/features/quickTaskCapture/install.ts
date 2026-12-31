@@ -142,14 +142,14 @@ export const installQuickInstallGuide = (container: HTMLElement, options?: Quick
   checkStatus.hidden = true;
   const readyStatus = document.createElement('small');
   readyStatus.dataset.quickUpdateAvailable = 'true';
-  readyStatus.textContent = '新版已就緒';
+  readyStatus.textContent = '更新會重新載入畫面，請先儲存工作。';
   readyStatus.hidden = true;
   const updateActions = document.createElement('div');
   updateActions.className = 'quick-task-update-actions';
   updateActions.hidden = true;
-  const reloadButton = createButton('更新', 'quickUpdateReload');
+  const reloadButton = createButton('立即更新', 'quickUpdateReload');
   reloadButton.hidden = true;
-  const laterButton = createButton('稍後', 'quickUpdateLater');
+  const laterButton = createButton('先繼續工作', 'quickUpdateLater');
   laterButton.hidden = true;
   updateActions.append(reloadButton, laterButton);
 
@@ -645,7 +645,8 @@ export const installQuickInstallGuide = (container: HTMLElement, options?: Quick
   const onReloadClick = () => { void applyCheckedUpdate(); };
   const onLaterClick = () => {
     if (!active || suspended || !menu.open || reloadPending || updateState?.localUpdateBusy) return;
-    updateApi?.dismissPwaUpdatePrompt();
+    closeMenu();
+    summary.focus();
   };
   const onInstallClick = () => {
     if (!active || suspended) return;

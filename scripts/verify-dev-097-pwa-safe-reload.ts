@@ -144,6 +144,11 @@ assert('manual data refresh rejects an unsaved draft without preparing it',
 const dirtyGate = await requestPwaReloadBoundary('app-open', 'home');
 assert('dirty owner blocks automatic boundary without navigation', !dirtyGate.ok && dirtyGate.code === 'OWNER_ACTION_REQUIRED' && dirtyGate.localState === 'dirty', { dirtyGate, snapshot: getPwaReloadSafetySnapshot() });
 
+const updateGate = await requestPwaReloadBoundary('user-confirmed', 'home', { prepareDirty: false });
+assert('DEV-152 manual update leaves the dirty owner untouched and requires a new click',
+  !updateGate.ok && updateGate.code === 'OWNER_ACTION_REQUIRED'
+    && ownerStates.get('record-draft')?.state === 'dirty' && ownerStates.get('record-draft')?.revision === 2);
+
 const preparedGate = await requestPwaReloadBoundary('user-confirmed', 'home');
 assert('user-confirmed boundary prepares dirty owner and rechecks it', preparedGate.ok && getPwaReloadSafetySnapshot().state === 'safe', { preparedGate, snapshot: getPwaReloadSafetySnapshot() });
 

@@ -49,8 +49,10 @@ export const getPwaCheckPresentation = (state: PwaUpdateState, operation: PwaChe
             : !available && !isRecovery && state.lastAppliedAt && state.previousVersion !== state.currentVersion ? '已完成更新'
               : null,
     showUpdate: available,
-    showLater: available && !state.dismissedAt && !state.localUpdateBusy,
-    showBadge: available && !state.dismissedAt && !state.localUpdateBusy,
+    showLater: available && !state.localUpdateBusy,
+    // Pending work follows this document, even while deferred, applying or awaiting retry.
+    showBadge: state.updateAvailable || (state.failureKind === 'update'
+      && Boolean(state.targetVersion && state.targetVersion !== state.currentVersion)),
     clearResult,
   };
 };

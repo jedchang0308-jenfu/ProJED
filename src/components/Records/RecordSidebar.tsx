@@ -2,6 +2,7 @@ import React from 'react';
 import dayjs from 'dayjs';
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, FileText, Loader2, LogOut, MoreHorizontal, PenLine, Plus, Save, Send, SendHorizontal, Sparkles, Trash2, X } from 'lucide-react';
 import useAuthStore from '../../store/useAuthStore';
+import { usePausedDraft } from '../../hooks/usePausedDraft';
 import useBoardStore from '../../store/useBoardStore';
 import useRecordStore, { createRecordScopeKey } from '../../store/useRecordStore';
 import { useMemberStore } from '../../store/useMemberStore';
@@ -930,6 +931,8 @@ const RecordSidebar: React.FC = () => {
     if (transition.changed) setProjectChangeImport(transition.state);
   }, [projectChangePreviewSource, projectChangeImport]);
 
+  const draftIsDirty = Boolean(draft && getRecordDraftSignature(draft) !== draftBaselineSignature);
+  const maintenance = usePausedDraft(draftEditorSession, draftIsDirty);
   if (!nodes || (isMeetingMode && isMeetingRecordUnavailable)) return null;
 
   const composerVariant = getRecordComposerVariant(draft, isMeetingMode);
@@ -939,7 +942,6 @@ const RecordSidebar: React.FC = () => {
   const selectedLinks = draft?.taskLinks || [];
   const isSynthesizing = meetingSynthesisStatus === 'synthesizing';
   const isMeetingWorkflow = draft?.type === 'meeting';
-  const draftIsDirty = Boolean(draft && getRecordDraftSignature(draft) !== draftBaselineSignature);
   const meetingActionState = getMeetingRecordActionState({
     draft,
     activeWorkspaceId,
@@ -986,10 +988,10 @@ const RecordSidebar: React.FC = () => {
     (scopedRecords.some(record => record.id === draft.id) || lastSaveFeedback?.recordId === draft.id)
   );
   const publishedAt = lastSaveFeedback?.savedAt ? dayjs(lastSaveFeedback.savedAt).format('HH:mm') : '';
-  const canSave = isMeetingWorkflow
+  const canSave = !maintenance.paused && (isMeetingWorkflow
     ? meetingActionState.canSaveDraft
-    : Boolean(activeWorkspaceId && activeBoardId && draft && draft.title.trim());
-  const canPublish = Boolean(
+    : Boolean(activeWorkspaceId && activeBoardId && draft && draft.title.trim()));
+  const canPublish = !maintenance.paused && Boolean(
     isMeetingWorkflow
       ? meetingActionState.canPublish
       : activeWorkspaceId &&
@@ -1023,7 +1025,8 @@ const RecordSidebar: React.FC = () => {
     isProjectImportExpanded,
     projectChangeImport.eventCount,
   );
-  const meetingWorkflowStepsForDisplay: MeetingWorkflowArrowStepItem[] = meetingWorkflowSteps;
+  const meetingWorkflowStepsForDisplay: MeetingWorkflowArrowStepItem[] = meetingWorkflowSteps.map(step =>
+    maintenance.paused && step.command !== 'focusContent' ? { ...step, enabled: false } : step);
   const projectImportWorkLogStep: WorkLogWorkflowStep = {
     id: 'project_import',
     label: '匯入',
@@ -1523,6 +1526,9 @@ const RecordSidebar: React.FC = () => {
       ) : null}
 
       <div ref={composerScrollRef} data-record-composer-scroll-owner className="flex min-h-0 flex-1 flex-col overflow-auto">
+        {maintenance.resumed && canSave && !saving && (
+          <p role="status" className="px-3 pt-2 text-xs text-primary-700">尚未儲存，現在可以儲存。</p>
+        )}
         <section data-record-composer-variant={composerVariant} className="flex min-h-0 flex-1 flex-col border-b border-slate-100 p-3">
           {draft ? (
             <div className="flex min-h-0 flex-1 flex-col space-y-3">

@@ -305,11 +305,12 @@ export const preparePwaReloadOwners = async (): Promise<PwaReloadGateResult> => 
 export const requestPwaReloadBoundary = async (
   boundary: PwaReloadBoundary,
   view: PwaReloadSurface | null,
+  { prepareDirty = true } = {},
 ): Promise<PwaReloadGateResult> => {
   currentView = view;
   pendingBoundary = boundary;
   const local = evaluateLocalSafety(view);
-  if (!local.ok && boundary === 'user-confirmed' && local.localState === 'dirty') {
+  if (!local.ok && prepareDirty && boundary === 'user-confirmed' && local.localState === 'dirty') {
     const prepared = await preparePwaReloadOwners();
     if (!prepared.ok) pendingBoundary = null;
     if (prepared.ok) {

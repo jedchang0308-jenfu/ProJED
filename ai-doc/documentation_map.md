@@ -1,5 +1,7 @@
 # ProJet Documentation Map
 
+- [DEV-152 通知中心](dev_task.md#dev-152-notification-center) · [四級提醒與計數](specs/SPEC-152-notification-center.md#levels) · [驗收案例](specs/SPEC-152-notification-center.md#acceptance)
+
 - [DEV-151 任務](dev_task.md#acceptance-dev-151) · [ProJet 外部協作與看板驗收](specs/SPEC-151-external-acceptance.md) · [共同驗收規則](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#risk-based-acceptance)
 
 - [DEV-148 ProJet 主控](dev_task.md#dev-148-projet) · [更名計畫](specs/SPEC-148-projet-system-rename.md) · [跨專案交接](specs/DEV-148-handoffs.md)

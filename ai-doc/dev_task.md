@@ -1,5 +1,13 @@
 # ProJet Dev Task Control Board
 
+<a id="dev-152-notification-center"></a>
+
+## DEV-152 ProJet 通知中心
+
+**開發已完成，隔離驗收結果見 [N01–N12](specs/SPEC-152-notification-center.md#results)。未正式發布。** 主站整合單一鈴鐺與設定入口，按尚需本人處理的事項計數。主站和 Quick 由使用者決定一般更新時機，維護恢復只提醒仍有未儲存內容的人。
+
+行事曆教學已提供。精準提醒及本人確認已用隔離資料驗證，缺乏正式舊連結受影響名單，實際對象辨識尚未完成，預設不加數字。無正式資料變更。外部行事曆同步、實機與正式環境未驗。
+
 <a id="acceptance-dev-151"></a>
 
 - **[DEV-151　看板、快速記事與 AI](specs/SPEC-151-external-acceptance.md#autonomy-p0)**　驗共用登入、外部邀請、跨日續用及離線換人。 · [Git 歷史索引](https://github.com/jedchang0308-jenfu/ProJED/blob/f86d394c79e569bd30422c17ba18569d528c7f9b/ai-doc/dev_task.md)
@@ -120,6 +128,8 @@ Active repo：`C:\VIBE CODING\ProJED\ProJED`。不要從 `C:\VIBE CODING\ProJED`
 <a id="dev-141-manual-app-updates"></a>
 
 ## DEV-141：新版先通知，由使用者手動更新
+
+後續變更見 [DEV-152 手動套用與計數](specs/SPEC-152-notification-center.md#updates)。以下保留既有基線與歷史結果。
 
 - **2026-12-01 現行修訂：全分頁確認安全後自動更新（尚未正式發布）。** 精確目標版 worker 逐一取得同 origin 所有開啟頁面的 prepare／commit 新安全回覆，只有前景發起分頁自動導航；新、未回應、舊文件、dirty、未保存／同步與既有 reservation 均阻擋。保留稍後、版次確認、固定入口、手動更新及恢復；不同 origin 分別確認。已固定在舊手動版的安裝須先正常手動更新一次，不能靠伺服器發布更換既有 JS。現行權威見 [SPEC-041 修訂](specs/SPEC-041-pwa-update-notification-cache-recovery.md#dev-141-manual-app-updates)。下列驗收與發布紀錄仍只屬原手動版。
 

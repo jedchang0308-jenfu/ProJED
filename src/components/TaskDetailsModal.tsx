@@ -22,7 +22,8 @@ import {
 } from '../utils/taskNoteRichContent';
 import { toast } from '../store/useToastStore';
 import { isPrimaryPointerActivation } from '../interactions/pointerActivation';
-import { watchWrites, writesPaused } from '../services/httpApi/serviceAvailability';
+import { writesPaused } from '../services/httpApi/serviceAvailability';
+import { usePausedDraft } from '../hooks/usePausedDraft';
 import { dataBackend, nodeService } from '../services/dataBackend';
 import { isTaskWorkbenchUnplacedTask, readTaskWorkbenchUnplacedTasks } from '../features/taskWorkbench/placement';
 import { supabaseTaskWorkbenchUnplacedService } from '../services/supabase/taskWorkbenchUnplacedService';
@@ -302,7 +303,6 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
   const pendingTitleEditNodeId = useBoardStore((state) => state.pendingTitleEditNodeId);
   const pendingTitleEditInitialValue = useBoardStore((state) => state.pendingTitleEditInitialValue);
   const setPendingTitleEditNodeId = useBoardStore((state) => state.setPendingTitleEditNodeId);
-  const savingPaused = React.useSyncExternalStore(watchWrites, writesPaused, writesPaused) && dataBackend === 'http';
   const [size, setSize] = React.useState(readSavedSize);
   const [minimumModalSize, setMinimumModalSize] = React.useState(getMinimumModalSize);
   const [maximumModalSize, setMaximumModalSize] = React.useState(getMaximumModalSize);
@@ -327,6 +327,9 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
     editorRevision: 0,
   }));
   const noteEditRef = React.useRef(noteEdit);
+  const maintenance = usePausedDraft(nodeId, dataBackend === 'http' && canPersistTask &&
+    (Object.keys(fieldEdit.draft).length > 0 || Boolean(noteEdit.draft)));
+  const savingPaused = maintenance.paused && dataBackend === 'http';
   const pendingNoteWriteRef = React.useRef<{
     operationId: string;
     submittedNotes: TaskDetailNote[];
@@ -1750,7 +1753,9 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
   const showSaveRecovery = saveState === 'error' || saveState === 'unknown';
   const showRecoveryPanel = showSaveRecovery || Boolean(saveFailure && notesConflict);
   const hasSaveConflict = fieldConflict || notesConflict;
-  const recoveryTitle = saveFailure ? describeTaskDetailsSaveFailure(saveFailure, saveState === 'unknown')
+  const recoveryTitle = maintenance.resumed && saveFailure?.code === 'SERVICE_MAINTENANCE'
+    ? '尚未儲存，現在可以重試儲存。'
+    : saveFailure ? describeTaskDetailsSaveFailure(saveFailure, saveState === 'unknown')
     : saveState === 'unknown' ? '本機草稿待確認' : '變更未能同步';
   const recoveryInstruction = hasSaveConflict ? '請先處理下方的資料衝突。'
     : dataBackend === 'http' || saveState === 'unknown' ? '重試時會先確認雲端，再同步待儲存的變更。'
@@ -1882,6 +1887,8 @@ export const TaskDetailsModal: React.FC<TaskDetailsModalProps> = ({
                   <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
                   儲存中…
                 </span>
+              ) : maintenance.resumed && !hasSaveConflict && localDraftStatus !== 'failed' ? (
+                <span className="text-primary-700">尚未儲存，現在可以儲存。</span>
               ) : saveState === 'saved' ? (
                 <span className="inline-flex items-center gap-1.5 text-emerald-700">
                   <CheckCircle2 size={14} aria-hidden="true" />

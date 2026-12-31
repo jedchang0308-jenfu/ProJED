@@ -209,7 +209,7 @@ try {
   publish('B');
   await refreshCheck(main);
   await workerVersion(main, 'B', 'waiting');
-  await main.locator('[data-app-more-update-badge]').waitFor();
+  await main.locator('[data-notification-count]').waitFor();
   await quick.bringToFront();
   await refreshCheck(quick);
   await quick.locator('[data-quick-update-badge]').waitFor();
@@ -234,7 +234,7 @@ try {
   record('A01', { main: await state(main), quick: await state(quick), mainNavs: mainNavs(), quickNavs: quickNavs() });
 
   await main.locator('[data-app-update-later]').click();
-  await main.locator('[data-app-more-update-badge]').waitFor({ state: 'hidden' });
+  await main.locator('[data-notification-count]').waitFor();
   await main.reload({ waitUntil: 'domcontentloaded' });
   await loaded(main, 'A');
   assert.equal((await state(main)).adopted, version('A'));
@@ -250,7 +250,7 @@ try {
   await first.locator('[data-mobile-pan-surface="gantt"]').waitFor();
   await openMenu(first);
   await first.locator('[data-app-update-reload]').waitFor();
-  assert.equal(await first.locator('[data-app-more-update-badge]').count(), 0);
+  assert.equal(await first.locator('[data-notification-count]').textContent(), '1');
   const second = await context.newPage();
   const secondNavs = observe(second, 'quick-restored-A');
   await second.goto(origin + '/quick-task/', { waitUntil: 'domcontentloaded' });

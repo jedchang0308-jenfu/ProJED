@@ -154,7 +154,7 @@ async (page) => {
     await menu.click();
     const settingsAction = target.locator('[data-app-more-settings="true"]');
     await settingsAction.waitFor({ state: 'visible' });
-    if (await settingsAction.getAttribute('aria-current') === 'page') {
+    if (await settingsAction.getAttribute('title') === '回到看板') {
       await menu.click();
     } else {
       await settingsAction.click();

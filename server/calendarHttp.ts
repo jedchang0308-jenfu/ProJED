@@ -1,5 +1,6 @@
 import type { IncomingMessage } from 'node:http';
 
+import { calendarTransition } from './calendarTransition.js';
 import { runActorTransaction } from './actorTransaction.js';
 import { buildCalendarFeed, CalendarRepository, calendarTokenHash, normalizeCalendarInput } from './calendar.js';
 import type { RuntimeConfig } from './config.js';
@@ -16,7 +17,7 @@ const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 
 type Operation =
   | { kind: 'feed'; token: string }
-  | { kind: 'list' | 'create' | 'references' }
+  | { kind: 'list' | 'create' | 'references' | 'transition' | 'confirm-transition' }
   | { kind: 'update' | 'delete' | 'enable' | 'disable' | 'rotate'; id: string };
 
 export interface CalendarHttpResult {
@@ -44,6 +45,10 @@ function operationFor(rawUrl: string | undefined, method: string | undefined): O
     if (method === 'GET') return { kind: 'list' };
     if (method === 'POST') return { kind: 'create' };
     return null;
+  }
+  if (parts.length === 5 && parts[4] === 'transition') {
+    if (method === 'GET') return { kind: 'transition' };
+    if (method === 'POST') return { kind: 'confirm-transition' };
   }
   if (parts.length === 5 && parts[4] === 'references' && method === 'GET') return { kind: 'references' };
   const id = parts[4] ?? '';
@@ -130,7 +135,11 @@ export function createCalendarHttpDispatcher(
       }
       assertExpectedActor(request, actor);
       let data: unknown;
-      if (operation.kind === 'list') {
+      if (operation.kind === 'transition' || operation.kind === 'confirm-transition') {
+        const readOnly = operation.kind === 'transition';
+        const body = readOnly ? undefined : await readJsonBody(request, MAX_BODY_BYTES);
+        data = await runActorTransaction(database, config, actor, port => calendarTransition(port, body), { readOnly });
+      } else if (operation.kind === 'list') {
         data = await runActorTransaction(database, config, actor, port => repository.list(port), { readOnly: true });
       } else if (operation.kind === 'references') {
         data = await runActorTransaction(database, config, actor, port => repository.listReferences(port), { readOnly: true });

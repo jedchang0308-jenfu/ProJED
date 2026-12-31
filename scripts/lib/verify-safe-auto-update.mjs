@@ -8,25 +8,13 @@ export async function verifySafeAutoUpdate({
     await page.bringToFront();
     await refreshCheck(page);
   };
-  await context.addInitScript(() => {
-    window.__autoUpdateProbes = [];
-    const send = MessagePort.prototype.postMessage;
-    MessagePort.prototype.postMessage = function(message, ...rest) {
-      if (message?.type === 'PROJED_PWA_SAFE_UPDATE_V1' && typeof message.ok === 'boolean') {
-        window.__autoUpdateProbes.push({ phase: message.phase + '-ack', ok: message.ok, target: message.targetVersion });
-      }
-      return send.call(this, message, ...rest);
-    };
-    navigator.serviceWorker?.addEventListener('message', event => {
-      const message = event.data;
-      if (message?.type === 'PROJED_PWA_SAFE_UPDATE_V1') {
-        window.__autoUpdateProbes.push({ phase: message.phase, target: message.targetVersion });
-      }
-    });
-  });
-  const waitForProbe = (page, target) => page.waitForFunction(expected =>
-    window.__autoUpdateProbes.some(probe => probe.phase === 'prepare' && probe.target === expected),
-  version(target), { timeout: 30000 });
+  // Observe for longer than the previous 500 ms auto-apply debounce. The
+  // waiting worker is ready but navigation still requires a user action.
+  const remainPinned = async (page, label) => {
+    await page.waitForFunction(() => !!navigator.serviceWorker);
+    await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 1100)));
+    assert.equal((await state(page)).version, version('A'), label);
+  };
   publish('A');
   const main = context.pages()[0];
   await main.goto(origin);
@@ -50,7 +38,8 @@ export async function verifySafeAutoUpdate({
   publish('B');
   await foreground(main);
   await workerVersion(main, 'B', 'waiting');
-  await waitForProbe(quick, 'B');
+  await main.locator('[data-notification-count]').waitFor();
+  await remainPinned(main, 'dirty peer');
   assert.equal(await title.inputValue(), '保留離線草稿');
   assert.equal(mainNavs(), 0);
   assert.equal(quickNavs(), 0);
@@ -62,7 +51,8 @@ export async function verifySafeAutoUpdate({
   await legacy.getByText('Older client fixture').waitFor();
   await title.fill('');
   await foreground(main);
-  await waitForProbe(legacy, 'B');
+  await remainPinned(main, 'legacy peer');
+  await legacy.getByText('Older client fixture').waitFor();
   assert.equal(mainNavs(), 0);
   assert.equal(quickNavs(), 0);
   record('AUTO-unresponsive-peer', { mainNavs: mainNavs(), quickNavs: quickNavs() });
@@ -76,27 +66,39 @@ export async function verifySafeAutoUpdate({
   assert.equal((await state(quick)).version, version('A'));
   await context.setOffline(false);
   await foreground(main);
-  const diagnostics = async page => page.evaluate(() => ({
-    online: navigator.onLine, visibility: document.visibilityState,
-    version: document.querySelector('meta[name="projed-shell-version"]')?.content,
-    probes: window.__autoUpdateProbes.slice(-24),
-  }));
-  try { await loaded(main, 'B'); }
-  catch (error) {
-    console.error('Automatic update state', JSON.stringify({ main: await diagnostics(main), quick: await diagnostics(quick) }));
-    throw error;
-  }
-  await trigger.waitFor();
+  await remainPinned(main, 'online after all clients safe');
   await foreground(quick);
-  try { await loaded(quick, 'B'); }
-  catch (error) {
-    console.error('Quick automatic update state', JSON.stringify({ main: await diagnostics(main), quick: await diagnostics(quick) }));
-    throw error;
-  }
-  await title.waitFor();
+  const menu = quick.locator('[data-quick-install-menu] summary');
+  await quick.locator('[data-quick-update-badge]').waitFor();
+  await menu.click();
+  await quick.locator('[data-quick-update-later]').click();
+  await remainPinned(quick, 'deferred safe quick');
+  await quick.locator('[data-quick-update-badge]').waitFor();
   assert.equal(await title.inputValue(), '');
+  assert.equal(mainNavs(), 0);
+  assert.equal(quickNavs(), 0);
+  record('DEV152-online-safe-no-navigation', { clicks: 0, mainNavs: mainNavs(), quickNavs: quickNavs(),
+    main: await state(main), quick: await state(quick) });
+  await menu.click();
+  await quick.locator('[data-quick-update-reload]').click();
+  await loaded(quick, 'B');
+  assert.equal(quickNavs(), 1);
+  assert.equal(mainNavs(), 0);
+  await foreground(main);
+  await remainPinned(main, 'another tab already updated');
+  const bell = main.locator('[data-notification-bell]');
+  const panel = main.locator('[data-notification-panel]');
+  await bell.click();
+  await panel.getByRole('button', { name: '先繼續工作' }).click();
+  await panel.waitFor({ state: 'hidden' });
+  assert.equal(await main.locator('[data-notification-count]').textContent(), '1');
+  await bell.click();
+  await panel.getByRole('button', { name: '立即更新' }).click();
+  await loaded(main, 'B');
+  await bell.waitFor();
+  assert.equal(await main.locator('[data-notification-count]').count(), 0);
   assert.equal(mainNavs(), 1);
   assert.equal(quickNavs(), 1);
-  record('AUTO-online-safe', { clicks: 0, mainNavs: mainNavs(), quickNavs: quickNavs(),
+  record('DEV152-online-explicit', { clicks: 2, mainNavs: mainNavs(), quickNavs: quickNavs(),
     main: await state(main), quick: await state(quick) });
 }

@@ -11,6 +11,26 @@ const check = async (name, work) => {
   try { await work(); results.push({ name, ok: true }); }
   catch (error) { results.push({ name, ok: false, error: error.stack }); }
 };
+// Keep worker/participant scenarios below for old installed clients. New clients
+// must neither participate in nor initiate a round on behalf of the user.
+await check('DEV-152 lifecycle has no automatic update participant or initiating timer', () => {
+  const service = fs.readFileSync('src/services/pwaUpdateService.ts', 'utf8');
+  assert.doesNotMatch(service, /installAutomaticPwaUpdate|scheduleAutomaticUpdate/);
+});
+await check('DEV-152 a deferred, busy or failed update stays counted until adopted', () => {
+  const module = { exports: {} };
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/services/pwaUpdatePresentation.ts', 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText,
+  { module, exports: module.exports });
+  const view = state => module.exports.getPwaCheckPresentation({
+    status: 'update-available', currentVersion: 'release:A', targetVersion: 'release:B',
+    updateAvailable: true, ...state,
+  }, { pending: false, result: null });
+  assert.equal(view({ dismissedAt: 1234 }).showBadge, true);
+  assert.equal(view({ localUpdateBusy: true }).showBadge, true);
+  assert.equal(view({ status: 'failed', updateAvailable: false, failureKind: 'update' }).showBadge, true);
+  assert.equal(view({ status: 'idle', currentVersion: 'release:B', updateAvailable: false }).showBadge, false);
+});
 const flush = async () => { for (let n = 0; n < 20; n++) await Promise.resolve(); };
 const target = () => {
   const listeners = new Map();

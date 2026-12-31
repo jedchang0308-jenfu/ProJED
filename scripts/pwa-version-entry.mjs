@@ -10,7 +10,6 @@ export async function bootPinnedVersion(latestVersion, entryPath) {
   const valid = value => typeof value === 'string' && /^(release|build):[A-Za-z0-9][A-Za-z0-9._-]{0,159}$/.test(value);
   let version;
   let mayAdopt = false;
-  let fallbackVersion;
   const readLatest = async () => {
     try {
       const response = await fetch('/app-shell-meta.json?initial=' + Date.now(), { cache: 'no-store', signal: AbortSignal.timeout(5000) });
@@ -36,21 +35,6 @@ export async function bootPinnedVersion(latestVersion, entryPath) {
     version = reserved ? requested : (tab || adopted || latestVersion);
     mayAdopt = reserved || (!tab && !adopted);
     if (!valid(version)) throw new Error('version-record-invalid');
-    // Only at document startup. A previously open tab follows the migrated
-    // device pin on its next launch. Never reload a live editor.
-    if (!reserved && (tab || adopted) && (!tab || valid(tab)) && (!adopted || valid(adopted))
-      && latestVersion.startsWith('release:')) {
-      const migrated = localStorage.getItem('projed:pwa:toolbar-recovery:v1');
-      if (migrated && adopted && tab && tab !== adopted && migrated === adopted) {
-        fallbackVersion = tab;
-        version = adopted;
-      } else if (!migrated && (version !== latestVersion || adopted !== latestVersion)
-        && await readLatest() === latestVersion) {
-        if (version !== latestVersion) fallbackVersion = version;
-        version = latestVersion;
-        mayAdopt = true;
-      }
-    }
   } catch { storageError = true; }
 
   const showRecovery = (message) => {
@@ -109,7 +93,7 @@ export async function bootPinnedVersion(latestVersion, entryPath) {
     showRecovery('無法讀取已採用版本，請確認瀏覽器儲存設定。您也可以手動選擇更新。');
     return;
   }
-  const boot = { version, mayAdopt, confirmed: false, toolbarTarget: latestVersion };
+  const boot = { version, mayAdopt, confirmed: false };
   window.__PROJED_VERSION_BOOT__ = boot;
   const fail = () => { if (!boot.confirmed) showRecovery('原版本的檔案未能載入，可能暫時離線或已停止提供。請重試，或手動檢查更新。'); };
   const onError = event => {
@@ -124,7 +108,7 @@ export async function bootPinnedVersion(latestVersion, entryPath) {
   boot.timer = window.setTimeout(fail, 30000);
   const loadEntry = async () => {
       const response = await fetch('/app-releases/' + version.replace(':', '-') + '/' + entryPath,
-        { cache: 'no-cache', ...(fallbackVersion ? { signal: AbortSignal.timeout(10000) } : {}) });
+        { cache: 'no-cache' });
       if (!response.ok) throw new Error('version-unavailable');
       const html = await response.text();
       const parsed = new DOMParser().parseFromString(html, 'text/html');
@@ -133,13 +117,7 @@ export async function bootPinnedVersion(latestVersion, entryPath) {
       }
       return html;
   };
-  loadEntry().catch(error => {
-      if (!fallbackVersion) throw error;
-      boot.version = version = fallbackVersion;
-      boot.mayAdopt = mayAdopt = false;
-      fallbackVersion = undefined;
-      return loadEntry();
-    }).then(html => {
+  loadEntry().then(html => {
       // Original location, OAuth query/hash, history and PWA scope stay unchanged.
       document.open(); document.write(html); document.close();
       // document.open clears Window listeners, so install recovery after replacement.

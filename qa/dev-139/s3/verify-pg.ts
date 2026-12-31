@@ -807,7 +807,33 @@ try {
   });
   if (process.env.PROJED_DEV139_BROWSER_SMOKE === '1') {
     for (const scenario of ['http-ui', 'rag-ui', 'quick-http-binding', 'board-share-scope'] as const) {
-      await runIndependent(scenario, () => runBrowserSmoke(base, scenario));
+      await runIndependent(scenario, async () => {
+        if (scenario !== 'rag-ui') return runBrowserSmoke(base, scenario);
+        // #194 retired the RAG launcher. Exercise the real panel and real HTTP
+        // with a test-only store opener as in #195. Never alter the release dist.
+        const { build } = await import('vite');
+        const previous = httpConfig.staticRoot;
+        const outDir = resolve('output/dev139-rag-fixture');
+        await build({
+          mode: 'test', envDir: false, logLevel: 'error',
+          define: { 'import.meta.env.VITE_DATA_BACKEND': JSON.stringify('http') },
+          build: { outDir, minify: false },
+          plugins: [{
+            name: 'isolated-rag-opener', enforce: 'pre',
+            transform(code, id) {
+              if (id.endsWith('/src/store/useRagStore.ts')) {
+                return code + '\nwindow.__qaOpenRag = () => useRagStore.getState().setIsOpen(true);';
+              }
+            },
+          }],
+        });
+        try {
+          httpConfig.staticRoot = outDir;
+          await runBrowserSmoke(base, scenario);
+        } finally {
+          httpConfig.staticRoot = previous;
+        }
+      });
     }
     await runIndependent('calendar-ui-and-postgres-readback', async () => {
       assert.ok(browserActor);
@@ -1064,6 +1090,34 @@ try {
   assert.equal(calendarListResponse.status, 200);
   assert.equal(calendarListText.includes(tokenHash), false);
   assert.equal(calendarListText.includes(token), false);
+  // DEV-152: only verified, unmodified and personally owned subscriptions are actionable.
+  const transitionPath = '/api/v1/calendar-subscriptions/transition';
+  const otherDevice = clientFor('qa-a', actorA);
+  const transition = async (client = otherDevice, confirmed?: string[]) =>
+    (await client.request<{data: string[]}>(transitionPath, confirmed ?
+      {method: 'POST', body: {confirmed}} : {})).data;
+  const previousManifest = process.env.PROJET_CALENDAR_TRANSITION_V1;
+  const subscriptionId = createdCalendar.subscription.id;
+  try {
+    process.env.PROJET_CALENDAR_TRANSITION_V1 = '';
+    assert.deepEqual(await transition(), []);
+    const revision = await runActorTransaction(database, config, actorA, port => port.query<{stamp: string}>(
+      'SELECT (extract(epoch FROM updated_at)*1000000)::bigint::text AS stamp FROM projed_core.calendar_subscriptions WHERE id=$1::uuid',
+      [subscriptionId]));
+    const stamp = revision.rows[0]!.stamp;
+    process.env.PROJET_CALENDAR_TRANSITION_V1 = JSON.stringify({[subscriptionId]:String(Number(stamp)-1)});
+    assert.deepEqual(await transition(), []);
+    process.env.PROJET_CALENDAR_TRANSITION_V1 = JSON.stringify({[subscriptionId]:stamp});
+    assert.deepEqual(await transition(), [subscriptionId]);
+    assert.deepEqual(await transition(clientFor('qa-c',actorC), [subscriptionId]), []);
+    assert.deepEqual(await transition(), [subscriptionId]);
+    assert.deepEqual(await transition(clientFor('qa-a',actorA), [subscriptionId]), []);
+    assert.deepEqual(await transition(), []);
+    assert.deepEqual(await transition(otherDevice, [subscriptionId]), []);
+  } finally {
+    if (previousManifest === undefined) delete process.env.PROJET_CALENDAR_TRANSITION_V1;
+    else process.env.PROJET_CALENDAR_TRANSITION_V1 = previousManifest;
+  }
   // This fixture must exceed the feed's 1000-row limit. Seed it in bounded
   // runtime transactions so host speed does not turn fixture setup into a
   // synthetic 1001-row mutation benchmark; production timeouts/RLS stay intact.

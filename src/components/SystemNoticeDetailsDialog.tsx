@@ -69,7 +69,7 @@ export const SystemNoticeDetailsDialog: React.FC<SystemNoticeDetailsDialogProps>
         <header className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-200 px-4 py-3 sm:px-6">
           <div className="min-w-0">
             <time className="text-xs text-slate-500" dateTime={date}>{date}</time>
-            <h2 id="system-notice-dialog-title" className="mt-1 text-base font-bold text-slate-900">{title}</h2>
+            <h2 id="system-notice-dialog-title" className="mt-1 max-h-[25dvh] overflow-y-auto text-base font-bold text-slate-900 [overflow-wrap:anywhere]">{title}</h2>
           </div>
           <button
             ref={closeButtonRef}

@@ -29,7 +29,7 @@ const eventTarget = () => {
 };
 function fixture() {
   const localStorage = storage(), sessionStorage = storage(), navigations = [], removed = [], workerCallbacks = new Map();
-  let safe = false, latest = 'release:B', automatic, sequence = 0;
+  let safe = false, paused = false, latest = 'release:B', automatic, sequence = 0;
   const timers = new Map();
   const setTimeout = (callback, delay) => { timers.set(++sequence, { callback, delay }); return sequence; };
   const clearTimeout = id => timers.delete(id);
@@ -44,6 +44,7 @@ function fixture() {
   const navigator = { onLine: true, serviceWorker: Object.assign(eventTarget(), { controller: null }) };
   const reservationKey = 'projed.pwa-reload.reserved-target.v1';
   const safety = {
+    writesPaused: () => paused,
     getPwaReloadSafetySnapshot: () => ({ state: safe ? 'safe' : 'dirty', currentView: 'home', code: null, pendingBoundary: null }),
     getPwaReloadReservation: () => JSON.parse(sessionStorage.getItem(reservationKey) || 'null'),
     clearPwaReloadReservation: () => sessionStorage.removeItem(reservationKey),
@@ -71,34 +72,44 @@ function fixture() {
   module.exports.setupPwaLifecycle();
   localStorage.setItem('business-draft', 'preserve'); sessionStorage.setItem('private-session', 'preserve');
   return { api: module.exports, localStorage, sessionStorage, navigations, removed, navigator,
-    safe: value => { safe = value; }, latest: value => { latest = value; }, automatic: () => automatic,
+    safe: value => { safe = value; }, pause: value => { paused = value; }, latest: value => { latest = value; }, automatic: () => automatic,
     emit: name => workerCallbacks.get(name)?.({ isUpdate: true }) };
 }
 const failed = () => ({ ...tx.claimPwaUpdateTransaction(tx.createPwaUpdateTransaction({ transactionId: 'prior', sourceVersion: 'release:A',
   targetVersion: 'release:B', now: Date.now() - 1000 }), 'tab-unit', 1, Date.now() - 999), phase: 'failed', errorCode: 'APPLY_FAILED', errorMessage: '原始失敗原因' });
 const key = 'projed.pwa-update.transaction.v1';
+await check('maintenance blocks manual update without queueing it for recovery', async () => {
+  const f = fixture();
+  f.safe(true); f.pause(true);
+  f.api.fixture.set({ latestVersion: 'release:B', updateAvailable: true, targetVersion: 'release:B' });
+  assert.equal(await f.api.applyPwaUpdate('release:B'), false);
+  assert.match(f.api.getPwaUpdateState().errorMessage, /維護/);
+  f.pause(false); await f.api.fixture.check();
+  assert.equal(f.navigations.length, 0);
+  assert.equal(f.api.getPwaUpdateState().updateAvailable, true);
+});
 await check('unresolved or malformed shared update transaction blocks automatic adoption', () => {
   const f = fixture(); f.api.fixture.set({ latestVersion: 'release:B', updateAvailable: true, targetVersion: 'release:B' });
-  assert.equal(f.automatic().eligible(), true);
-  f.localStorage.setItem(key, '{bad'); assert.equal(f.automatic().eligible(), false);
+  assert.equal(f.automatic(), undefined);
+  f.localStorage.setItem(key, '{bad'); assert.equal(f.automatic(), undefined);
   f.localStorage.setItem(key, JSON.stringify({ ...failed(), ownerTabId: 'closed-tab' }));
-  assert.equal(f.automatic().eligible(), false); assert.equal(f.navigations.length, 0);
+  assert.equal(f.automatic(), undefined); assert.equal(f.navigations.length, 0);
 });
 await check('owned failed update replay retains reason and cannot restart automatically', async () => {
   const f = fixture(); f.api.fixture.set({ latestVersion: 'release:B' }); f.localStorage.setItem(key, JSON.stringify(failed()));
   f.api.fixture.reconcile(); await f.api.fixture.check();
-  assert.equal(f.api.getPwaUpdateState().errorMessage, '原始失敗原因'); assert.equal(f.automatic().eligible(), false);
+  assert.equal(f.api.getPwaUpdateState().errorMessage, '原始失敗原因'); assert.equal(f.automatic(), undefined);
   assert.equal(f.navigations.length, 0); assert.equal(JSON.parse(f.localStorage.getItem(key)).errorCode, 'APPLY_FAILED');
 });
 await check('old failure without message still offers a visible retry reason', () => {
   const f = fixture(), failure = failed(); delete failure.errorMessage;
   f.api.fixture.set({ latestVersion: 'release:B' }); f.localStorage.setItem(key, JSON.stringify(failure)); f.api.fixture.reconcile();
-  assert.match(f.api.getPwaUpdateState().errorMessage, /重試/); assert.equal(f.automatic().eligible(), false);
+  assert.match(f.api.getPwaUpdateState().errorMessage, /重試/); assert.equal(f.automatic(), undefined);
 });
 await check('load failure survives worker events and metadata detection until explicit retry', async () => {
   const f = fixture(); f.api.handleRecoverableAppLoadError(Error('chunk failure')); f.safe(true);
   f.latest('release:A'); f.emit('waiting'); f.emit('activated'); await f.api.fixture.check();
-  assert.equal(f.api.getPwaUpdateState().failureKind, 'load'); assert.equal(f.automatic().eligible(), false);
+  assert.equal(f.api.getPwaUpdateState().failureKind, 'load'); assert.equal(f.automatic(), undefined);
   assert.equal(f.navigations.length, 0);
 });
 await check('dirty retry and cache recovery cannot navigate or touch business storage', async () => {
@@ -121,7 +132,7 @@ await check('manual cache recovery only removes current-version files and preser
 await check('target change preserves manual confirmation and cannot silently adopt replacement', async () => {
   const f = fixture(); f.safe(true); f.latest('release:C'); f.api.fixture.set({ updateAvailable: true, targetVersion: 'release:B', latestVersion: 'release:B' });
   assert.equal(await f.api.applyPwaUpdate('release:B'), false); assert.equal(f.navigations.length, 0);
-  assert.equal(f.api.getPwaUpdateState().targetVersion, 'release:C'); assert.equal(f.automatic().eligible(), false);
+  assert.equal(f.api.getPwaUpdateState().targetVersion, 'release:C'); assert.equal(f.automatic(), undefined);
 });
 await check('foreign completion and failed transaction cannot erase this document load failure', () => {
   const f = fixture(); f.api.handleRecoverableAppLoadError(Error('local chunk failure'));

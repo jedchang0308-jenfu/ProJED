@@ -54,12 +54,18 @@ try {
       assert.equal(await page.evaluate(k => localStorage.getItem(k), adopted), 'release:A');
     }
     mode = 'online';
-    await open(page, 'B');
-    assert.equal(await page.evaluate(k => localStorage.getItem(k), done), 'release:B');
+    await open(page, 'A');
+    assert.equal(await page.evaluate(k => localStorage.getItem(k), done), null);
+    // Explicit confirmed navigation can advance a pin. Another tab keeps its own version.
+    await page.evaluate(() => sessionStorage.setItem('projed:pwa:version-navigation:v1',
+      JSON.stringify({version:'release:B',createdAt: Date.now()})));
+    await page.goto(origin + '/' + entry + '?projed_update_latest=release%3AB');
+    await page.waitForFunction(() => document.title === 'B');
+    assert.equal(await page.evaluate(k => localStorage.getItem(k), adopted), 'release:B');
     assert.equal(await editor.locator('textarea').inputValue(), '未儲存的編輯');
     assert.equal(await editor.evaluate(() => localStorage.getItem('draft')), '草稿');
     await editor.locator('textarea').fill('');
-    await open(editor, 'B');
+    await open(editor, 'A');
     version = 'release:C';
     await open(await context.newPage(), 'B');
     await context.close();

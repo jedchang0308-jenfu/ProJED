@@ -61,7 +61,8 @@ async (page) => {
 
   assert(await menu.count() === 1, 'one overflow menu should be present');
   const summary = menu.locator('summary');
-  const updateBadge = summary.locator('[data-app-more-update-badge="true"]');
+  const bell = page.locator('[data-notification-bell]');
+  const updateBadge = bell.locator('[data-notification-count]');
   assert(await updateBadge.count() === 0, 'update badge should be hidden when no update is available');
   const canSimulateUpdate = await page.evaluate(() => {
     if (!window.__projedPwaUpdateTest) return false;
@@ -71,7 +72,7 @@ async (page) => {
   assert(canSimulateUpdate, 'PWA update test controls should be available');
   await updateBadge.waitFor({ state: 'visible', timeout: 5000 });
   assert((await updateBadge.textContent())?.trim() === '1', 'one available update should display a count of one');
-  assert(await summary.getAttribute('aria-label') === '更多選項，有可用更新', 'update availability should be announced');
+  assert(await bell.getAttribute('aria-label') === '通知中心，1 件需要處理', 'update availability should be announced');
   await page.evaluate(() => window.__projedPwaUpdateTest.simulateUpdated());
   await updateBadge.waitFor({ state: 'detached', timeout: 5000 });
   assert(await summary.getAttribute('aria-label') === '更多選項', 'completed update should clear its notification');

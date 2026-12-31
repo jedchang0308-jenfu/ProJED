@@ -1,8 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   CalendarPlus,
-  ChevronRight,
   DatabaseBackup,
   Bell,
   Settings,
@@ -10,7 +9,7 @@ import {
   Smartphone,
   UserRound,
 } from 'lucide-react';
-import { InvitationContext } from './useReceivedInvites';
+import { Notifications } from './NotificationCenter';
 import useBoardStore from '../store/useBoardStore';
 import { useRecordDraftGuard } from '../hooks/useRecordDraftGuard';
 import AccountProfileSettings from './AccountProfileSettings';
@@ -18,9 +17,6 @@ import BackupSettings from './BackupSettings';
 import { BoardMembersPanel } from './BoardMembersPanel';
 import CalendarSubscriptionsView from './CalendarSubscriptionsView';
 import { AppInstallAssistant } from './AppInstallAssistant';
-import { OptionalIconReinstallDetails } from './OptionalIconReinstallGuide';
-import { SystemNoticeDetailsDialog } from './SystemNoticeDetailsDialog';
-
 type SettingsSection = 'profile' | 'backup' | 'permissions' | 'calendar' | 'app' | 'notifications';
 
 type SettingsViewProps = {
@@ -40,24 +36,8 @@ const SETTINGS_SECTIONS: Array<{
   { id: 'notifications', label: '系統通知', icon: Bell },
 ];
 
-const SYSTEM_NOTICES = [
-  {
-    id: 'optional-icon-reinstall-20260929',
-    date: '2026-09-29',
-    title: '手機 App 新圖示：可自行選擇更換',
-    message: '網站圖示已更新，手機 App 可能仍顯示舊圖示。舊圖示可繼續使用；換圖是自願的。',
-    details: <OptionalIconReinstallDetails />,
-  },
-] as const;
-
 const SettingsView: React.FC<SettingsViewProps> = ({ initialSection = 'backup' }) => {
   const [activeSection, setActiveSection] = useState<SettingsSection>(initialSection);
-  const inbox = React.useContext(InvitationContext);
-  const refreshInbox=inbox?.reload;
-  useEffect(()=>{ if(activeSection==='notifications') void refreshInbox?.(); },[activeSection,refreshInbox]);
-  const [selectedNotice, setSelectedNotice] = useState<(typeof SYSTEM_NOTICES)[number] | null>(null);
-  const closeNoticeDetails = useCallback(() => setSelectedNotice(null), []);
-
   useEffect(() => {
     setActiveSection(initialSection);
   }, [initialSection]);
@@ -129,7 +109,7 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialSection = 'backup' }
                 }`}>
                   <Icon size={16} />
                 </span>
-                <span className="w-full min-w-0 break-words text-[11px] font-bold leading-4 sm:w-auto sm:text-sm">{section.label}{section.id==='notifications' && inbox && inbox.count>0 && <span className="ml-1 rounded-full bg-teal-700 px-1.5 py-0.5 text-xs text-white">{inbox.count}</span>}</span>
+                <span className="w-full min-w-0 break-words text-[11px] font-bold leading-4 sm:w-auto sm:text-sm">{section.label}</span>
               </button>
             );
           })}
@@ -154,44 +134,10 @@ const SettingsView: React.FC<SettingsViewProps> = ({ initialSection = 'backup' }
         )}
         {activeSection === 'notifications' && (
           <section className="border border-slate-200 bg-white" data-system-notifications="true" aria-label="系統通知">
-            <div className="border-b border-slate-200 px-4 py-3">
-              <h3 className="text-base font-bold text-slate-900">系統通知</h3>
-              <p className="mt-0.5 text-xs text-slate-500">點開邀請即可查看信件並回覆。</p>
-            </div>
-            {inbox?.content}
-            <ul className="divide-y divide-slate-100">
-              {SYSTEM_NOTICES.map((notice) => (
-                <li key={notice.id}>
-                  <button
-                    type="button"
-                    className="group flex w-full items-center justify-between gap-4 px-4 py-4 text-left transition-colors hover:bg-slate-50 focus:outline-none focus-visible:bg-slate-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/50"
-                    aria-haspopup="dialog"
-                    data-system-notice={notice.id}
-                    data-system-notice-item="true"
-                    onClick={() => setSelectedNotice(notice)}
-                  >
-                    <span className="min-w-0 flex-1">
-                      <time className="text-xs text-slate-500" dateTime={notice.date}>{notice.date}</time>
-                      <span className="mt-1 block text-sm font-bold text-slate-900 group-hover:underline group-focus-visible:underline">{notice.title}</span>
-                      <span className="mt-1 block text-sm leading-6 text-slate-600">{notice.message}</span>
-                    </span>
-                    <ChevronRight size={18} className="shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5 group-focus-visible:translate-x-0.5" aria-hidden="true" />
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <Notifications calendar={() => setActiveSection('calendar')} />
           </section>
         )}
       </div>
-      {selectedNotice && (
-        <SystemNoticeDetailsDialog
-          date={selectedNotice.date}
-          title={selectedNotice.title}
-          onClose={closeNoticeDetails}
-        >
-          {selectedNotice.details}
-        </SystemNoticeDetailsDialog>
-      )}
     </div>
   );
 };

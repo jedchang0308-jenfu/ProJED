@@ -46,10 +46,9 @@ async (page) => {
     ]);
     const session = (await sessionResponse.json()).data;
     await page.locator('[data-task-id="shared-parent"]').first().waitFor({ state: 'visible', timeout: 20000 });
-    step = 'open the normal AI button';
-    const ai = page.getByRole('button', { name: 'AI', exact: true });
-    assert(await ai.isEnabled(), 'HTTP backend still disables the normal AI button');
-    await ai.click();
+    step = 'open the retained RAG panel through the isolated fixture';
+    const openRag = () => page.evaluate(() => window.__qaOpenRag());
+    await openRag();
     await page.getByRole('heading', { name: '專案智慧助理' }).waitFor({ state: 'visible' });
     assert(calls.length === 0, 'opening the panel dispatched a query');
     const question = 'Synthetic QA: what is the current project status?';
@@ -72,7 +71,7 @@ async (page) => {
     step = 'preserve the controlled state on narrow screen and reopen';
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole('button', { name: '關閉', exact: true }).click();
-    await ai.click();
+    await openRag();
     assert(await input.inputValue() === question, 'closing the panel discarded the retained question');
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'RAG overflows the mobile viewport');
     assert(calls.length === 1, 'unexpected RAG query count ' + calls.length);
@@ -138,7 +137,7 @@ async (page) => {
     const startupSessionReads = await page.evaluate(() => performance.getEntriesByType('resource')
       .filter(entry => new URL(entry.name).pathname === '/api/v1/session').length);
     assert(startupSessionReads === 1, 'signed-out startup looked up the same Session ' + startupSessionReads + ' times');
-    const artifact = { result: 'PASS', evidenceLevel: 'DEV139_REAL_HTTP_PRODUCT_RAG_UNQUALIFIED_UI',
+    const artifact = { result: 'PASS', evidenceLevel: 'DEV139_REAL_HTTP_RAG_PANEL_FIXTURE_UNQUALIFIED_UI',
       provider: 'NOT_CALLED_UNQUALIFIED', identity: 'ISOLATED_SESSION', queryCount: calls.length,
       status: 503, code: 'RAG_PROVIDER_UNAVAILABLE', questionRetained: true, actorHeadersBound: true, startupSessionReads,
       switchedActorRejected: 409, newActorRebound: true, missingSessionRejected: 401, privateUiClosed: true,

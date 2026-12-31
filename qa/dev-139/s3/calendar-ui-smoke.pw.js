@@ -40,7 +40,7 @@ async (page) => {
     const menu = page.locator('[data-app-more-menu] > summary');
     await menu.click();
     const settings = page.locator('[data-app-more-settings="true"]');
-    if (await settings.getAttribute('aria-current') === 'page') await menu.click();
+    if (await settings.getAttribute('title') === '回到看板') await menu.click();
     else await settings.click();
     await page.locator('[data-settings-view="true"]').waitFor({ state: 'visible' });
     await page.locator('[data-settings-section-tab="calendar"]').click();
