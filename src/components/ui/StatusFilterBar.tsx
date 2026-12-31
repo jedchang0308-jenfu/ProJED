@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Plus, RefreshCw, SlidersHorizontal } from 'lucide-react';
+import { Plus, RefreshCw, SlidersHorizontal, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import useBoardStore from '../../store/useBoardStore';
 import { useTaskFilterStore } from '../../store/useTaskFilterStore';
@@ -23,17 +23,19 @@ const getFilterPanelPosition = (trigger: HTMLButtonElement): FilterPanelPosition
   const navBottom = trigger.closest('nav')?.getBoundingClientRect().bottom ?? 0;
   const maxLeft = Math.max(FILTER_PANEL_GUTTER, window.innerWidth - FILTER_PANEL_WIDTH - FILTER_PANEL_GUTTER);
   const left = Math.min(Math.max(rect.left, FILTER_PANEL_GUTTER), maxLeft);
-  const top = Math.max(rect.bottom + 4, navBottom + 4);
+  const top = trigger.closest('[data-app-more-menu-panel]') ? navBottom + 4 : Math.max(rect.bottom + 4, navBottom + 4);
   return { left, top, maxHeight: Math.max(160, window.innerHeight - top - FILTER_PANEL_GUTTER) };
 };
 
 type StatusFilterBarProps = {
   compactLabel?: boolean;
+  inMenu?: boolean;
   pendingUpdateCount?: number;
   onApplyPendingUpdate?: () => void;
 };
 
 export const StatusFilterBar: React.FC<StatusFilterBarProps> = ({
+  inMenu = false,
   pendingUpdateCount = 0,
   onApplyPendingUpdate,
 }) => {
@@ -172,6 +174,7 @@ export const StatusFilterBar: React.FC<StatusFilterBarProps> = ({
           data-task-filter-active={hasActiveFilter ? 'true' : 'false'}
         >
           <SlidersHorizontal size={15} />
+          {inMenu && '篩選'}
           {hasActiveFilter ? <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-white px-1 py-0.5 text-[10px] font-bold leading-none text-primary-700" aria-hidden="true">{activeFilterCount > 99 ? '99+' : activeFilterCount}</span> : null}
         </button>
         {hasPendingUpdate ? (
@@ -210,13 +213,15 @@ export const StatusFilterBar: React.FC<StatusFilterBarProps> = ({
           onMouseDown={event => event.stopPropagation()}
           onPointerDown={event => event.stopPropagation()}
           className="viewport-float fixed z-[10000] w-72 overflow-y-auto overscroll-contain rounded-xl border border-primary-200/90 bg-white shadow-[0_14px_36px_rgba(15,23,42,0.16)] animate-in fade-in duration-150"
-          style={{ left: panelPosition.left, top: panelPosition.top, maxHeight: panelPosition.maxHeight }}
+          style={{ width: "min(288px, 100vw - 16px)", left: panelPosition.left, top: panelPosition.top, maxHeight: panelPosition.maxHeight }}
         >
           <div className="flex items-center justify-between border-b border-primary-100 bg-primary-50/70 px-3 py-2.5">
             <span className="text-xs font-bold text-slate-700">篩選條件</span>
             <span className={cn('rounded-full px-2 py-1 text-[10px] font-bold', hasActiveFilter ? 'bg-primary-600 text-white' : 'bg-white text-slate-500 ring-1 ring-slate-200')}>
               {hasActiveFilter ? `過濾${activeFilterCount}項` : '預設全部顯示'}
             </span>
+            {inMenu && <button type="button" className="grid size-11 shrink-0 place-items-center" aria-label="關閉篩選"
+              onClick={() => { setIsOpen(false); triggerRef.current?.focus(); }}><X size={20} /></button>}
           </div>
           <div className="px-3 py-2">
             <TaskConditionFilterControls

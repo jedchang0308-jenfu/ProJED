@@ -2194,22 +2194,6 @@ body[data-kanban-mouse-pan-active="true"] * {
   }
 }
 
-@media (max-width: 767px), (pointer: coarse) {
-  .app-main-nav .app-board-switcher {
-    flex: 1 1 auto;
-    overflow: hidden;
-  }
-
-  .app-main-nav [data-topbar-context-group] {
-    flex: none;
-  }
-
-  .app-main-nav [data-topbar-board-title] {
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-}
-
 @media (pointer: coarse), (max-width: 640px) {
   /* A zoom must scale the same tree, never reflow the tree into the scaled stage. */
   [data-mindmap-viewport].app-compact-canvas {
@@ -2285,6 +2269,17 @@ body[data-kanban-mouse-pan-active="true"] * {
   }
 }
 
+.app-main-nav .app-board-switcher {
+  overflow: hidden;
+  flex-shrink: 1;
+  min-width: 100px;
+}
+.app-main-nav [data-topbar-board-title] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.app-main-nav [data-topbar-context-group] { flex: none; }
+
 /* Mobile workspace toolbar. Keep menu panels outside the trigger styles. */
 .app-main-nav[data-mobile-toolbar="true"] {
   height: 44px !important;
@@ -2303,9 +2298,9 @@ body[data-kanban-mouse-pan-active="true"] * {
   }
 
   & :is([data-mobile-task-workbench-nav-entry], [data-board-switcher], [data-mode-switcher-trigger],
-      [data-task-filter-active], [data-ai-analysis-open], summary > span[aria-hidden]) {
-    height: 43px;
-    width: 42px;
+      [data-task-filter-control-group] button, summary > span[aria-hidden]) {
+    height: 44px;
+    width: 44px;
     padding: 0;
     color: #334155;
     border: none;
@@ -2315,18 +2310,39 @@ body[data-kanban-mouse-pan-active="true"] * {
 
   & [data-board-switcher] {
     flex: 1 1 0;
-    min-width: 0;
+    min-width: min(100px, 38vw);
+    max-width: none;
     gap: 3px;
     justify-content: flex-start;
   }
 
   & [data-topbar-board-title] {
-    font-size: 16px;
+    font-size: clamp(16px, 1rem, 24px);
     font-weight: 700;
     color: #0f172a;
   }
 
-  & [data-mode-switcher-trigger] { width: 48px; }
+  & button[data-mode-switcher-trigger] { width: 48px; }
+  & summary { width: 44px; height: 44px; }
+  & .jf-agent iframe { translate: 0 2px; }
+  & [data-task-filter-control-group] { display: flex; gap: 4px; }
+  & [data-app-more-menu-panel] [data-task-filter-active] {
+    flex: 1;
+    justify-content: flex-start;
+    padding: 0 12px;
+    gap: 8px;
+    min-height: 48px;
+    font-size: max(16px, 1rem);
+  }
+  & [data-app-more-menu-panel] [data-task-filter-control-group] { width: 100%; }
+  & [data-task-filter-control-pending=true] button:nth-child(2) { position: relative; }
+  & [data-task-filter-update-count] { position: absolute; top: 0; right: 0; }
+  & [data-history-actions] { display: none; }
+  & [data-topbar-context-group]:not(:has([data-topbar-board-controls])) {
+    max-width: 30%;
+    overflow: hidden;
+    white-space: nowrap;
+  }
   & .mobile-view-icon { display: inline-flex; align-items: center; gap: 1px; }
   & :is(.mobile-view-icon, [data-task-filter-active], summary) svg:first-child {
     width: 20px;

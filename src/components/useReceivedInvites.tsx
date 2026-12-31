@@ -149,11 +149,11 @@ export function useReceivedInvites() {
   }
   const count=rows.length
   const envelope=count>0 && <button type="button" data-inbox-envelope
-    className="relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-teal-800 hover:bg-teal-50 focus-visible:ring-2 focus-visible:ring-teal-700 sm:h-10 sm:w-10"
+    className="gap-2 text-teal-800"
     title="開啟看板邀請" aria-label={'開啟看板邀請，共 '+count+' 封'} aria-haspopup="dialog"
     onClick={()=>show(rows.find(i=>!waiting.includes(i.id))??rows[0]!)}>
-    <Mail size={21} aria-hidden="true"/>
-    <span aria-hidden="true" className="absolute right-0 top-0 rounded-full bg-teal-700 px-1 text-[10px] font-bold leading-4 text-white">{count>9?'9+':count}</span>
+    <Mail size={21} aria-hidden="true"/>看板邀請
+    <span aria-hidden="true" className="ml-auto rounded-full bg-teal-700 px-1 text-[10px] font-bold leading-4 text-white">{count>9?'9+':count}</span>
   </button>
   const content=<>{!selected && feedback}
     {error && <button type="button" className="p-4 text-sm text-red-700" onClick={reload}>無法更新邀請，點此重試</button>}

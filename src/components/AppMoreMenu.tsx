@@ -1,7 +1,7 @@
 import { InvitationContext } from './useReceivedInvites'
 import { useContext as useInboxContext } from 'react'
 import { AccountMenu } from './account-menu'
-import { isLinkedPortal, requestPlatformLogout } from '../services/platformLogout'
+import { agentSettingsUrls, isLinkedPortal, requestPlatformLogout } from '../services/platformLogout'
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from '../store/useToastStore';
 import { MoreVertical } from 'lucide-react';
@@ -34,14 +34,14 @@ interface AppMoreMenuProps {
   onRefresh: () => void;
   refreshing: boolean;
   isRecordsView: boolean;
-  agent?: React.ReactNode;
+  agentInMenu: boolean;
+  filters: React.ReactNode;
   isSettingsScopeView: boolean;
   showShareAction: boolean;
   boardMemberCount: number;
   isMeetingRecordUnavailable: boolean;
   isMeetingMode: boolean;
   isNonMeetingRecordOpen: boolean;
-  isRecordOpen: boolean;
   onOpenRecords: () => void;
   onOpenSettings: () => void;
   onOpenShareDialog: () => void;
@@ -66,14 +66,13 @@ const makeLocalCheckResult = (
 const AppMoreMenu: React.FC<AppMoreMenuProps> = ({
   onRefresh, refreshing,
   isRecordsView,
-  agent,
+  agentInMenu, filters,
   isSettingsScopeView,
   showShareAction,
   boardMemberCount,
   isMeetingRecordUnavailable,
   isMeetingMode,
   isNonMeetingRecordOpen,
-  isRecordOpen,
   onOpenRecords,
   onOpenSettings,
   onOpenShareDialog,
@@ -146,11 +145,13 @@ const AppMoreMenu: React.FC<AppMoreMenuProps> = ({
 
     const handlePointerDown = (event: PointerEvent) => {
       const details = detailsRef.current;
+      if (event.target instanceof Element && event.target.closest('[data-filter-menu-panel]')) return;
       if (details && event.target && details.contains(event.target as Node)) return;
       closeMenu();
     };
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (document.querySelector('[data-filter-menu-panel]')) return;
       if (!isOpenRef.current || event.key !== 'Escape' || event.isComposing || event.keyCode === 229) return;
       event.preventDefault();
       event.stopPropagation();
@@ -158,9 +159,15 @@ const AppMoreMenu: React.FC<AppMoreMenuProps> = ({
       summaryRef.current?.focus();
     };
 
+    const { CloseWatcher } = window as Window & { CloseWatcher?: new () => EventTarget & { destroy(): void } };
+    const watcher = CloseWatcher && new CloseWatcher();
+    watcher?.addEventListener('close', closeMenu);
+    window.addEventListener('popstate', closeMenu);
     document.addEventListener('pointerdown', handlePointerDown, true);
     document.addEventListener('keydown', handleKeyDown, true);
     return () => {
+      watcher?.destroy();
+      window.removeEventListener('popstate', closeMenu);
       document.removeEventListener('pointerdown', handlePointerDown, true);
       document.removeEventListener('keydown', handleKeyDown, true);
     };
@@ -257,11 +264,176 @@ const AppMoreMenu: React.FC<AppMoreMenuProps> = ({
   const hasUpdateNotification = presentation.showBadge;
   const isLocalBusy = state.localUpdateBusy;
   const statusMessage = presentation.statusMessage;
-  const showPersonalRecordAction = !isMeetingMode && !isRecordOpen;
-  const hasWorkspaceActions = showShareAction || !isMeetingRecordUnavailable || showPersonalRecordAction;
+  const agent = agentInMenu && currentUser ? agentSettingsUrls() : null;
+  const invitations = inbox?.count ?? 0;
+  const badge = invitations + Number(hasUpdateNotification);
+  const label = '更多選項' + (invitations ? `，${invitations} 封看板邀請` : '') + (hasUpdateNotification ? '，有可用更新' : '');
+  const handleSignOut = () => {
+    if (!currentUser) return;
+    closeMenu();
+    afterTaskDetailsSave(() => void guardRecordDraft(async () => {
+      const current = useAuthStore.getState().user
+      if (!current || current.uid !== currentUser.uid || ('authContextId' in currentUser &&
+          (!('authContextId' in current) || current.authContextId !== currentUser.authContextId))) {
+        window.alert('帳號已變更，請重新確認。')
+        return
+      }
+      if (isLinkedPortal()) {
+        await requestPlatformLogout(current.uid, 'authContextId' in current && typeof current.authContextId === 'string' ? current.authContextId : '')
+        return
+      }
+      await useAuthStore.getState().signOut()
+      if (useAuthStore.getState().user) window.alert('登出尚未完成，請重新整理後再試。')
+    }, {
+      clearsLocalRecovery: true,
+      title: '登出前保存紀錄？',
+      message: '登出會清除此帳號的本機復原草稿。你可以先正式存成草稿、明確不儲存，或取消登出繼續編輯；既有已保存紀錄不會刪除。',
+    }));
+  };
+
+  const actions = isOpen && <>
+    {inbox?.envelope}
+    {agent && <a href={agent.manage} target="_blank" rel="noopener noreferrer" onClick={closeMenu}>我的 AI 代理人</a>}
+    {filters}
+    <button
+      type="button"
+      className={`flex min-h-11 w-full items-center rounded px-3 text-left text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 ${
+        isRecordsView ? 'bg-primary-50 text-primary-700' : 'text-slate-700 hover:bg-slate-50'
+      }`}
+      onClick={() => {
+        closeMenu();
+        onOpenRecords();
+      }}
+      aria-current={isRecordsView ? 'page' : undefined}
+      title={isRecordsView ? '回到看板' : '紀錄庫'}
+      data-app-more-records="true"
+      data-sidebar-records-button="true"
+    >
+      <span className="min-w-0 flex-1">紀錄庫</span>
+    </button>
+    {showShareAction ? (
+      <button
+        type="button"
+        className="flex min-h-11 w-full items-center rounded px-3 text-left text-sm font-medium text-slate-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+        onClick={() => {
+          closeMenu();
+          onOpenShareDialog();
+        }}
+        title="分享看板"
+        aria-label={`分享看板，${boardMemberCount} 位成員`}
+        data-board-share-open
+        data-app-more-share="true"
+      >
+        <span className="min-w-0 flex-1">分享看板</span>
+        <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-500">
+          {boardMemberCount}
+        </span>
+      </button>
+    ) : null}
+    {!isMeetingRecordUnavailable ? (
+      isMeetingMode ? (
+        <div
+          role="status"
+          data-active-record-kind="meeting"
+          className="flex min-h-11 items-center rounded px-3 text-sm text-blue-700"
+          title="已開啟會議紀錄；離開請使用右側紀錄欄的離開紀錄。"
+        >
+          <span>紀錄中</span>
+        </div>
+      ) : isNonMeetingRecordOpen ? (
+        <div
+          role="status"
+          data-active-record-kind="work-log"
+          className="flex min-h-11 items-center rounded px-3 text-sm text-blue-700"
+          title="已開啟個人紀錄；若要開始會議模式，請先離開目前紀錄。"
+        >
+          <span>紀錄中</span>
+        </div>
+      ) : (
+        <button
+          type="button"
+          className="flex min-h-11 w-full items-center rounded px-3 text-left text-sm font-medium text-slate-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+          onClick={() => {
+            closeMenu();
+            onToggleMeetingRecord();
+          }}
+          title="開始會議模式，開啟右側紀錄欄"
+          data-app-more-meeting-record="true"
+        >
+          <span className="min-w-0 flex-1">開始會議模式</span>
+        </button>
+      )
+    ) : null}
+    <hr />
+    <button
+      type="button"
+      className="flex min-h-11 w-full items-center rounded px-3 text-left text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+      disabled={refreshing || isLocalBusy}
+      onClick={() => { closeMenu(); onRefresh(); }}
+    >
+      {refreshing ? '重新整理中…' : '重新整理'}
+    </button>
+    <button
+      type="button"
+      className="flex min-h-11 w-full items-center rounded px-3 text-left text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+      disabled={refreshing || isLocalBusy || operation.pending}
+      onClick={async () => {
+        closeMenu();
+        if (!navigator.onLine) return toast.warning('目前離線，連線後再重新載入。');
+        try {
+          const message = await reloadCurrentApplication();
+          if (message) toast.warning(message);
+        } catch {
+          toast.error('無法重新載入，請稍後再試。');
+        }
+      }}
+    >
+      重新載入應用程式
+    </button>
+    <button
+      type="button"
+      className="flex min-h-11 w-full items-center rounded px-3 text-left text-sm font-medium text-slate-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-60"
+      disabled={presentation.checkDisabled || operation.pending || isLocalBusy}
+      onClick={handleCheck}
+      data-app-update-check="true"
+    >
+      {operation.pending && <span className="projet-wait" aria-hidden="true" />}立即檢查更新
+    </button>
+    {statusMessage ? (
+      <p className="px-3 py-2 text-xs leading-5 text-slate-600" role="status" aria-live="polite" aria-atomic="true">
+        {statusMessage}
+      </p>
+    ) : null}
+    {presentation.showUpdate ? (
+      <div className="px-3 py-1" data-app-update-available="true">
+        <p className="text-xs font-semibold text-slate-700">新版已就緒</p>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            className="min-h-11 rounded px-2 text-sm font-semibold text-primary hover:bg-primary/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-60"
+            disabled={isLocalBusy || operation.pending}
+            onClick={() => void handleReload(state.targetVersion || state.latestVersion)}
+            data-app-update-reload="true"
+            data-update-target={state.targetVersion || state.latestVersion || undefined}
+          >
+            更新
+          </button>
+          {presentation.showLater ? (
+            <button
+              type="button"
+              className="min-h-11 rounded px-2 text-sm text-slate-600 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+              onClick={dismissPwaUpdatePrompt}
+              data-app-update-later="true"
+            >
+              稍後
+            </button>
+          ) : null}
+        </div>
+      </div>
+    ) : null}
+  </>;
 
   return (
-    <>
     <details
       ref={detailsRef}
       className="relative shrink-0"
@@ -270,8 +442,8 @@ const AppMoreMenu: React.FC<AppMoreMenuProps> = ({
     >
       <summary
         ref={summaryRef}
-        aria-label={hasUpdateNotification ? '更多選項，有可用更新' : '更多選項'}
-        title={hasUpdateNotification ? '更多選項，有可用更新' : '更多選項'}
+        aria-label={label}
+        title={label}
         className="group flex h-11 w-11 cursor-pointer list-none items-center justify-center focus:outline-none [&::-webkit-details-marker]:hidden"
       >
         {/* Match the topbar's visible size while keeping a 44px touch target. */}
@@ -284,207 +456,39 @@ const AppMoreMenu: React.FC<AppMoreMenuProps> = ({
           )}
         >
           <MoreVertical size={16} />
-          {hasUpdateNotification ? (
+          {badge > 0 ? (
             <span
               aria-hidden="true"
-              className="absolute -right-1.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-none text-white shadow-sm ring-2 ring-white"
-              data-app-more-update-badge="true"
+              className="absolute right-0 top-0 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-none text-white shadow-sm ring-2 ring-white"
+              data-app-more-update-badge={hasUpdateNotification || undefined}
+              data-app-more-badge="true"
             >
-              1
+              {badge > 9 ? '9+' : badge}
             </span>
           ) : null}
         </span>
-        <span className="sr-only">{hasUpdateNotification ? '更多選項，有可用更新' : '更多選項'}</span>
+        <span className="sr-only">{label}</span>
       </summary>
 
       {isOpen ? (
         <div
-          className="absolute right-1.5 top-full z-50 mt-0.5 max-h-[calc(var(--usable-height)-3.5rem)] w-64 max-w-[calc(100vw-16px)] overflow-y-auto rounded-md border border-slate-200 bg-white p-2 shadow-lg"
+          className="z-50 rounded-md border border-slate-200 bg-white p-2 shadow-lg"
           data-app-more-menu-panel="true"
+          onClick={event => {
+            if (event.target instanceof Element && event.target.closest('[data-inbox-envelope]')) closeMenu();
+          }}
         >
-          <button
-            type="button"
-            className="flex min-h-11 w-full items-center rounded px-3 text-left text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
-            disabled={refreshing || isLocalBusy}
-            onClick={() => { closeMenu(); onRefresh(); }}
-          >
-            {refreshing ? '重新整理中…' : '重新整理'}
-          </button>
-          <button
-            type="button"
-            className={`flex min-h-11 w-full items-center rounded px-3 text-left text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 ${
-              isRecordsView ? 'bg-primary-50 text-primary-700' : 'text-slate-700 hover:bg-slate-50'
-            }`}
-            onClick={() => {
-              closeMenu();
-              onOpenRecords();
-            }}
-            aria-current={isRecordsView ? 'page' : undefined}
-            title={isRecordsView ? '回到看板' : '紀錄庫'}
-            data-app-more-records="true"
-            data-sidebar-records-button="true"
-          >
-            <span className="min-w-0 flex-1">紀錄庫</span>
-          </button>
-          {hasWorkspaceActions ? <div className="my-1 h-px bg-slate-200" role="separator" /> : null}
-          {showShareAction ? (
-            <button
-              type="button"
-              className="flex min-h-11 w-full items-center rounded px-3 text-left text-sm font-medium text-slate-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
-              onClick={() => {
-                closeMenu();
-                onOpenShareDialog();
-              }}
-              title="分享看板"
-              aria-label={`分享看板，${boardMemberCount} 位成員`}
-              data-board-share-open
-              data-app-more-share="true"
-            >
-              <span className="min-w-0 flex-1">分享看板</span>
-              <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-500">
-                {boardMemberCount}
-              </span>
-            </button>
-          ) : null}
-          {!isMeetingRecordUnavailable ? (
-            isMeetingMode ? (
-              <div
-                role="status"
-                data-active-record-kind="meeting"
-                className="flex min-h-11 items-center rounded px-3 text-sm text-blue-700"
-                title="已開啟會議紀錄；離開請使用右側紀錄欄的離開紀錄。"
-              >
-                <span>紀錄中</span>
-              </div>
-            ) : isNonMeetingRecordOpen ? (
-              <div
-                role="status"
-                data-active-record-kind="work-log"
-                className="flex min-h-11 items-center rounded px-3 text-sm text-blue-700"
-                title="已開啟個人紀錄；若要開始會議模式，請先離開目前紀錄。"
-              >
-                <span>紀錄中</span>
-              </div>
-            ) : (
-              <button
-                type="button"
-                className="flex min-h-11 w-full items-center rounded px-3 text-left text-sm font-medium text-slate-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
-                onClick={() => {
-                  closeMenu();
-                  onToggleMeetingRecord();
-                }}
-                title="開始會議模式，開啟右側紀錄欄"
-                data-app-more-meeting-record="true"
-              >
-                <span className="min-w-0 flex-1">開始會議模式</span>
-              </button>
-            )
-          ) : null}
-          {showPersonalRecordAction ? (
-            <>
-              <button
-                type="button"
-                disabled
-                aria-describedby="app-more-work-log-unavailable"
-                title="個人紀錄功能目前尚未開放，敬請期待。"
-                className="flex min-h-11 w-full cursor-not-allowed items-center rounded px-3 text-left text-sm font-medium text-slate-400"
-                data-work-log-unavailable="true"
-                data-app-more-work-log="true"
-              >
-                <span className="min-w-0 flex-1">新增個人紀錄</span>
-              </button>
-              <span id="app-more-work-log-unavailable" className="sr-only">個人紀錄功能目前尚未開放，敬請期待。</span>
-            </>
-          ) : null}
-          <button
-            type="button"
-            className="flex min-h-11 w-full items-center rounded px-3 text-left text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
-            disabled={refreshing || isLocalBusy || operation.pending}
-            onClick={async () => {
-              closeMenu();
-              if (!navigator.onLine) return toast.warning('目前離線，連線後再重新載入。');
-              try {
-                const message = await reloadCurrentApplication();
-                if (message) toast.warning(message);
-              } catch {
-                toast.error('無法重新載入，請稍後再試。');
-              }
-            }}
-          >
-            重新載入應用程式
-          </button>
-          <button
-            type="button"
-            className="flex min-h-11 w-full items-center rounded px-3 text-left text-sm font-medium text-slate-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-60"
-            disabled={presentation.checkDisabled || operation.pending || isLocalBusy}
-            onClick={handleCheck}
-            data-app-update-check="true"
-          >
-            {operation.pending && <span className="projet-wait" aria-hidden="true" />}立即檢查更新
-          </button>
-          {statusMessage ? (
-            <p className="px-3 py-2 text-xs leading-5 text-slate-600" role="status" aria-live="polite" aria-atomic="true">
-              {statusMessage}
-            </p>
-          ) : null}
-          {presentation.showUpdate ? (
-            <div className="px-3 py-1" data-app-update-available="true">
-              <p className="text-xs font-semibold text-slate-700">新版已就緒</p>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  className="min-h-11 rounded px-2 text-sm font-semibold text-primary hover:bg-primary/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-60"
-                  disabled={isLocalBusy || operation.pending}
-                  onClick={() => void handleReload(state.targetVersion || state.latestVersion)}
-                  data-app-update-reload="true"
-                  data-update-target={state.targetVersion || state.latestVersion || undefined}
-                >
-                  更新
-                </button>
-                {presentation.showLater ? (
-                  <button
-                    type="button"
-                    className="min-h-11 rounded px-2 text-sm text-slate-600 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
-                    onClick={dismissPwaUpdatePrompt}
-                    data-app-update-later="true"
-                  >
-                    稍後
-                  </button>
-                ) : null}
-              </div>
-            </div>
-          ) : null}
+          {currentUser ? <AccountMenu
+            name={currentUser.employeeName || currentUser.displayName || currentUser.email || '使用者'}
+            profile={currentUser.email && (currentUser.employeeName || currentUser.displayName) && <p>{currentUser.email}</p>}
+            settings={() => { closeMenu(); onOpenSettings(); }}
+            settingsTitle={isSettingsScopeView ? '回到看板' : '設定'}
+            exitLabel={isLinkedPortal() ? '登出所有裝置…' : '登出'}
+            signOut={handleSignOut}
+          >{actions}</AccountMenu> : actions}
         </div>
       ) : null}
     </details>
-    {inbox?.envelope}
-    {agent}
-    {currentUser && <AccountMenu
-      name={currentUser.employeeName || currentUser.displayName || currentUser.email || '使用者'}
-      profile={<p>{currentUser.email || currentUser.displayName || '使用者'}</p>}
-      settings={onOpenSettings}
-      settingsTitle={isSettingsScopeView ? '回到看板' : '設定'}
-      exitLabel={isLinkedPortal() ? '登出所有裝置…' : '登出'}
-      signOut={() => afterTaskDetailsSave(() => void guardRecordDraft(async () => {
-        const current = useAuthStore.getState().user
-        if (!current || current.uid !== currentUser.uid || ('authContextId' in currentUser &&
-            (!('authContextId' in current) || current.authContextId !== currentUser.authContextId))) {
-          window.alert('帳號已變更，請重新確認。')
-          return
-        }
-        if (isLinkedPortal()) {
-          await requestPlatformLogout(current.uid, 'authContextId' in current && typeof current.authContextId === 'string' ? current.authContextId : '')
-          return
-        }
-        await useAuthStore.getState().signOut()
-        if (useAuthStore.getState().user) window.alert('登出尚未完成，請重新整理後再試。')
-      }, {
-                clearsLocalRecovery: true,
-                title: '登出前保存紀錄？',
-                message: '登出會清除此帳號的本機復原草稿。你可以先正式存成草稿、明確不儲存，或取消登出繼續編輯；既有已保存紀錄不會刪除。',
-              }))}
-    />}
-    </>
   );
 };
 
