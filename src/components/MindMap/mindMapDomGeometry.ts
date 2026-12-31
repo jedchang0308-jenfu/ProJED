@@ -62,11 +62,13 @@ export const getNodeElementAtPoint = (
   surface: HTMLElement,
   clientX: number,
   clientY: number,
-) =>
-  Array.from(surface.querySelectorAll<HTMLElement>(MINDMAP_NODE_SELECTOR)).find((element) => {
+) => {
+  for (const element of surface.querySelectorAll<HTMLElement>(MINDMAP_NODE_SELECTOR)) {
     const rect = element.getBoundingClientRect();
-    return clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom;
-  }) || null;
+    if (clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom) return element;
+  }
+  return null;
+};
 
 export const getAnchorForElement = (
   clientX: number,

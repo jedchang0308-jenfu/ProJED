@@ -201,7 +201,11 @@ function collapsedTasksForBoards(
   const tasksByBoard = groupByBoard(tasks);
   const active = activeTrackingReferences(references);
   const referencesByBoard = groupByBoard(active);
-  const referenceById = new Map(active.map(reference => [reference.id, reference]));
+  let referenceById: Map<string, TaskTrackingReference> | undefined;
+  const referenceParent = (id: string) => {
+    referenceById ??= new Map(active.map(reference => [reference.id, reference]));
+    return referenceById.get(id)?.taskId ?? null;
+  };
   return (boardId: string) => {
     const result = new Map<string, TaskNode>();
     for (const task of tasksByBoard.get(boardId) ?? []) {
@@ -217,7 +221,7 @@ function collapsedTasksForBoards(
       const parentId = parentPlacement
         ? parentPlacement.startsWith(PRIMARY_PLACEMENT_PREFIX)
           ? parentPlacement.slice(PRIMARY_PLACEMENT_PREFIX.length)
-          : referenceById.get(parentPlacement)?.taskId ?? null
+          : referenceParent(parentPlacement)
         : null;
       result.set(task.id, {
         ...task,

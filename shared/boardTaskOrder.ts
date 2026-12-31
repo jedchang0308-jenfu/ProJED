@@ -45,7 +45,8 @@ export function projectBoardTaskOrder<T extends BoardTaskOrderNode>(
 ): BoardTaskOrderResult {
   const { boardId, workspaceId, destination } = command;
   const tasks = snapshot.filter(node => node.workspaceId === workspaceId && node.boardId === boardId && !node.isArchived);
-  const byId = new Map(tasks.map(node => [node.id, node]));
+  const byId = new Map<string, T>();
+  for (const node of tasks) byId.set(node.id, node);
   const parent = destination.parentId ? byId.get(destination.parentId) : undefined;
   if (destination.parentId && !parent) throw new Error('找不到目標父任務。');
   const target = command.kind === 'create' ? command.node : byId.get(command.taskId);

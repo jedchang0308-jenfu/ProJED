@@ -273,17 +273,12 @@ export const getTaskMoveOrderingPlan = (
   if (!sourceIds.includes(sourceNode.id)) return null;
 
   const sourceWithoutDragged = sourceIds.filter(id => id !== sourceNode.id);
-  const destinationAfter = sourceScopeKey === destinationScopeKey
-    ? sourceWithoutDragged.slice()
-    : (parentIndex[destinationScopeKey] || []).slice();
-  const targetIndex = destinationAfter.indexOf(targetNode.id);
-  if (intent.displayPosition !== 'append' && targetIndex < 0) return null;
-
-  const insertionIndex = intent.displayPosition === 'append'
-    ? destinationAfter.length
-    : targetIndex + (intent.displayPosition === 'after' ? 1 : 0);
-  destinationAfter.splice(insertionIndex, 0, sourceNode.id);
   const sameScope = sourceScopeKey === destinationScopeKey;
+  const destinationAfter = sameScope ? sourceWithoutDragged : parentIndex[destinationScopeKey] || [];
+  const targetIndex = intent.displayPosition === 'append' ? destinationAfter.length : destinationAfter.indexOf(targetNode.id);
+  if (targetIndex < 0) return null;
+  const insertionIndex = targetIndex + Number(intent.displayPosition === 'after');
+  destinationAfter.splice(insertionIndex, 0, sourceNode.id);
   const ordering: TaskMoveOrderingPlan = {
     sourceScopeKey,
     destinationScopeKey,

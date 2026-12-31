@@ -41,7 +41,7 @@ export function buildWeekSegments<T extends ScheduledTask>(items: readonly T[], 
         row.segments.sort((a, b) => a.col - b.col || a.item.id.localeCompare(b.item.id));
         // 隱藏的任務只在起始欄計數，不影響前三列的排位。
         row.segments = row.segments.filter(seg => {
-            let lane = laneEnds.findIndex(end => end < seg.col);
+            let lane = overflowByCol[seg.col] ? MAX_VISIBLE_LANES : laneEnds.findIndex(end => end < seg.col);
             if (lane < 0) lane = laneEnds.length;
             if (lane === MAX_VISIBLE_LANES) {
                 overflowByCol[seg.col] = (overflowByCol[seg.col] || 0) + 1;
