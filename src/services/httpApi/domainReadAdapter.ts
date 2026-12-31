@@ -22,6 +22,8 @@ import {
 } from '../../types';
 import { isTaskNoteRichContent } from '../../utils/taskNoteRichContent';
 import { HttpApiClient, HttpApiError } from './httpApiClient';
+import { numberValue, record } from './adapterValues';
+import { boardPath, workspacePath } from './resourcePath';
 
 export interface ProJetDomainReadAdapter {
   getCurrentBoardAccess(workspaceRef: string, boardRef: string, signal?: AbortSignal): Promise<CurrentBoardAccess>;
@@ -41,20 +43,13 @@ const CAPABILITIES = new Set<string>(BOARD_PERMISSION_CAPABILITIES);
 const ACCESS_CAPABILITIES = new Set<string>([...CAPABILITIES, ...Object.values(WORKSPACE_ROLE_CAPABILITIES).flat()]);
 const TAG_COLORS = new Set<TagColor>(['green', 'yellow', 'orange', 'red', 'purple', 'blue', 'sky', 'lime', 'pink', 'black', 'gray']);
 
-function record(value: unknown, label: string): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`HTTP_API_INVALID_${label}`);
-  return value as Record<string, unknown>;
-}
-
 function stringValue(value: unknown, label: string): string {
   if (typeof value !== 'string' || value.length === 0) throw new Error(`HTTP_API_INVALID_${label}`);
   return value;
 }
 
 function optionalNumber(value: unknown, label: string): number | undefined {
-  if (value === undefined) return undefined;
-  if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(`HTTP_API_INVALID_${label}`);
-  return value;
+  return value === undefined ? undefined : numberValue(value, label);
 }
 
 function optionalString(value: unknown, label: string): string | undefined {
@@ -85,15 +80,6 @@ function items(value: unknown, label: string): unknown[] {
 
 function dataRecord(value: unknown, label: string): Record<string, unknown> {
   return record(record(value, `${label}_ENVELOPE`).data, `${label}_DATA`);
-}
-
-function ref(value: string, label: string): string {
-  const hasControl = Array.from(value).some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127);
-  if (!value || value.trim() !== value || value === '.' || value === '..'
-      || value.includes('/') || value.includes('\\') || hasControl) {
-    throw new Error(`HTTP_API_INVALID_${label}`);
-  }
-  return encodeURIComponent(value);
 }
 
 export function parseHttpDependency(value: unknown): Dependency {
@@ -314,10 +300,6 @@ export function parseHttpRolePermissions(value: unknown): BoardRolePermissionMat
   return normalizeBoardRolePermissionMatrix(partial);
 }
 
-function boardPath(workspaceRef: string, boardRef: string, suffix: string): string {
-  return `/api/v1/workspaces/${ref(workspaceRef, 'WORKSPACE_REF')}/boards/${ref(boardRef, 'BOARD_REF')}/${suffix}`;
-}
-
 export function createHttpDomainReadAdapter(client: HttpApiClient): ProJetDomainReadAdapter {
   return {
     async getCurrentBoardAccess(workspaceRef, boardRef, signal) {
@@ -341,11 +323,11 @@ export function createHttpDomainReadAdapter(client: HttpApiClient): ProJetDomain
       return items(response, 'WORKSPACES').map(parseHttpWorkspace);
     },
     async listWorkspaceMembers(workspaceRef, signal) {
-      const response = await client.request<unknown>(`/api/v1/workspaces/${ref(workspaceRef, 'WORKSPACE_REF')}/members`, { signal });
+      const response = await client.request<unknown>(`${workspacePath(workspaceRef)}/members`, { signal });
       return items(response, 'WORKSPACE_MEMBERS').map(workspaceMember);
     },
     async listTags(workspaceRef, signal) {
-      const response = await client.request<unknown>(`/api/v1/workspaces/${ref(workspaceRef, 'WORKSPACE_REF')}/tags`, { signal });
+      const response = await client.request<unknown>(`${workspacePath(workspaceRef)}/tags`, { signal });
       return items(response, 'TAGS').map(parseHttpTag);
     },
     async listBoardMembers(workspaceRef, boardRef, signal) {

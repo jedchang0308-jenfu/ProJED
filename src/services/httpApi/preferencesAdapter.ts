@@ -2,10 +2,7 @@ import type { TaskFilterQuery } from '../../features/taskFilters';
 import type { AccountLayoutPreferences } from '../accountPreferencesService';
 import type { TaskFilterPreferenceRemoteRow } from '../supabase/taskFilterPreferenceService';
 import { HttpApiClient } from './httpApiClient';
-
-const isRecord = (value: unknown): value is Record<string, unknown> => (
-  Boolean(value) && typeof value === 'object' && !Array.isArray(value)
-);
+import { isRecord } from './adapterValues';
 
 const boardPath = (boardId: string) => {
   if (!boardId) throw new Error('HTTP_API_INVALID_BOARD_ID');

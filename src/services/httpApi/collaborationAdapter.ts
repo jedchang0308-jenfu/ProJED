@@ -16,6 +16,8 @@ import {
   parseHttpWorkspace,
 } from './domainReadAdapter';
 import { HttpApiClient } from './httpApiClient';
+import { hasOwn, record, requiredData, requiredItems } from './adapterValues';
+import { boardPath, ref, workspacePath } from './resourcePath';
 
 export interface ResourceRevision {
   workspaceId: string;
@@ -69,37 +71,6 @@ export interface ProJetCollaborationAdapter {
   acceptInvite(input: BoardInviteAcceptInput, signal?: AbortSignal): Promise<BoardInvite>;
   loadInitialScope(signal?: AbortSignal): Promise<{ revisions: ResourceRevision[]; workspaces?: Workspace[] }>;
   listResourceRevisions(signal?: AbortSignal): Promise<ResourceRevision[]>;
-}
-
-const hasOwn = (value: object, key: PropertyKey): boolean => Object.prototype.hasOwnProperty.call(value, key);
-
-function record(value: unknown, label: string): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`HTTP_API_INVALID_${label}`);
-  return value as Record<string, unknown>;
-}
-
-function data(value: unknown, label: string): unknown {
-  const envelope = record(value, `${label}_ENVELOPE`);
-  if (!hasOwn(envelope, 'data')) throw new Error(`HTTP_API_INVALID_${label}_DATA`);
-  return envelope.data;
-}
-
-function items(value: unknown, label: string): unknown[] {
-  const parsed = data(value, label);
-  if (!Array.isArray(parsed)) throw new Error(`HTTP_API_INVALID_${label}_DATA`);
-  return parsed;
-}
-
-function ref(value: string, label: string): string {
-  const hasControl = Array.from(value).some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127);
-  if (!value || value.trim() !== value || value === '.' || value === '..'
-      || value.includes('/') || value.includes('\\') || hasControl) throw new Error(`HTTP_API_INVALID_${label}`);
-  return encodeURIComponent(value);
-}
-
-function boardPath(workspaceRef: string, boardRef: string, suffix = ''): string {
-  const base = `/api/v1/workspaces/${ref(workspaceRef, 'WORKSPACE_REF')}/boards/${ref(boardRef, 'BOARD_REF')}`;
-  return suffix ? `${base}/${suffix}` : base;
 }
 
 function parseInvite(value: unknown): BoardInvite {
@@ -164,28 +135,28 @@ export function createHttpCollaborationAdapter(client: HttpApiClient): ProJetCol
       const response = await client.request<unknown>('/api/v1/workspaces', {
         method: 'POST', body: title === undefined ? {} : { title }, signal,
       });
-      return parseHttpWorkspace(data(response, 'WORKSPACE_CREATE'));
+      return parseHttpWorkspace(requiredData(response, 'WORKSPACE_CREATE'));
     },
     async updateWorkspace(workspaceRef, updates, signal) {
-      const response = await client.request<unknown>(`/api/v1/workspaces/${ref(workspaceRef, 'WORKSPACE_REF')}`, {
+      const response = await client.request<unknown>(workspacePath(workspaceRef), {
         method: 'PATCH', body: sparseUpdate(updates as Record<string, unknown>, ['title', 'order']), signal,
       });
-      return parseHttpWorkspace(data(response, 'WORKSPACE_UPDATE'));
+      return parseHttpWorkspace(requiredData(response, 'WORKSPACE_UPDATE'));
     },
     async deleteWorkspace(workspaceRef, signal) {
-      await client.request<unknown>(`/api/v1/workspaces/${ref(workspaceRef, 'WORKSPACE_REF')}`, { method: 'DELETE', signal });
+      await client.request<unknown>(workspacePath(workspaceRef), { method: 'DELETE', signal });
     },
     async createBoard(workspaceRef, title, signal) {
-      const response = await client.request<unknown>(`/api/v1/workspaces/${ref(workspaceRef, 'WORKSPACE_REF')}/boards`, {
+      const response = await client.request<unknown>(`${workspacePath(workspaceRef)}/boards`, {
         method: 'POST', body: title === undefined ? {} : { title }, signal,
       });
-      return parseHttpBoard(data(response, 'BOARD_CREATE'));
+      return parseHttpBoard(requiredData(response, 'BOARD_CREATE'));
     },
     async updateBoard(workspaceRef, boardRef, updates, signal) {
       const response = await client.request<unknown>(boardPath(workspaceRef, boardRef), {
         method: 'PATCH', body: sparseUpdate(updates as Record<string, unknown>, ['title', 'order']), signal,
       });
-      return parseHttpBoard(data(response, 'BOARD_UPDATE'));
+      return parseHttpBoard(requiredData(response, 'BOARD_UPDATE'));
     },
     async deleteBoard(workspaceRef, boardRef, signal) {
       await client.request<unknown>(boardPath(workspaceRef, boardRef), { method: 'DELETE', signal });
@@ -194,19 +165,19 @@ export function createHttpCollaborationAdapter(client: HttpApiClient): ProJetCol
       const response = await client.request<unknown>(boardPath(workspaceRef, boardRef, 'transfer:preview'), {
         method: 'POST', body: { targetWorkspaceId }, signal,
       });
-      return parseBoardTransferPreview(data(response, 'BOARD_TRANSFER_PREVIEW'));
+      return parseBoardTransferPreview(requiredData(response, 'BOARD_TRANSFER_PREVIEW'));
     },
     async moveBoardToWorkspace(workspaceRef, boardRef, targetWorkspaceId, expectedBoardTitle, signal) {
       const response = await client.request<unknown>(boardPath(workspaceRef, boardRef, 'transfer'), {
         method: 'POST', body: { targetWorkspaceId, expectedBoardTitle }, signal,
       });
-      return parseBoardTransferPreview(data(response, 'BOARD_TRANSFER'));
+      return parseBoardTransferPreview(requiredData(response, 'BOARD_TRANSFER'));
     },
     async upsertBoardMember(workspaceRef, boardRef, userId, role, signal) {
       const response = await client.request<unknown>(boardPath(
         workspaceRef, boardRef, `members/${ref(userId, 'USER_ID')}`,
       ), { method: 'PUT', body: { role }, signal });
-      return parseHttpBoardMember(data(response, 'MEMBER_UPSERT'));
+      return parseHttpBoardMember(requiredData(response, 'MEMBER_UPSERT'));
     },
     async removeBoardMember(workspaceRef, boardRef, userId, signal) {
       const response = await client.request<unknown>(boardPath(workspaceRef, boardRef, `members/${ref(userId, 'USER_ID')}`), {
@@ -222,13 +193,13 @@ export function createHttpCollaborationAdapter(client: HttpApiClient): ProJetCol
     },
     async listPendingInvites(workspaceRef, boardRef, signal) {
       const response = await client.request<unknown>(boardPath(workspaceRef, boardRef, 'invites'), { signal });
-      return items(response, 'INVITES').map(parseInvite);
+      return requiredItems(response, 'INVITES').map(parseInvite);
     },
     async createInvite(workspaceRef, boardRef, input, signal) {
       const response = await client.request<unknown>(boardPath(workspaceRef, boardRef, 'invites'), {
         method: 'POST', body: input, signal,
       });
-      const invite = parseInvite(data(response, 'INVITE_CREATE'));
+      const invite = parseInvite(requiredData(response, 'INVITE_CREATE'));
       return record(response, 'INVITE_CREATE').externalNotificationPending === true
         ? { ...invite, externalNotificationPending: true } : invite;
     },
@@ -242,11 +213,11 @@ export function createHttpCollaborationAdapter(client: HttpApiClient): ProJetCol
       const response = await client.request<unknown>('/api/v1/invites:accept', {
         method: 'POST', body: { token: input.token }, signal,
       });
-      return parseInvite(data(response, 'INVITE_ACCEPT'));
+      return parseInvite(requiredData(response, 'INVITE_ACCEPT'));
     },
     async loadInitialScope(signal) {
       const response = await client.request<unknown>('/api/v1/scope-revisions', { signal, includeWorkspaces: true });
-      const revisions = items(response, 'REVISIONS').map(parseRevision);
+      const revisions = requiredItems(response, 'REVISIONS').map(parseRevision);
       const index = record(response, 'REVISIONS').workspaces;
       // A compatible older server returns only revisions. The caller will
       // then fetch the workspace list in the original order.
@@ -256,7 +227,7 @@ export function createHttpCollaborationAdapter(client: HttpApiClient): ProJetCol
     },
     async listResourceRevisions(signal) {
       const response = await client.request<unknown>('/api/v1/scope-revisions', { signal });
-      return items(response, 'REVISIONS').map(parseRevision);
+      return requiredItems(response, 'REVISIONS').map(parseRevision);
     },
   };
 }

@@ -8,12 +8,9 @@ import type {
 } from '../supabase/calendarSubscriptionService';
 import type { ProJetDomainReadAdapter } from './domainReadAdapter';
 import { HttpApiClient } from './httpApiClient';
+import { isRecord } from './adapterValues';
 
 type References = { workspaces: CalendarWorkspaceRef[]; boards: CalendarBoardRef[] };
-
-const isRecord = (value: unknown): value is Record<string, unknown> => (
-  value !== null && typeof value === 'object' && !Array.isArray(value)
-);
 
 function dataOf(value: unknown): unknown {
   if (!isRecord(value) || !('data' in value)) throw new Error('HTTP_API_INVALID_CALENDAR_RESPONSE');

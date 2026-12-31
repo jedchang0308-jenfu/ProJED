@@ -1,11 +1,7 @@
 import type { QuickCaptureRecord } from '../../features/quickTaskCapture/model';
 import type { QuickTaskCreateResult } from '../../features/quickTaskCapture/contract';
 import { HttpApiClient, type HttpExpectedActor } from './httpApiClient';
-
-function record(value: unknown, label: string): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`HTTP_API_INVALID_${label}`);
-  return value as Record<string, unknown>;
-}
+import { record } from './adapterValues';
 
 function parseReceipt(value: unknown): QuickTaskCreateResult {
   const envelope = record(value, 'QUICK_TASK_ENVELOPE');
