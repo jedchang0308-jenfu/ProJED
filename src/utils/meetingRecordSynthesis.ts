@@ -340,8 +340,7 @@ const summarizeCleanStatusChanges = (activities: MeetingSynthesisActivity[]) => 
   if (activities.length === 0) return '';
 
   const summaries = unique(
-    filterMeetingSynthesisActivities(activities)
-      .map(formatActivityNarrative)
+    activities.map(formatActivityNarrative)
       .filter(Boolean),
   );
   if (summaries.length === 0) return '任務有更新，但缺少可讀摘要。';
@@ -351,10 +350,12 @@ const summarizeCleanStatusChanges = (activities: MeetingSynthesisActivity[]) => 
 const extractCleanExplicitNextSteps = (notes: string[]) => {
   const actionPattern = /(需要|需|請|要|應|待|後續|會後|下次|接著|預計|明天|今天|本週|下週|月底|期限|以前|前完成|先|再|由.+負責|負責)/;
   const negatedPattern = /(不用|不需要|無需|不用再|不再|取消|不必)/;
-  return notes
-    .filter(note => actionPattern.test(note) && !negatedPattern.test(note))
-    .map(note => truncate(note, 140))
-    .slice(0, 3);
+  const steps: string[] = [];
+  for (const note of notes) {
+    if (actionPattern.test(note) && !negatedPattern.test(note)) steps.push(truncate(note, 140));
+    if (steps.length === 3) break;
+  }
+  return steps;
 };
 
 const summarizeCleanTaskDiscussion = (notes: string[], taskActivities: MeetingSynthesisActivity[]) => {
@@ -394,11 +395,6 @@ const getDisplayTaskPath = (task: MeetingSynthesisTask) => {
   if (path.some(item => item.id === task.id)) return path;
   return [...path, { id: task.id, title: task.title }];
 };
-
-const formatTaskPathMentions = (task: MeetingSynthesisTask) =>
-  getDisplayTaskPath(task)
-    .map(pathItem => serializeTaskMention(pathItem.id, pathItem.title))
-    .join('／');
 
 type SynthesisTreeNode = {
   task: MeetingSynthesisTask;
@@ -472,9 +468,7 @@ const treeNodeHasEvidence = (node: SynthesisTreeNode): boolean =>
   Boolean(node.summary?.hasMeetingEvidence) || node.children.some(treeNodeHasEvidence);
 
 const getEvidenceChildren = (node: SynthesisTreeNode) =>
-  node.children
-    .filter(treeNodeHasEvidence)
-    .sort(compareTreeNodes);
+  node.children.filter(treeNodeHasEvidence);
 
 const collectEvidenceDescendantTitles = (node: SynthesisTreeNode, maxItems = 6) => {
   const titles: string[] = [];
@@ -500,7 +494,7 @@ const buildMainlineSummaryLines = (
       .map(activity => activity.nodeId),
   );
 
-  for (const root of rootNodes.filter(treeNodeHasEvidence).sort(compareTreeNodes)) {
+  for (const root of rootNodes.filter(treeNodeHasEvidence)) {
     if (lines.length >= 5) break;
 
     const children = getEvidenceChildren(root);
@@ -535,10 +529,11 @@ const renderSynthesisEvidenceNode = (
   sectionNumber: string,
   linkedTaskIds: string[],
 ): string[] => {
-  getDisplayTaskPath(node.task).forEach(pathItem => linkedTaskIds.push(pathItem.id));
-  const lines = [
-    `${sectionNumber} ${formatTaskPathMentions(node.task)}`,
-  ];
+  const heading = getDisplayTaskPath(node.task).map(item => {
+    linkedTaskIds.push(item.id);
+    return serializeTaskMention(item.id, item.title);
+  });
+  const lines = [`${sectionNumber} ${heading.join('／')}`];
 
   if (node.summary?.hasMeetingEvidence) {
     lines.push(node.summary.narrative);
@@ -557,9 +552,10 @@ const collectEvidenceNodes = (nodes: SynthesisTreeNode[]) => {
   const evidenceNodes: SynthesisTreeNode[] = [];
   const visit = (node: SynthesisTreeNode) => {
     if (node.summary?.hasMeetingEvidence) evidenceNodes.push(node);
-    node.children.sort(compareTreeNodes).forEach(visit);
+    if (node.children.length > 1) node.children.sort(compareTreeNodes);
+    node.children.forEach(visit);
   };
-  nodes.sort(compareTreeNodes).forEach(visit);
+  nodes.forEach(visit);
   return evidenceNodes;
 };
 
@@ -662,13 +658,10 @@ export const validateMeetingSynthesisOutput = (
 
     const task = taskById.get(evidenceTaskId);
     if (task) {
-      const expectedPathIds = getDisplayTaskPath(task).map(pathItem => pathItem.id);
-      let previousIndex = -1;
-      const hasOrderedCompletePath = expectedPathIds.every(pathId => {
-        const pathIndex = headingTaskIds.indexOf(pathId);
-        if (pathIndex <= previousIndex) return false;
-        previousIndex = pathIndex;
-        return true;
+      let cursor = 0;
+      const hasOrderedCompletePath = getDisplayTaskPath(task).every(({ id }) => {
+        cursor = headingTaskIds.indexOf(id, cursor) + 1;
+        return cursor > 0;
       });
       if (!hasOrderedCompletePath) addViolation('INCOMPLETE_TASK_PATH');
     }
@@ -692,22 +685,26 @@ export const validateMeetingSynthesisOutput = (
   }
 
   const narrativeFingerprints = new Set<string>();
+  const lines = content.split('\n');
   let insideNextSteps = false;
-  for (const line of content.split('\n')) {
+  for (const line of lines) {
     const trimmed = line.trim();
-    if (/^\d+(?:\.\d+)*\.?(?:\s+|$)/.test(trimmed)) insideNextSteps = false;
+    if (/^\d+(?:\.\d+)*\.?(?:\s+|$)/.test(trimmed)) {
+      insideNextSteps = false;
+      continue;
+    }
     if (trimmed === '下一步：') {
       insideNextSteps = true;
       continue;
     }
-    if (!trimmed || insideNextSteps && /^[-*]\s+/.test(trimmed) || /^\d+(?:\.\d+)*\.?(?:\s+|$)/.test(trimmed)) continue;
+    if (!trimmed || insideNextSteps && /^[-*]\s+/.test(trimmed)) continue;
     const fingerprint = normalizeText(stripTaskMentions(trimmed).replace(/^[-*]\s*/, ''));
     if (fingerprint.length < 16) continue;
     if (narrativeFingerprints.has(fingerprint)) addViolation('DUPLICATE_NARRATIVE');
     narrativeFingerprints.add(fingerprint);
   }
 
-  for (const line of content.split('\n')) {
+  for (const line of lines) {
     const normalizedLine = normalizeText(
       stripTaskMentions(line)
         .replace(/^[-*]\s*/, '')
@@ -715,6 +712,7 @@ export const validateMeetingSynthesisOutput = (
     );
     if (LOW_VALUE_MEETING_ACTIVITY_PATTERNS.some(pattern => pattern.test(normalizedLine))) {
       addViolation('LOW_VALUE_ACTIVITY_IN_CONTENT');
+      break;
     }
   }
 
@@ -787,8 +785,7 @@ export const buildDeterministicMeetingSynthesis = (
   }
 
   const sortedRootNodes = rootNodes.sort(compareTreeNodes);
-  const sections = sortedRootNodes
-    .flatMap(node => collectEvidenceNodes([node]))
+  const sections = collectEvidenceNodes(sortedRootNodes)
     .map((node, nodeIndex) => renderSynthesisEvidenceNode(node, `2.${nodeIndex + 1}`, linkedTaskIds).join('\n'))
     .filter(Boolean);
 

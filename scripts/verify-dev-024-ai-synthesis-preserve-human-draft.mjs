@@ -5,6 +5,7 @@ import ts from 'typescript';
 
 const tempRoot = join(process.cwd(), 'node_modules', '.cache', 'verify-dev-024');
 const sources = [
+  'src/utils/recordTaskMentionSyntax.ts',
   'src/utils/recordContentMentions.ts',
   'src/utils/meetingActivitySummary.ts',
   'src/utils/meetingRecordSynthesis.ts',
@@ -103,7 +104,11 @@ const storeSource = readFileSync('src/store/useRecordStore.ts', 'utf8');
 const sidebarSource = readFileSync('src/components/Records/RecordSidebar.tsx', 'utf8');
 assert('helper exports mergeHumanDraftWithAiSynthesis', helperSource.includes('export const mergeHumanDraftWithAiSynthesis'));
 assert('helper reuses DEV-021 project change merge guard', helperSource.includes('mergeProjectChangeImportBlocks(aiContent, preservedDraftContent)'));
-assert('store imports human draft merge guard', storeSource.includes('mergeHumanDraftWithAiSynthesis'));
+const projection = readFileSync('src/utils/meetingSynthesisProjection.ts', 'utf8');
+assert('store invokes draft projection', storeSource.includes("from '../utils/meetingSynthesisProjection'") &&
+  storeSource.includes('projectMeetingSynthesisDraft(preservedDraft,synthesisSourceDraft.content,result)'));
+assert('projection imports human draft merge guard', projection.includes("from './humanDraftSynthesisMerge.js'"));
+assert('projection calls merge guard', projection.includes('mergeHumanDraftWithAiSynthesis(result.content,sourceContent)'));
 assert('store no longer calls project-only merge directly for AI result', !storeSource.includes('mergeProjectChangeImportBlocks(result.content, preservedDraft.content)'));
 assert('AI synthesis tooltip tells users handwritten content is preserved', sidebarSource.includes('AI整理會保留目前手寫內容'));
 

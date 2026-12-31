@@ -175,15 +175,12 @@ export const parseMeetingTaskDiscussionCandidates = (content: string): MeetingTa
   return candidates;
 };
 
-const cloneMetadataWithNamespace = (
+const withParsedNamespace = (
   metadata: Record<string, unknown> | undefined,
   namespace: MeetingTaskQuickNotesV1,
 ) => ({
   ...(metadata ?? {}),
-  [MEETING_TASK_QUICK_NOTES_KEY]: {
-    schemaVersion: MEETING_TASK_QUICK_NOTES_SCHEMA_VERSION,
-    entries: namespace.entries.map(cloneEntry),
-  } satisfies MeetingTaskQuickNotesV1,
+  [MEETING_TASK_QUICK_NOTES_KEY]: namespace,
 });
 
 export const appendMeetingTaskQuickNoteToRecordContent = (
@@ -228,21 +225,24 @@ export const appendMeetingTaskQuickNoteMetadata = (
   }
   return {
     status: 'appended',
-    metadata: cloneMetadataWithNamespace(metadata, { ...namespace, entries: [...namespace.entries, cloneEntry(entry)] }),
+    metadata: withParsedNamespace(metadata, { ...namespace, entries: [...namespace.entries, cloneEntry(entry)] }),
   };
 };
 
-const findCandidateForEntry = (
-  entry: MeetingTaskQuickNoteEntry,
-  candidates: MeetingTaskDiscussionCandidate[],
-): MeetingTaskDiscussionCandidate | null => {
-  const byText = candidates.filter(candidate => (
-    candidate.taskId === entry.taskId && candidate.sourceToken === entry.anchor.sourceToken && candidate.text === entry.text
-  ));
-  if (byText.length === 1) return byText[0]!;
-  if (byText.length > 1) return null;
-  const byToken = candidates.filter(candidate => candidate.taskId === entry.taskId && candidate.sourceToken === entry.anchor.sourceToken);
-  return byToken.length === 1 ? byToken[0]! : null;
+const indexCandidates = (content: string) => {
+  const byToken = new Map<string, MeetingTaskDiscussionCandidate[]>();
+  for (const candidate of parseMeetingTaskDiscussionCandidates(content)) {
+    const bucket = byToken.get(candidate.sourceToken);
+    if (bucket) bucket.push(candidate);
+    else byToken.set(candidate.sourceToken, [candidate]);
+  }
+  return (entry: MeetingTaskQuickNoteEntry) => {
+    const candidates = byToken.get(entry.anchor.sourceToken);
+    if (!candidates || candidates[0]!.taskId !== entry.taskId) return null;
+    if (candidates.length === 1) return candidates[0];
+    const exact = candidates.filter(candidate => candidate.text === entry.text);
+    return exact.length === 1 ? exact[0] : null;
+  };
 };
 
 export const reconcileMeetingTaskQuickNoteMetadata = (
@@ -255,12 +255,12 @@ export const reconcileMeetingTaskQuickNoteMetadata = (
   if (parsed.status === 'invalid') {
     return { status: 'invalid', metadata: { ...(metadata ?? {}) }, detachedIds: [], conflicts: [parsed.message] };
   }
-  const candidates = parseMeetingTaskDiscussionCandidates(nextContent);
+  const findCandidate = indexCandidates(nextContent);
   const entries: MeetingTaskQuickNoteEntry[] = [];
   const detachedIds: string[] = [];
   const conflicts: string[] = [];
   parsed.namespace.entries.forEach((entry) => {
-    const candidate = findCandidateForEntry(entry, candidates);
+    const candidate = findCandidate(entry);
     if (!candidate) {
       detachedIds.push(entry.id);
       return;
@@ -280,7 +280,7 @@ export const reconcileMeetingTaskQuickNoteMetadata = (
   void previousContent;
   return {
     status: 'valid',
-    metadata: cloneMetadataWithNamespace(metadata, { schemaVersion: MEETING_TASK_QUICK_NOTES_SCHEMA_VERSION, entries }),
+    metadata: withParsedNamespace(metadata, { schemaVersion: MEETING_TASK_QUICK_NOTES_SCHEMA_VERSION, entries }),
     detachedIds,
     conflicts,
   };
