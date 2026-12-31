@@ -2284,7 +2284,7 @@ body[data-kanban-mouse-pan-active="true"] * {
 .app-main-nav[data-mobile-toolbar="true"] {
   height: 44px !important;
   min-height: 44px !important;
-  padding-inline: 2px !important;
+  padding-inline: 0 !important;
   background: white;
   box-shadow: none;
 

@@ -1,5 +1,3 @@
-import { InvitationContext } from './useReceivedInvites'
-import { useContext as useInboxContext } from 'react'
 import { AccountMenu } from './account-menu'
 import { agentSettingsUrls, isLinkedPortal, requestPlatformLogout } from '../services/platformLogout'
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -81,7 +79,6 @@ const AppMoreMenu: React.FC<AppMoreMenuProps> = ({
   const [state, setState] = useState<PwaUpdateState>(() => getPwaUpdateState());
   const [operation, setOperation] = useState<CheckOperation>(emptyOperation);
   const [isOpen, setIsOpen] = useState(false);
-  const inbox = useInboxContext(InvitationContext);
   const currentUser = useAuthStore(s => s.user);
   const guardRecordDraft = useRecordDraftGuard();
   const detailsRef = useRef<HTMLDetailsElement>(null);
@@ -261,13 +258,10 @@ const AppMoreMenu: React.FC<AppMoreMenuProps> = ({
   };
 
   const presentation = getPwaCheckPresentation(state, operation);
-  const hasUpdateNotification = presentation.showBadge;
   const isLocalBusy = state.localUpdateBusy;
   const statusMessage = presentation.statusMessage;
   const agent = agentInMenu && currentUser ? agentSettingsUrls() : null;
-  const invitations = inbox?.count ?? 0;
-  const badge = invitations + Number(hasUpdateNotification);
-  const label = '更多選項' + (invitations ? `，${invitations} 封看板邀請` : '') + (hasUpdateNotification ? '，有可用更新' : '');
+  const label = '更多選項';
   const handleSignOut = () => {
     if (!currentUser) return;
     closeMenu();
@@ -292,7 +286,6 @@ const AppMoreMenu: React.FC<AppMoreMenuProps> = ({
   };
 
   const actions = isOpen && <>
-    {inbox?.envelope}
     {agent && <a href={agent.manage} target="_blank" rel="noopener noreferrer" onClick={closeMenu}>我的 AI 代理人</a>}
     {filters}
     <button
@@ -456,16 +449,6 @@ const AppMoreMenu: React.FC<AppMoreMenuProps> = ({
           )}
         >
           <MoreVertical size={16} />
-          {badge > 0 ? (
-            <span
-              aria-hidden="true"
-              className="absolute right-0 top-0 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-none text-white shadow-sm ring-2 ring-white"
-              data-app-more-update-badge={hasUpdateNotification || undefined}
-              data-app-more-badge="true"
-            >
-              {badge > 9 ? '9+' : badge}
-            </span>
-          ) : null}
         </span>
         <span className="sr-only">{label}</span>
       </summary>
@@ -474,9 +457,6 @@ const AppMoreMenu: React.FC<AppMoreMenuProps> = ({
         <div
           className="z-50 rounded-md border border-slate-200 bg-white p-2 shadow-lg"
           data-app-more-menu-panel="true"
-          onClick={event => {
-            if (event.target instanceof Element && event.target.closest('[data-inbox-envelope]')) closeMenu();
-          }}
         >
           {currentUser ? <AccountMenu
             name={currentUser.employeeName || currentUser.displayName || currentUser.email || '使用者'}

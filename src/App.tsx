@@ -23,6 +23,7 @@ import { boardInviteService, dataBackend } from './services/dataBackend';
 import { migrateLocalStorageToFirestore } from './utils/migration';
 import AuthGate from './components/AuthGate';
 import InviteGate from './components/InviteGate';
+import { CalendarNoticeContext, useCalendarNotice } from './components/useCalendarNotice';
 import { InvitationContext, useReceivedInvites } from './components/useReceivedInvites';
 import MainLayout from './components/MainLayout';
 import { useCalendarStore } from './store/useCalendarStore';
@@ -348,8 +349,9 @@ function AppContent() {
 
 function InvitedWorkspace() {
   const inbox=useReceivedInvites();
+  const calendar = useCalendarNotice();
   return <InvitationContext.Provider value={inbox}>
-    <AppContent />
+    <CalendarNoticeContext.Provider value={calendar}><AppContent /></CalendarNoticeContext.Provider>
     {inbox.dialog}
   </InvitationContext.Provider>;
 }

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 
 import type { ActorQueryPort, ServerActorV1 } from './actorTransaction.js';
-import { requireExternalQualification, type ExternalInvitation } from './externalBoardInvites.js';
+import { EXTERNAL_QUALIFICATION_VERSION, requireExternalQualification, type ExternalInvitation } from './externalBoardInvites.js';
 import { hasEmployeeSession } from './employeeLinks.js';
 import type { DomainBoardInvite } from './collaborationRead.js';
 import {
@@ -595,11 +595,12 @@ export class CollaborationWriteRepository {
     return result.rows[0]!.external;
   }
 
-  async inbox(port: ActorQueryPort) {
+  async inbox(port: ActorQueryPort, actor?: ServerActorV1) {
     const profile = await currentProfile(port);
     if (!profile.email) return [];
     const rows = await port.query<{
       id:string; sender:string|null; title:string|null; role:string; external:boolean; expires:string; created:string;
+      approval?: 'PENDING' | 'ACTIVE';
     }>(`
       SELECT i.id::text, i.invitation_sender AS sender, i.invitation_title AS title,
              floor(extract(epoch FROM i.created_at)*1000)::bigint::text AS created,
@@ -614,7 +615,28 @@ export class CollaborationWriteRepository {
               AND NOT s.active AND s.updated_at>=i.created_at)
        ORDER BY i.created_at DESC, i.id
     `, [profile.email.trim().toLowerCase()]);
-    return rows.rows;
+    // An unbound invitation is still actionable. Only project a waiting state
+    // from one matching, bound qualification. Joining always rechecks authority.
+    const ids = rows.rows.filter(row => row.external).map(row => row.id);
+    if (!actor?.googleSubject || !ids.length) return rows.rows;
+    const bound = await port.query<{id:string; status:string}>(`
+      SELECT i.id::text AS id, min(q.status) AS status
+        FROM projed_core.board_invites i
+        CROSS JOIN LATERAL orgmaster_contract.read_projed_external_qualification_v1(i.id::text, $2::text) q
+       WHERE i.id = ANY($1::uuid[]) AND i.status='pending'
+         AND i.external_inviter_principal_id IS NOT NULL
+         AND q.contract_version=$3 AND q.request_id=i.id AND q.invitation_id=i.id::text
+         AND q.principal_id=$2 AND q.google_subject=$4
+         AND q.board_id=i.project_id::text AND q.role=i.default_role
+         AND q.expires_at=i.expires_at AND q.expires_at>clock_timestamp()
+       GROUP BY i.id HAVING count(*)=1
+    `, [ids,actor.principalId,EXTERNAL_QUALIFICATION_VERSION,actor.googleSubject]);
+    const status = new Map(bound.rows.map(item => [item.id,item.status]));
+    for (const row of rows.rows) {
+      const approval = status.get(row.id);
+      if (approval==='PENDING'||approval==='ACTIVE') row.approval=approval;
+    }
+    return rows.rows.filter(row => !['REJECTED','WITHDRAWN','INACTIVE'].includes(status.get(row.id) ?? ''));
   }
 
   async decline(port: ActorQueryPort, id: string) {

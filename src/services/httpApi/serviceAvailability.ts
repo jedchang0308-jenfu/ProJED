@@ -1,4 +1,17 @@
 let paused = false;
+let serviceNotice = '';
+const noticeObservers = new Set<() => void>();
+export const getServiceNotice = () => serviceNotice;
+export function subscribeServiceNotice(listener: () => void) {
+  noticeObservers.add(listener);
+  return () => { noticeObservers.delete(listener); };
+}
+function publishServiceNotice(value: string) {
+  if (serviceNotice === value) return;
+  serviceNotice = value;
+  for (const listener of noticeObservers) listener();
+}
+
 export function writesPaused() { return paused; }
 const observers = new Set<() => void>();
 export function watchWrites(listener: () => void) {
@@ -31,11 +44,15 @@ export function installServiceStatus() {
     }).observe(message, { box: 'border-box' });
   }
   let dismissed = dismissedSchedule();
+  let shownSchedule: string | null = null;
   function showSchedule(state: {eventId: string; startsAt: string; updatedAt: string; scope: string}) {
     const key = JSON.stringify([state.eventId, state.startsAt, state.scope, state.updatedAt]);
-    if (dismissed === key) return display('');
+    if (shownSchedule === key) return;
     const when = new Date(state.startsAt).toLocaleString('zh-TW');
-    display(`ProJet 預計維護時間 ${when}，${state.scope === 'writes' ? '暫停儲存' : '全站暫停服務'}，請先儲存目前工作。`);
+    const text = `ProJet 預計維護時間 ${when}，${state.scope === 'writes' ? '暫停儲存' : '全站暫停服務'}，請先儲存目前工作。`;
+    display(text, dismissed === key);
+    shownSchedule = key;
+    if (dismissed === key) return;
     const collapse = document.createElement('button');
     collapse.type = 'button';
     collapse.textContent = '×';
@@ -46,7 +63,7 @@ export function installServiceStatus() {
       if (!message.contains(collapse)) return;
       rememberDismissal(key);
       dismissed = key;
-      display('');
+      display(text, true);
     };
     message.append(collapse);
   }
@@ -56,8 +73,13 @@ export function installServiceStatus() {
     window.clearTimeout(timer);
     timer = window.setTimeout(check, ms);
   };
-  function display(text: string) {
-    message.hidden = !text;
+  function display(text: string, collapsed = false) {
+    shownSchedule = null;
+    publishServiceNotice(text);
+    message.hidden = !text || collapsed;
+    message.style.background = writesPaused() ? '#ffebe9' : '#fff4cc';
+    message.style.color = writesPaused() ? '#912318' : '#302200';
+    if (message.textContent === text) return;
     message.textContent = text;
   }
   function suspend() {
@@ -92,7 +114,7 @@ export function installServiceStatus() {
       if (response.status !== 404 && !(state?.version === 1 && typeof state.eventId === 'string' && state.eventId.trim() && ['all','writes'].includes(state.scope)
           && typeof state.updatedAt === 'string' && typeof state.expiresAt === 'string'
           && Date.parse(state.updatedAt) <= now + 2000 && Date.parse(state.updatedAt) < Date.parse(state.expiresAt) && Date.parse(state.expiresAt) > now)) throw Error('invalid status');
-      if (response.status === 503 && state.state === 'maintenance' && state.code === 'SERVICE_MAINTENANCE') return maintenance(wait);
+      if (response.status === 503 && state.state === 'maintenance' && state.code === 'SERVICE_MAINTENANCE') return maintenance(wait, state.scope === 'writes');
       if (response.status === 200 && state.state === 'degraded') return maintenance(wait, state.scope === 'writes');
       if (response.status !== 404 && !(response.status === 200 &&
           ((state.state === 'ready' && state.scope === 'all') || (state.state === 'scheduled' && Date.parse(state.startsAt) > now && Date.parse(state.startsAt) < Date.parse(state.expiresAt))))) throw Error('unknown status');

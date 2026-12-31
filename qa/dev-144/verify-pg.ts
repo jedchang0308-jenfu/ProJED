@@ -603,14 +603,16 @@ try {
       await admin.query("INSERT INTO orgmaster_contract.fixture_reinvite VALUES($1,$2,'PENDING','synthetic-google-a')",
         [pending.id,new Date(deadline)]);
       const recipient=await freshNative.actor();
-      const inbox=()=>runActorTransaction(database,config,recipient,port=>collaboration.inbox(port),{readOnly:true});
-      assert.ok((await inbox()).some(item=>item.id===pending.id && item.external));
+      const inbox=()=>runActorTransaction(database,config,recipient,port=>collaboration.inbox(port,recipient),{readOnly:true});
+      assert.ok((await inbox()).some(item=>item.id===pending.id && item.external && item.approval==='PENDING'));
       const accept=()=>runActorTransaction(database,config,recipient,port=>
         collaboration.acceptInvite(port,undefined,recipient,pending.id));
       await assert.rejects(accept(),{code:'EXTERNAL_APPROVAL_PENDING'});
       await admin.query("UPDATE orgmaster_contract.fixture_reinvite SET state='ACTIVE',subject='wrong-google'");
+      assert.equal((await inbox()).find(item=>item.id===pending.id)?.approval,undefined);
       await assert.rejects(accept(),{code:'ACCESS_DENIED'});
       await admin.query("UPDATE orgmaster_contract.fixture_reinvite SET subject='synthetic-google-a'");
+      assert.equal((await inbox()).find(item=>item.id===pending.id)?.approval,'ACTIVE');
       assert.equal((await call('invoke',list,await enroll(personal()))).status,404);
       const joined=await accept();
       assert.equal(joined.id,pending.id);

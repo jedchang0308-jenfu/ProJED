@@ -1064,6 +1064,34 @@ try {
   assert.equal(calendarListResponse.status, 200);
   assert.equal(calendarListText.includes(tokenHash), false);
   assert.equal(calendarListText.includes(token), false);
+  // DEV-152: only verified, unmodified and personally owned subscriptions are actionable.
+  const transitionPath = '/api/v1/calendar-subscriptions/transition';
+  const otherDevice = clientFor('qa-a', actorA);
+  const transition = async (client = otherDevice, confirmed?: string[]) =>
+    (await client.request<{data: string[]}>(transitionPath, confirmed ?
+      {method: 'POST', body: {confirmed}} : {})).data;
+  const previousManifest = process.env.PROJET_CALENDAR_TRANSITION_V1;
+  const subscriptionId = createdCalendar.subscription.id;
+  try {
+    process.env.PROJET_CALENDAR_TRANSITION_V1 = '';
+    assert.deepEqual(await transition(), []);
+    const revision = await runActorTransaction(database, config, actorA, port => port.query<{stamp: string}>(
+      'SELECT (extract(epoch FROM updated_at)*1000000)::bigint::text AS stamp FROM projed_core.calendar_subscriptions WHERE id=$1::uuid',
+      [subscriptionId]));
+    const stamp = revision.rows[0]!.stamp;
+    process.env.PROJET_CALENDAR_TRANSITION_V1 = JSON.stringify({[subscriptionId]:String(Number(stamp)-1)});
+    assert.deepEqual(await transition(), []);
+    process.env.PROJET_CALENDAR_TRANSITION_V1 = JSON.stringify({[subscriptionId]:stamp});
+    assert.deepEqual(await transition(), [subscriptionId]);
+    assert.deepEqual(await transition(clientFor('qa-c',actorC), [subscriptionId]), []);
+    assert.deepEqual(await transition(), [subscriptionId]);
+    assert.deepEqual(await transition(clientFor('qa-a',actorA), [subscriptionId]), []);
+    assert.deepEqual(await transition(), []);
+    assert.deepEqual(await transition(otherDevice, [subscriptionId]), []);
+  } finally {
+    if (previousManifest === undefined) delete process.env.PROJET_CALENDAR_TRANSITION_V1;
+    else process.env.PROJET_CALENDAR_TRANSITION_V1 = previousManifest;
+  }
   // This fixture must exceed the feed's 1000-row limit. Seed it in bounded
   // runtime transactions so host speed does not turn fixture setup into a
   // synthetic 1001-row mutation benchmark; production timeouts/RLS stay intact.

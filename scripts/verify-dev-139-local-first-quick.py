@@ -506,7 +506,13 @@ async def modal_behavior(browser, origin, checks):
 
         await fixture('startHttpBoard()')
         await fixture("mount('sequential-board-owner')")
+        await details.wait_for()
+        resumed = details.get_by_text('尚未儲存，現在可以儲存。', exact=True)
+        await fixture('setWritesPaused(true)')
+        await fixture('setWritesPaused(false)')
+        check('clean-editor-recovery-is-silent', not await resumed.count())
         await edit('六-午餐（第一次儲存）', '確認項目與出席人數')
+        check('new-edit-after-recovery-is-not-a-held-draft', not await resumed.count())
         await fixture('setWritesPaused(true)')
         await close.click()
         check('read-only-board-keeps-edits-and-blocks-save-on-close',
@@ -514,6 +520,9 @@ async def modal_behavior(browser, origin, checks):
               and await title.input_value() == '六-午餐（第一次儲存）' and '確認項目與出席人數' in await note.inner_text()
               and await fixture('writeTrace()') == [])
         await fixture('setWritesPaused(false)')
+        await resumed.wait_for()
+        check('recovery-offers-save-for-held-draft-without-auto-writing',
+              await details.locator('[data-task-details-save]').is_enabled() and await fixture('writeTrace()') == [])
         await fixture('holdFields()')
         await close.click()
         await modal.wait_for_function("window.__DEV139_TASK_DRAFT.writeTrace().includes('fields:sent')")

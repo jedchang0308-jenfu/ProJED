@@ -24,7 +24,7 @@ import { installQuickReloadSafety } from '../features/quickTaskCapture/reloadSaf
 import { installQuickInstallGuide } from '../features/quickTaskCapture/install';
 import { getWorkbenchUrl } from '../features/quickTaskCapture/origins';
 import { installAppIconRefresh } from '../services/appIconService';
-import { installServiceStatus } from '../services/httpApi/serviceAvailability';
+import { installServiceStatus, watchWrites, writesPaused } from '../services/httpApi/serviceAvailability';
 import { isHttpBackend } from '../services/backendMode';
 import { installQuickDraftEditor } from '../features/quickTaskCapture/editor';
 import { captureOriginSwitchLocator } from '../features/originSwitch/locator';
@@ -114,14 +114,30 @@ const setMessage = (text: string) => {
 };
 const draftStatus = document.querySelector<HTMLElement>('#quick-task-draft-status')!;
 const draftRetry = document.querySelector<HTMLButtonElement>('#quick-task-draft-retry')!;
+// Quick can still commit locally. Only the current, unsubmitted entry needs
+// guidance after maintenance; never send or resubmit anything from this observer.
+let heldDraftSession: string | null = null;
+let draftLabel = '';
+function renderQuickDraftStatus() {
+  const session = isHttpBackend && authSnapshot
+    ? JSON.stringify([authSnapshot.accountId, authSnapshot.authEpoch]) : null;
+  if (!session || !titleInput?.value.trim()) heldDraftSession = null;
+  else if (writesPaused()) heldDraftSession = session;
+  else if (session !== heldDraftSession) heldDraftSession = null;
+  const ready = !writesPaused() && heldDraftSession &&
+    (draftStatus.dataset.state === 'local' || draftStatus.dataset.state === 'restored');
+  draftStatus.textContent = ready ? '草稿已存本機，現在可以建立待辦。' : draftLabel;
+}
+if (isHttpBackend) watchWrites(renderQuickDraftStatus);
 const draftEditor = installQuickDraftEditor(titleInput, state => {
   const labels = {
     saving: '草稿保存中…', local: '草稿已存本機，尚未建立', restored: '已恢復本機草稿，尚未建立',
     conflict: '草稿版本衝突；輸入仍保留，請另存本機副本',
     failed: '草稿尚未存妥，請保留此頁並重試', empty: '',
   };
-  draftStatus.textContent = labels[state];
+  draftLabel = labels[state];
   draftStatus.dataset.state = state;
+  renderQuickDraftStatus();
   draftStatus.hidden = state === 'empty';
   draftRetry.hidden = state !== 'failed' && state !== 'conflict';
   draftRetry.textContent = state === 'conflict' ? '另存本機副本' : '重試本機保存';
@@ -315,6 +331,7 @@ const updateDisplayedSession = (snapshot: typeof authSnapshot) => {
     setMessage('登入帳號已變更；原待辦仍保留在本機，請從待處理入口恢復。');
   }
   authSnapshot = snapshot;
+  renderQuickDraftStatus();
   const guideSession = snapshot ? `${snapshot.accountId}:${snapshot.accessToken}` : null;
   if (isHttpBackend && guideSession !== originGuideSession) {
     originGuideCleanup?.(); originGuideCleanup = undefined;

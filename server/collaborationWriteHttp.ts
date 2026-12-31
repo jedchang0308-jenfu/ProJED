@@ -241,7 +241,7 @@ export function createCollaborationWriteHttpDispatcher(
               notification = { action: 'withdraw', requestId: operation.itemRef };
             }
             return null;
-          case 'inbox': return repository.inbox(port);
+          case 'inbox': return repository.inbox(port, actor);
           case 'inbox-decline':
             if (await repository.decline(port, id!)) notification = {action:'withdraw', requestId:id!};
             return null;

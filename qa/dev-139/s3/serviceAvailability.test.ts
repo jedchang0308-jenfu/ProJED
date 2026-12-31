@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { HttpApiClient } from '../../../src/services/httpApi/httpApiClient';
-import { installServiceStatus, writesPaused } from '../../../src/services/httpApi/serviceAvailability';
+import { getServiceNotice, installServiceStatus, subscribeServiceNotice, writesPaused } from '../../../src/services/httpApi/serviceAvailability';
 
 test('scheduled notices accept writes and all scopes, expire and never announce a hold', async t => {
   let button: {onclick: () => void; textContent: string} | undefined;
@@ -48,6 +48,8 @@ test('scheduled notices accept writes and all scopes, expire and never announce 
     t.after(() => { if (old) Object.defineProperty(globalThis, key, old); else Reflect.deleteProperty(globalThis, key); });
   }
   installServiceStatus();
+  const changes: string[] = [];
+  t.after(subscribeServiceNotice(() => changes.push(getServiceNotice())));
   for (const scope of ['all', 'writes']) {
     notice = { ...notice, scope };
     await check();
@@ -55,18 +57,25 @@ test('scheduled notices accept writes and all scopes, expire and never announce 
     assert.match(banner.textContent, scope === 'writes' ? /暫停儲存/ : /全站暫停服務/);
     assert.ok(banner.textContent.includes(notice.startsAt.toLocaleString('zh-TW')));
     assert.equal(button?.textContent, '×');
+    const scheduled = getServiceNotice();
+    const before = changes.length;
+    assert.equal(scheduled, banner.textContent);
     button!.onclick();
     await check();
     assert.equal(banner.hidden, true);
+    assert.equal(getServiceNotice(), scheduled);
+    assert.equal(changes.length, before);
     notice.startsAt = new Date(+notice.startsAt + 30000);
     await check();
     assert.equal(banner.hidden, false);
+    assert.notEqual(getServiceNotice(), scheduled);
     assert.equal(writesPaused(), false);
   }
   notice.state = 'ready';
   notice.scope = 'all';
   await check();
   assert.equal(banner.hidden, true);
+  assert.equal(getServiceNotice(), '');
   for (const startsAt of [new Date(0), notice.expiresAt, new Date(+notice.expiresAt + 1)]) {
     notice = {...notice, state: 'scheduled', startsAt};
     await check();
@@ -109,9 +118,16 @@ test('scheduled notices accept writes and all scopes, expire and never announce 
   Object.defineProperty(globalThis, 'fetch', {configurable:true,value:originalFetch});
   let now = Date.now();
   t.mock.method(Date,'now',() => now);
+  notice = { ...body, startsAt: new Date(now + 50000) };
+  await check();
+  assert.ok(button);
+  button.onclick();
+  assert.equal(banner.hidden, true);
   status = 503;
   notice = {...notice, state:'maintenance', scope:'all', expiresAt:new Date(now + 90000)};
   await check();
+  assert.equal(banner.hidden,false);
+  assert.match(getServiceNotice(), /維護中/);
   assert.equal(writesPaused(),true);
   now += 100000;
   status = 404;
@@ -157,6 +173,8 @@ test('scheduled notices accept writes and all scopes, expire and never announce 
   await check();
   assert.equal(sessionReads,2);
   assert.equal(writesPaused(),false);
+  assert.equal(getServiceNotice(),'');
+  assert.equal(banner.hidden,true);
 
   for (const maintenance of [new Response('ProJED maintenance',{status:503}),
     Response.json({code:'SERVICE_MAINTENANCE'},{status:503})]) {

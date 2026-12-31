@@ -32,7 +32,11 @@ on:
       - scripts/build-dev139-cloud-run.mjs
       - scripts/verify-dev139-cloud-run-artifact.mjs
       - scripts/verify-dev139-oci.mjs
+      - scripts/verify-dev-152-notifications.mjs
       - scripts/verify-dev-141-manual-update.mjs
+      - scripts/pwa-version-entry.mjs
+      - scripts/lib/verify-safe-auto-update.mjs
+      - scripts/verify-toolbar-recovery.mjs
       - scripts/verify-dev-141-safe-auto-update.mjs
       - scripts/verify-dev-141-update-recovery.mjs
       - scripts/pwa-safe-update-source.mjs
@@ -175,7 +179,7 @@ jobs:
       - name: Dependency schedule recovery contracts
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: npm run verify:dependency-schedule-recovery
-      - name: PWA live-client automatic update protocol
+      - name: PWA legacy protocol and current manual-only adoption
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: npm run verify:dev-141-safe-auto-update
       - name: PWA manual update and load recovery contracts
@@ -222,7 +226,10 @@ jobs:
       - name: Cross-board schedule recovery in the browser
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' && (inputs.browser_smoke || contains(github.event.head_commit.message, '[dev139-browser]')) }}
         run: npm run verify:dependency-schedule-browser
-      - name: Two-release main and Quick safe automatic update
+      - name: Notification center actions and cross-tab refresh
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' && (inputs.browser_smoke || contains(github.event.head_commit.message, '[dev139-browser]')) }}
+        run: npm run verify:dev-152:notifications
+      - name: Two-release Main and Quick require explicit update consent
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' && (inputs.browser_smoke || contains(github.event.head_commit.message, '[dev139-browser]')) }}
         run: npm run verify:dev-141-safe-auto-update-browser
       - name: PostgreSQL remembered-device Session regressions

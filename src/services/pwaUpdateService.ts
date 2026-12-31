@@ -29,7 +29,7 @@ import {
   type PwaReloadBoundary,
 } from './pwaReloadSafety';
 import type { ViewMode } from '../types';
-import { installAutomaticPwaUpdate } from './pwaAutomaticUpdate';
+import { writesPaused } from './httpApi/serviceAvailability';
 
 export type PwaUpdateStatus =
   | 'idle'
@@ -131,15 +131,6 @@ let testControlsInstalled = false;
 let memoryTabId: string | null = null;
 let normalReloadRequested = false;
 let safetySubscriptionBound = false;
-let automaticUpdate: ReturnType<typeof installAutomaticPwaUpdate> | null = null;
-let automaticAttemptTimer: ReturnType<typeof setTimeout> | undefined;
-
-const scheduleAutomaticUpdate = () => {
-  if (!automaticUpdate || documentSuspended) return;
-  clearTimeout(automaticAttemptTimer);
-  automaticAttemptTimer = setTimeout(() => { void automaticUpdate?.attempt(); }, 500);
-};
-
 let updateState: PwaUpdateState = {
   check: { requestId: 0, phase: 'idle', currentVersion: null, latestVersion: null, startedAt: null, finishedAt: null, errorCode: null },
   localUpdateBusy: false,
@@ -283,11 +274,6 @@ const readTransaction = () => {
   } catch {
     return null;
   }
-};
-
-const hasUnresolvedUpdateTransaction = () => {
-  try { return Boolean(localStorage.getItem(TRANSACTION_KEY)); }
-  catch { return true; }
 };
 
 const readCompletedVersion = () => {
@@ -881,9 +867,7 @@ export const checkPwaUpdate = async (options?: { deadlineAt?: number }): Promise
 };
 const checkForAppShellUpdate = async (requireWorker = false) => {
   if (documentSuspended || isLocalUpdateBusy()) return false;
-  const available = (await detectUpdate(requireWorker).promise).phase === 'available';
-  if (available) scheduleAutomaticUpdate();
-  return available;
+  return (await detectUpdate(requireWorker).promise).phase === 'available';
 };
 const checkWhenVisible = () => {
   if (!documentSuspended && document.visibilityState === 'visible') void checkForAppShellUpdate();
@@ -1374,10 +1358,7 @@ const setupCrossTabSync = () => {
   if ('BroadcastChannel' in window) {
     try {
       updateChannel = new BroadcastChannel(CROSS_TAB_CHANNEL_NAME);
-      updateChannel.addEventListener('message', event => {
-        reconcilePendingTransaction();
-        if (event.data?.type === 'safety-changed') scheduleAutomaticUpdate();
-      });
+      updateChannel.addEventListener('message', () => reconcilePendingTransaction());
     } catch {
       updateChannel = null;
     }
@@ -1448,7 +1429,11 @@ const applyConfirmedUpdate = (targetVersion: string, retryFailed = false): Promi
   if (documentSuspended) return Promise.resolve(false);
   if ((updateState.status === 'failed' || updateState.failureKind === 'load' || updateState.failureKind === 'cache-recovery') && !retryFailed) return Promise.resolve(false);
   if (!updateState.updateAvailable && !updateState.targetVersion && !updateState.latestVersion) return Promise.resolve(false);
-  const canContinue = () => !documentSuspended
+  if (writesPaused()) {
+    setUpdateState({ errorMessage: '維護中，請在服務恢復後再更新。' });
+    return Promise.resolve(false);
+  }
+  const canContinue = () => !documentSuspended && !writesPaused()
     && getPwaReloadSafetySnapshot().state === 'safe';
   // Install the local effect guard before cancellation can synchronously notify subscribers.
   applyPromise = Promise.resolve().then(async () => {
@@ -1460,7 +1445,7 @@ const applyConfirmedUpdate = (targetVersion: string, retryFailed = false): Promi
   }
 
   const currentView = getCurrentViewIntent();
-  const gate = await requestPwaReloadBoundary('user-confirmed', currentView);
+  const gate = await requestPwaReloadBoundary('user-confirmed', currentView, { prepareDirty: false });
   syncReloadSafetyState();
   if (gate.ok && !canContinue()) return false;
   if (!gate.ok) {
@@ -1633,21 +1618,14 @@ export const setupPwaLifecycle = () => {
   if (!safetySubscriptionBound) {
     safetySubscriptionBound = true;
     let lastView = getPwaReloadSafetySnapshot().currentView;
-    let lastSafetyState = getPwaReloadSafetySnapshot().state;
     subscribePwaReloadSafety((nextState) => {
       const viewChanged = lastView !== nextState.currentView;
-      const becameSafe = lastSafetyState !== 'safe' && nextState.state === 'safe';
       lastView = nextState.currentView;
-      lastSafetyState = nextState.state;
       setUpdateState({
         reloadSafetyState: nextState.state,
         reloadSafetyCode: nextState.code,
         pendingBoundary: nextState.pendingBoundary,
       });
-      if (becameSafe) {
-        scheduleAutomaticUpdate();
-        try { updateChannel?.postMessage({ type: 'safety-changed' }); } catch { /* A future foreground/check can retry. */ }
-      }
       if (viewChanged && import.meta.env.PROD) checkWhenVisible();
     });
   }
@@ -1662,25 +1640,6 @@ export const setupPwaLifecycle = () => {
   }
   if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
 
-  automaticUpdate = installAutomaticPwaUpdate({
-    currentVersion: getCurrentAppVersion,
-    targetVersion: () => updateState.updateAvailable ? updateState.targetVersion || updateState.latestVersion : null,
-    eligible: () => !documentSuspended && navigator.onLine && !isLocalUpdateBusy()
-      && !hasUnresolvedUpdateTransaction()
-      && !updateState.failureKind && !updateState.errorMessage && updateState.status !== 'failed'
-      && !getPwaReloadReservation() && !getSessionValue('projed:pwa:version-navigation:v1')
-      && (!updateState.updateAvailable || dismissedTarget() !== (updateState.targetVersion || updateState.latestVersion)),
-    safe: async () => (await requestPwaReloadBoundary('foreground', getCurrentViewIntent())).ok,
-    worker: async targetVersion => {
-      const registration = registeredServiceWorker;
-      if (!registration) return null;
-      for (const worker of [registration.waiting, registration.active]) {
-        if (worker && await readWorkerVersion(worker, Date.now() + 2000).catch(() => null) === targetVersion) return worker;
-      }
-      return null;
-    },
-    navigate: targetVersion => reloadAtOwnBoundary(targetVersion),
-  });
   window.addEventListener('online', checkWhenVisible);
 
   workbox = new Workbox('/sw.js', { scope: '/' });

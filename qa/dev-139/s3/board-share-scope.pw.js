@@ -55,6 +55,7 @@ async (page) => {
       await route.fulfill({json:{version:1,state:'ready',scope:'all',eventId:'fixture',updatedAt:new Date().toISOString(),
         expiresAt:new Date(Date.now()+90000).toISOString()}}); return;
     }
+    if (path === '/api/v1/calendar-subscriptions/transition' && method === 'GET') { await json([]); return; }
     if (path === '/api/v1/invites:inbox' && method === 'POST' && route.request().postData() === '{}') { await json([]); return; }
     if (path === '/api/v1/session') { await json({ localUserId: 'owner', email: 'owner@example.invalid', displayName: 'Owner', createdAt: 1, expiresAt: Date.now() + 3600000, authContextId: 'owner-context', entry: 'main' }); return; }
     if (path === '/api/v1/workspaces') { await json([{ id: 'ws', title: 'Fixture workspace', ownerId: 'owner', sessionCapabilities: ['read_workspace'], boards: ['a', 'b'].map(id => ({ id, title: `Fixture Board ${id.toUpperCase()}`, dependencies: [], sessionCapabilities: ['read_board','manage_board_members'] })) }]); return; }

@@ -101,7 +101,8 @@ useMemberStore.setState({ loading: false, boardMembers: [], currentBoardAccess: 
   boardRole: 'owner', capabilities: ['read_board', 'create_task', 'edit_task', 'assign_task'],
 } });
 const mount = (accountId: string) => {
-  useAuthStore.setState({ user: { uid: accountId, displayName: '本機測試', email: null }, loading: false });
+  const user = { uid: accountId, displayName: '本機測試', email: null, authContextId: 'synthetic-modal-context' };
+  useAuthStore.setState({ user, loading: false });
   root.render(<TaskDetailsModal key={accountId} nodeId={canonical.id} onClose={() => root.render(null)} />);
 };
 const fixture = {

@@ -95,7 +95,7 @@
 
 ## 開發順序與既有入口
 
-以下是取得實作授權後的工作順序。由 ProJet 負責，不改 Platform、OrgMaster 或 Google 日曆。不建共用通知服務、讀取回條、公告管理後台、郵件或手機推播，不擴大 AI 權限。沿用[外部協作與原生判權](SPEC-151-external-acceptance.md#autonomy-p0)、[主站與 Quick 可視範圍](SPEC-150-mobile-viewport.md)及[共用介面準則](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/shared-ui.md)。
+以下保留設計時的工作順序，實際結果見[驗收紀錄](#results)。由 ProJet 負責，不改 Platform、OrgMaster 或 Google 日曆。不建共用通知服務、讀取回條、公告管理後台、郵件或手機推播，不擴大 AI 權限。沿用[外部協作與原生判權](SPEC-151-external-acceptance.md#autonomy-p0)、[主站與 Quick 可視範圍](SPEC-150-mobile-viewport.md)及[共用介面準則](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/shared-ui.md)。
 
 | 步驟 | 原始碼入口與目前落差 | 完成條件 |
 | --- | --- | --- |
@@ -112,7 +112,7 @@
 
 ## 驗收案例
 
-以下均為待驗案例。前八項對應 V6 情境選單，後續項目檢查原型無法代表的真實流程。以正常入口走完每例，分列通過、失敗、阻塞或未執行，不以原型截圖替代。
+以下為完整驗收範圍。前八項對應 V6 情境選單，後續項目檢查原型無法代表的真實流程。以正常入口走完每例，分列通過、失敗、阻塞或未執行，不以原型截圖替代。
 
 | 案例 | 操作與應觀察結果 |
 | --- | --- |
@@ -134,3 +134,36 @@
 - **隔離測試**　沿用 `npm run verify:dev-139:s3:frontend`、[服務狀態案例](../../qa/dev-139/s3/serviceAvailability.test.ts)、[撤權案例](../../qa/dev-139/s2/inboxRevocation.browser.mjs)與[隔離資料驗證](../../qa/dev-139/s3/verify-pg.ts)。補足上述計數、亂序及真實 UI 路徑。既有單項測試不涵蓋整張表。
 - **版本與畫面**　沿用 `verify:dev-141-manual-update`、`verify:dev-141-update-recovery`、`verify:dev-097-pwa-safe-reload` 與 [DEV-150](SPEC-150-mobile-viewport.md) 的無視窗驗證。實作時一併調整[既有 CI](../../.github/workflows/dev139-native.yml)引用的 [自動更新案例](../../scripts/verify-dev-141-safe-auto-update.mjs)、[瀏覽器案例](../../scripts/verify-dev-141-manual-update.mjs)及[啟動導入案例](../../scripts/verify-toolbar-recovery.mjs)。將舊自動採用的預期改為未同意不重載，保留原分頁、版本、資料保護與失敗路徑，不停用檢查。
 - **身分與真實結果**　依[共同測試身分規則](https://github.com/jedchang0308-jenfu/Jenfu-Platform/blob/main/ai-doc/specs/jenfu-system-architecture-rules.md#fixed-test-accounts)使用隔離帳號與自有測試板。外部邀請另驗原生核准與拒絕。未有真實外部日曆觀察時只記本人確認流程，不能宣稱 Google 已同步。每例留受測版本、環境、入口、去識別身分、預期和結果。計數留前後畫面，更新留版本讀回，寫入留原生狀態與副作用次數。模擬、實機與正式驗收分列。
+
+<a id="results"></a>
+
+## DEV-152 開發與隔離驗收紀錄
+
+受測範圍為 #196 基線加本 PR 的 DEV-152 變更。Windows 本機使用測試建置、無視窗 Chromium／Edge、合成身分與隔離 PostgreSQL。瀏覽器整合測試攔截 HTTP，資料庫及權限另以原生 API 測試。以下結果不代表正式服務、真人或獨立 QC 簽核。
+
+| 案例 | 實測結果與範圍 |
+| --- | --- |
+| N01 | 通過。兩篇公告、展開、Esc、重開與設定共用，無未讀標記。 |
+| N02 | 隔離通過，正式對象辨識未完成。測無名單、修訂不符、符合、非本人、重複確認及另一用戶端讀回。展開教學保留計數。未觀察 Google 抓取。 |
+| N03 | 通過。全站、停寫、收起與中心回查、修訂及取消由服務狀態測試和主站瀏覽器驗證。 |
+| N04 | 隔離通過。維護及降級停寫、讀取、禁止重送、任務草稿和 Quick 保留輸入。 |
+| N05 | 任務與 Quick 通過，無修改時安靜退場，身分不符不解鎖。工作紀錄套用同一草稿保護，未獨立實測該編輯器。 |
+| N06 | 通過。三版建置驗證手動採用、啟動、舊版保留、延後與操作頁更新。 |
+| N07 | 隔離通過。明細、稍後、婉拒確認與接受、撤回、逾期，原生邀請權限另驗。 |
+| N08 | 通過。兩封邀請、更新、日曆合計 4，逐筆降至隱藏。驗證邀請先完成及更新先完成。 |
+| N09 | 隔離通過。同一瀏覽器兩頁共用測試服務狀態，另一頁接受後原婉拒確認失效。另測焦點、背景回應亂序與前景定時查詢。 |
+| N10 | 隔離通過。驗撤權、錯人、等候核准、核准後加入、逾時、結果不明及重複點擊。以測試契約代替真人外部審核。 |
+| N11 | 本機通過。主站及 Quick 版本保護、輸入與忙碌、目標改變、失敗回復及既有安裝見 DEV-141 測試。未使用實機麥克風或實體手機。 |
+| N12 | 模擬視窗通過。280 工具列、320／390／1280 面板、高度 285、11 封含長標題、9+ 與輔具名稱、Esc 和焦點。實體鍵盤升降、讀屏器及裝置旋轉未驗。 |
+
+### 重跑與證據
+
+- [通知整合](../../scripts/verify-dev-152-notifications.mjs)用 `npm run verify:dev-152:notifications`。圖檔在本機 `output/dev152/`。另跑 [收件匣撤權及競態](../../qa/dev-139/s2/inboxRevocation.browser.mjs)。
+- 主站 TypeScript、S1 型別、`verify:dev-139:s2` 659 項、`verify:dev-139:s3:frontend` 287 項通過。隔離資料庫 `verify:dev-139:s3:db:isolated` 和 `verify:dev-144:pg` 通過，本機結果目錄分別為 `output/qa/dev-139/s3/20261231T054024Z-8b02e176`、`20261231T053903Z-6a2336b6`。
+- 版本驗收見 `output/playwright/dev-141/dev141-27476fde-recheck-7ef38717/result.json`，共 12 組。任務草稿 28 項見 `output/dev-152-maintenance/modal-isolated.json`。上述輸出留本機，不隨原始碼提交。
+
+### 適用對象與回復
+
+[伺服器](../../server/calendarTransition.ts)只接受已核實的舊訂閱清單。選用設定 `PROJET_CALENDAR_TRANSITION_V1` 為 JSON 物件，鍵為小寫訂閱 UUID，值為該筆 updated_at 的 Unix 微秒十進位字串。未提供時僅展示通用教學。既有移轉欄位無法證實外部仍在使用哪個入口，不能以日期、存取或使用者姓名推測。不在 repo、公告或驗收紀錄存放實際名單或網址。
+
+查詢僅回傳本人有效且修訂相符的待確認 ID。確認採用原身分交易鎖定本人資料，合併至 `profiles.ui_preferences.calendarTransitionV1`，其餘偏好保持原樣。重複確認不重寫，不得替其他人確認。同一轉換以訂閱 ID 為單位，另一次轉換須另定識別。修改後不再符合清單只表示證據失效，不代表外部同步成功。沒有資料庫結構變更。撤掉清單即可停止精準提醒。退回 #196 會恢復舊信封與舊版自動採用行為，保留偏好、邀請、訂閱與草稿。

@@ -37,9 +37,13 @@ async (page) => {
         unexpected.push(url.origin); return route.abort();
       }
       if (!url.pathname.startsWith('/api/')) return route.continue();
+      if (url.pathname === '/api/v1/invites:inbox' && request.method() === 'POST' && request.postData() === '{}') return route.fulfill({json:{data:[]}});
       if (request.method() !== 'GET') { writes.push({ method: request.method(), path: url.pathname }); return route.fulfill({ status: 403, json: { error: { code: 'ACCESS_DENIED' } } }); }
       const path = url.pathname;
       const json = data => route.fulfill({ json: { data } });
+      if (path === '/api/v1/calendar-subscriptions/transition') return json([]);
+      if (path === '/api/service-status') return route.fulfill({status:404});
+      if (path.endsWith('/origin-switch/config')) return json(null);
       if (path === '/api/v1/session') return json({ localUserId: 'readonly', email: 'readonly@example.invalid', displayName: 'Readonly', createdAt: 1,
         expiresAt: Date.now() + 3600000, authContextId: 'readonly-context', entry: 'main' });
       if (path === '/api/v1/workspaces') return json([{ id: 'ws', title: 'Readonly workspace', ownerId: 'owner', sessionCapabilities: ['read_workspace'],

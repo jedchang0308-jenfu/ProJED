@@ -25,6 +25,7 @@ import { useRecordDraftGuard } from '../hooks/useRecordDraftGuard';
 import { useMeetingRecordAvailability } from '../utils/meetingRecordAvailability';
 import { cn } from '../utils/cn';
 import Sidebar from './Sidebar';
+import { NotificationBell } from './NotificationCenter';
 import AppMoreMenu from './AppMoreMenu';
 import { GlobalContextMenu } from './GlobalContextMenu';
 import { BoardShareDialog } from './BoardMembersPanel';
@@ -151,9 +152,9 @@ const MainLayout: React.FC<MainLayoutProps> = ({ children, refreshData }) => {
   const compactToolbar = isMobileLayout || compactDesktop;
   const syncFailed = useTaskFilterStore(s => s.syncStatus === 'sync-error');
   const showFilters = Boolean(isTaskFilterView && activeWorkspace && activeBoard);
-  // Reserve 100px for the board, two 44px actions and the 48px view picker.
+  // Reserve 100px for the board, three 44px actions and the 48px view picker.
   const filterWidth = showFilters ? 44 + (pendingTaskFilterRefreshCount ? 48 : 0) + (syncFailed ? 48 : 0) : 0;
-  const available = toolbarWidth - 188 - (showFilters ? 48 : 0);
+  const available = toolbarWidth - 232 - (showFilters ? 48 : 0);
   const foldAgent = compactToolbar && available < filterWidth + 44;
   const foldFilters = compactToolbar && available < filterWidth;
   const { mainRef, refresh, refreshing, pull } = usePullRefresh(
@@ -315,7 +316,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({ children, refreshData }) => {
       const ctrlOrCmd = isMac ? event.metaKey : event.ctrlKey;
       const target = event.target as HTMLElement;
       const isEditable = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable;
-      if (isEditable) return;
+      if (isEditable || document.querySelector('[data-system-notice-dialog], [data-notification-panel]')) return;
 
       if (event.key === 'Escape') {
         const hasBlockingOverlay = Boolean(document.querySelector([
@@ -523,6 +524,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({ children, refreshData }) => {
           data-topbar-action-group="true"
         >
           <AgentSettings folded={foldAgent} />
+          <NotificationBell />
           <AppMoreMenu
             agentInMenu={foldAgent}
             filters={foldFilters && filters}

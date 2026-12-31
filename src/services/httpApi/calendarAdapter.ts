@@ -20,6 +20,12 @@ function dataOf(value: unknown): unknown {
   return value.data;
 }
 
+function changed(response: unknown) {
+  const data = dataOf(response);
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('projet:calendar-changed'));
+  return data;
+}
+
 function parseSubscription(value: unknown): CalendarSubscription {
   if (!isRecord(value) || typeof value.id !== 'string' || typeof value.name !== 'string'
       || !isRecord(value.filters) || typeof value.isActive !== 'boolean'
@@ -105,16 +111,16 @@ export function createHttpCalendarAdapter(client: HttpApiClient, reads: ProJetDo
       return { subscription: parseSubscription(data.subscription), feedUrl: absoluteFeedUrl(data.feedUrl) };
     },
     async update(id: string, input: CalendarSubscriptionInput): Promise<CalendarSubscription> {
-      return parseSubscription(dataOf(await client.request<unknown>(idPath(id), { method: 'PATCH', body: input })));
+      return parseSubscription(changed(await client.request<unknown>(idPath(id), { method: 'PATCH', body: input })));
     },
     async setActive(id: string, active: boolean): Promise<void> {
-      dataOf(await client.request<unknown>(idPath(id, active ? '/enable' : '/disable'), { method: 'POST' }));
+      changed(await client.request<unknown>(idPath(id, active ? '/enable' : '/disable'), { method: 'POST' }));
     },
     async rotate(id: string): Promise<string> {
-      return absoluteFeedUrl(dataOf(await client.request<unknown>(idPath(id, '/rotate-token'), { method: 'POST' })));
+      return absoluteFeedUrl(changed(await client.request<unknown>(idPath(id, '/rotate-token'), { method: 'POST' })));
     },
     async delete(id: string): Promise<void> {
-      dataOf(await client.request<unknown>(idPath(id), { method: 'DELETE' }));
+      changed(await client.request<unknown>(idPath(id), { method: 'DELETE' }));
     },
   };
 }
