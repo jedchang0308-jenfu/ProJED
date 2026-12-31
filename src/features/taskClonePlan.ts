@@ -24,9 +24,10 @@ export type BuildTaskTreeClonePlanInput = Readonly<{
 export const collectSourceForest = (
   sourceRootIds: readonly string[],
   sourceNodes: Readonly<Record<string, TaskNode>>,
+  rows = Object.values(sourceNodes),
 ) => {
   const childrenByParent = new Map<string, TaskNode[]>();
-  Object.values(sourceNodes).forEach(node => {
+  rows.forEach(node => {
     if (!node.parentId || node.isArchived) return;
     const children = childrenByParent.get(node.parentId) || [];
     children.push(node);
