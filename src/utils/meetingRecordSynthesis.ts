@@ -271,6 +271,7 @@ const collectDirectMentionedTaskIds = (content: string) =>
           .replace(/^\d+(?:\.\d+)*(?:\.)?\s+/, '')
           .replace(/^\d{1,2}:\d{2}\s*/, '')
           .trim();
+        if (prefix) return ids;
         const separatorsArePath = matches.slice(0, -1).every((match, index) => {
           const nextMatch = matches[index + 1]!;
           const between = line.slice(
@@ -279,7 +280,7 @@ const collectDirectMentionedTaskIds = (content: string) =>
           );
           return /^[\s／/]+$/.test(between);
         });
-        return !prefix && separatorsArePath ? [ids[ids.length - 1]!] : ids;
+        return separatorsArePath ? [ids[ids.length - 1]!] : ids;
       }),
   );
 
@@ -607,18 +608,13 @@ const getDirectEvidenceTaskIds = (input: MeetingSynthesisInput) =>
     ...filterMeetingSynthesisActivities(input.activities).map(activity => activity.nodeId),
   ]);
 
-const getTaskHeadingMatches = (content: string) =>
-  Array.from(content.matchAll(/^2\.\d+(?:\.\d+)*\s+(.+)$/gm));
-
-const getMeaningfulBodyLines = (body: string) =>
-  body
-    .split('\n')
-    .map(line => line.trim())
-    .filter(line => {
-      if (!line || line === '下一步：' || /^3\.\s+其他$/.test(line)) return false;
-      const withoutMentions = normalizeText(stripTaskMentions(line).replace(/^[-*]\s*/, ''));
-      return !/^[／/>\s]*$/.test(withoutMentions);
-    });
+const hasMeaningfulBody = (body: string) =>
+  body.split('\n').some(raw => {
+    const line = raw.trim();
+    if (!line || line === '下一步：' || /^3\.\s+其他$/.test(line)) return false;
+    const withoutMentions = normalizeText(stripTaskMentions(line).replace(/^[-*]\s*/, ''));
+    return !/^[／/>\s]*$/.test(withoutMentions);
+  });
 
 export const validateMeetingSynthesisOutput = (
   input: MeetingSynthesisInput,
@@ -642,16 +638,15 @@ export const validateMeetingSynthesisOutput = (
 
   const directEvidenceTaskIds = getDirectEvidenceTaskIds(input);
   const taskById = new Map(input.tasks.map(task => [task.id, task]));
-  const taskHeadingMatches = getTaskHeadingMatches(content);
+  const taskHeadingMatches = Array.from(content.matchAll(/^2\.\d+(?:\.\d+)*\s+(.+)$/gm));
   const seenHeadingTaskIds = new Set<string>();
 
-  if (content.includes('2. 任務討論與結論') && taskHeadingMatches.length === 0) {
-    addViolation('EMPTY_TASK_SECTION');
-  }
-  if (!content.includes('2. 任務討論與結論') && taskHeadingMatches.length > 0) {
-    addViolation('ORPHAN_TASK_HEADING');
-  }
+  const hasTaskSection = content.includes('2. 任務討論與結論');
+  if (hasTaskSection && !taskHeadingMatches.length) addViolation('EMPTY_TASK_SECTION');
+  if (!hasTaskSection && taskHeadingMatches.length) addViolation('ORPHAN_TASK_HEADING');
 
+  const otherSectionIndex = content.indexOf('\n3. 其他');
+  let thirdSectionIndex = otherSectionIndex;
   taskHeadingMatches.forEach((match, matchIndex) => {
     const heading = match[1] ?? '';
     const headingTaskIds = extractTaskMentionIds(heading);
@@ -680,19 +675,20 @@ export const validateMeetingSynthesisOutput = (
 
     const bodyStart = (match.index ?? 0) + match[0].length;
     const nextTaskHeadingIndex = taskHeadingMatches[matchIndex + 1]?.index ?? content.length;
-    const thirdSectionIndex = content.indexOf('\n3. 其他', bodyStart);
+    if (thirdSectionIndex >= 0 && thirdSectionIndex < bodyStart) {
+      thirdSectionIndex = content.indexOf('\n3. 其他', bodyStart);
+    }
     const bodyEnd = thirdSectionIndex >= 0 && thirdSectionIndex < nextTaskHeadingIndex
       ? thirdSectionIndex
       : nextTaskHeadingIndex;
-    if (getMeaningfulBodyLines(content.slice(bodyStart, bodyEnd)).length === 0) {
+    if (!hasMeaningfulBody(content.slice(bodyStart, bodyEnd))) {
       addViolation('EMPTY_TASK_BODY');
     }
   });
 
-  const otherSectionIndex = content.indexOf('\n3. 其他');
   if (otherSectionIndex >= 0) {
     const otherBody = content.slice(otherSectionIndex + '\n3. 其他'.length);
-    if (getMeaningfulBodyLines(otherBody).length === 0) addViolation('EMPTY_OTHER_SECTION');
+    if (!hasMeaningfulBody(otherBody)) addViolation('EMPTY_OTHER_SECTION');
   }
 
   const narrativeFingerprints = new Set<string>();
