@@ -11,7 +11,8 @@
 - [看板邀請、接受與婉拒](specs/SPEC-152-notification-center.md#invitations)
 - [維護與未儲存內容](specs/SPEC-152-notification-center.md#maintenance) · [公告與舊訂閱轉換](specs/SPEC-152-notification-center.md#calendar)
 - [外部協作、外部邀請與撤權](specs/SPEC-151-external-acceptance.md#autonomy-p0) · [看板分享與成員角色](specs/SPEC-026-trello-like-board-share-ui.md) · [即時同步](specs/SPEC-082-board-realtime-collaboration.md)
-- [行事曆訂閱、篩選與預覽](specs/SPEC-045-calendar-subscription-filter-builder-preview.md) · [DEV-037 行事曆訂閱來源範圍](specs/SPEC-037-calendar-subscription-source-scope-clarity.md)
+- [行事曆訂閱、篩選與預覽](specs/SPEC-045-calendar-subscription-filter-builder-preview.md#ux-contract)
+- [DEV-037 行事曆訂閱來源範圍](specs/SPEC-037-calendar-subscription-source-scope-clarity.md)
 
 ## 任務與工作台
 

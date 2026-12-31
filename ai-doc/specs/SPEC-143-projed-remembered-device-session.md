@@ -89,8 +89,8 @@ ProJED 用於隨時記事與規劃。同一裝置完成一次登入後，平常�
 ## 6. 驗證紀錄與重現
 
 - Session／store／Cookie／runtime 專項 81 tests 通過；前端 S3 單元 232 tests、發布工具 55 tests 通過。前端 TypeScript 通過；本機共用依賴缺少既有 `@types/pg`，伺服器型別以任務專用依賴目錄補齊後檢查通過，沒有改動共用 `node_modules`。
-- PostgreSQL 18.4 真實隔離庫已驗證 migration 套用與重覆核對、跨來源期限續期、v1 拒絕續期、並行單調性、中央狀態故障、撤權／登出競態、入口隔離及 worker ACL。最終[專項收據](../../output/qa/dev-139/s3/20261126T014200Z-c6f27ef0/result.json)；既有[完整資料庫回歸](../../output/qa/dev-139/s3/20261126T014034Z-a01c5c1d/result.json)亦通過。這些是本機產物。
-- 無視窗 Edge 使用合成 HTTP 身分、真實 PWA 與 IndexedDB，12 項通過，涵蓋主站／Quick 選項、成功續期與 503、離線輸入、整個瀏覽器程序關閉重開、撤銷後隱藏但保留草稿、跨帳號拒絕與原帳號重登復原。[瀏覽器收據](../../output/playwright/dev-143/849eebfc-02c2-4fb4-80ac-baf2cc8975fa/result.json)。該次首次 Quick 可輸入約 124ms、快取離線重開約 135ms，為本機單次觀察，沒有修改前基準，不能宣稱正式環境改善幅度。
+- PostgreSQL 18.4 真實隔離庫已驗證 migration 套用與重覆核對、跨來源期限續期、v1 拒絕續期、並行單調性、中央狀態故障、撤權／登出競態、入口隔離及 worker ACL。最終專項收據（當時本機位置 `../../output/qa/dev-139/s3/20261126T014200Z-c6f27ef0/result.json`）；既有完整資料庫回歸（當時本機位置 `../../output/qa/dev-139/s3/20261126T014034Z-a01c5c1d/result.json`）亦通過。這些是本機產物。
+- 無視窗 Edge 使用合成 HTTP 身分、真實 PWA 與 IndexedDB，12 項通過，涵蓋主站／Quick 選項、成功續期與 503、離線輸入、整個瀏覽器程序關閉重開、撤銷後隱藏但保留草稿、跨帳號拒絕與原帳號重登復原。瀏覽器收據（當時本機位置 `../../output/playwright/dev-143/849eebfc-02c2-4fb4-80ac-baf2cc8975fa/result.json`）。該次首次 Quick 可輸入約 124ms、快取離線重開約 135ms，為本機單次觀察，沒有修改前基準，不能宣稱正式環境改善幅度。
 - 首輪真 PG 發現來源期限 CHECK 的實際名稱為 `app_sessions_check1`，已修正新增 migration 並證實原身分 CHECK 保留。瀏覽器首輪曾誤等 `clientsClaim`、誤將失效後隱藏私人草稿判為遺失；依既有手動更新與隔離契約修正測試前提及判定，沒有改產品去顯示未登入的私人草稿。失敗紀錄保留在 `output/dev143-browser*.log`。
 - 重現：`npx tsx --test qa/dev-139/s2/*.test.ts qa/dev-139/s3/*.test.ts`；`& ./qa/dev-139/s3/verify-isolated.ps1 -RememberedDeviceOnly -PostgresBin <本機 PostgreSQL bin>`；`npm run verify:dev-143:browser`（隔離無視窗 Edge，合成資料，不接正式服務）。既有 CI 同一 job 執行資料庫專項，不新增獨立 required gate。
 

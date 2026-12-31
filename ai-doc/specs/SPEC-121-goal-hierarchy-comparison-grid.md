@@ -20,6 +20,8 @@
 - 風險：Medium。風險集中於 native `rowSpan`、sticky first column、列級 reading guide、
   DnD hitbox、深層樹線幾何與既有帳號偏好 hydration 的交互作用；不新增資料模型或權限責任。
 
+<a id="dev-126-表格橫向追視-amendment"></a>
+
 ## DEV-126 表格橫向追視 amendment（2026-09-18；Intentional replacement）
 
 使用者明確要求改善大量列資料的橫向追視，因此取代本文件原本「idle 全白、不做斑馬紋」的視覺條款。
