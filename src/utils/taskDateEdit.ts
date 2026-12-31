@@ -12,8 +12,8 @@ export function durationOf({startDate, endDate}: Dates) {
 }
 
 export function dateEdit(node: Dates, field: 'startDate' | 'endDate', value: string): Dates {
-  const days = durationOf(node);
-  if (field === 'startDate' && value && node.isDurationLocked && days !== '') {
+  const days = field === 'startDate' && value && node.isDurationLocked ? durationOf(node) : '';
+  if (days !== '') {
     return { startDate: value, endDate: dayjs(value).add(days, 'day').format('YYYY-MM-DD') };
   }
   return { [field]: value };

@@ -96,7 +96,7 @@ export const projectTaskFilterResults = <T extends TaskFilterProjectionNode>(
     if (!compiled.matches(node)) return;
     if (!matchedTaskIds.has(canonicalTaskId)) matchedTasks.push(node);
     matchedTaskIds.add(canonicalTaskId);
-    matchedPlacementIds.add(node.id);
+    if (canonicalTaskId !== node.id) matchedPlacementIds.add(node.id);
     visibleTaskIds.add(node.id);
     if (!node.parentId || expanded.has(node.id)) return;
 

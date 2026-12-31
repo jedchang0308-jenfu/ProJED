@@ -39,8 +39,8 @@ export const toTaipeiCalendarDate = (value: string | null | undefined): string |
   if (!value) return null;
   const dateOnly = value.slice(0, 10);
   if (value.length === 10 && DATE_ONLY_RE.test(dateOnly)) return Number.isFinite(calendarDay(dateOnly)) ? dateOnly : null;
-  const timestamp = new Date(value).getTime();
-  return Number.isFinite(timestamp) ? formatTaipeiDate(new Date(timestamp)) : null;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? formatTaipeiDate(date) : null;
 };
 
 export const diffInTaipeiCalendarDays = (from: string, to: string): number | null => {
@@ -63,8 +63,10 @@ export const matchesLegacyDueDateFilterV5 = (
   if (!dateEnabled) return true;
   const dueDate = toTaipeiCalendarDate(node.endDate);
   if (!dueDate) return false;
+  if (due.includeOverdue && !node.isArchived && normalizeManualTaskStatus(node.status) !== 'completed' && dueDate < today) return true;
+  if (due.upcomingWithinDays === null) return false;
   const days = diffInTaipeiCalendarDays(today, dueDate);
-  return (due.includeOverdue && !node.isArchived && normalizeManualTaskStatus(node.status) !== 'completed' && dueDate < today) || (due.upcomingWithinDays !== null && days !== null && days >= 0 && days <= due.upcomingWithinDays);
+  return days !== null && days >= 0 && days <= due.upcomingWithinDays;
 };
 
 export const matchesDueDateFilter = (
@@ -76,11 +78,14 @@ export const matchesDueDateFilter = (
   if (!node) return false;
   if (due.mode === 'all' || due.mode === 'none') return true;
   if (due.mode === 'legacy-v5') return matchesLegacyDueDateFilterV5(node, due, today);
+  return matchesDateBucket(node.endDate, due, calendarDay(today));
+};
+
+const matchesDateBucket = (end: TaskFilterableNode['endDate'], due: Exclude<TaskFilterQuery['due'], { mode: 'legacy-v5' }>, today: number) => {
   if (due.buckets.length === 0) return true;
-  const end = node.endDate;
   const dueDate = end?.length === 10 && DATE_ONLY_RE.test(end) ? end : toTaipeiCalendarDate(end);
-  const days = dueDate ? diffInTaipeiCalendarDays(today, dueDate) : null;
-  const bucket = days === null ? 'unset' : days < 0 ? 'before_today' : days <= due.withinDays ? 'within_days' : 'after_days';
+  const days = dueDate ? calendarDay(dueDate) - today : NaN;
+  const bucket = !Number.isFinite(days) ? 'unset' : days < 0 ? 'before_today' : days <= due.withinDays ? 'within_days' : 'after_days';
   return due.buckets.includes(bucket);
 };
 
@@ -126,8 +131,8 @@ export const compileLegacyTaskFilterV5 = (filters: LegacyTaskFilterQueryV5, toda
     query,
     matches: (node, statusOverride) => {
       if (!node) return false;
-      const status = normalizeManualTaskStatus(statusOverride ?? node.status);
-      return (statusSet.size === 0 || statusSet.has(status))
+      const status = statusOverride ?? node.status;
+      return (statusSet.size === 0 || statusSet.has(normalizeManualTaskStatus(status)))
         && matchesLegacyDueDateFilterV5({ endDate: node.endDate, isArchived: node.isArchived, status }, query.due, today)
         && ((!query.people.includeUnassigned && peopleSet.size === 0)
           || intersects(getTaskAssignmentIds(node), peopleSet, query.people.includeUnassigned))
@@ -140,6 +145,7 @@ export const compileLegacyTaskFilterV5 = (filters: LegacyTaskFilterQueryV5, toda
 export const compileTaskFilter = (filters: AnyTaskFilterQuery, today = getTaipeiToday()): CompiledTaskFilter => {
   if (!isV6(filters)) return compileLegacyTaskFilterV5(filters, today);
   const query = normalizeTaskFilters(filters);
+  const todayDay = query.due.mode === 'selected' ? calendarDay(today) : null;
   const statusSet = new Set<ManualTaskStatus>(query.statuses.values);
   const peopleSet = new Set(query.people.ids);
   const tagSet = new Set(query.tags.ids);
@@ -155,6 +161,7 @@ export const compileTaskFilter = (filters: AnyTaskFilterQuery, today = getTaipei
       if (query.tags.mode === 'selected'
         && !intersects(node.tagIds ?? [], tagSet, query.tags.includeUntagged)) return false;
       if (normalizedKeyword && !normalizeKeyword(node.title ?? '').includes(normalizedKeyword)) return false;
+      if (query.due.mode === 'selected') return matchesDateBucket(node.endDate, query.due, todayDay ?? calendarDay(today));
       return query.due.mode === 'all' || matchesDueDateFilter({ endDate: node.endDate, isArchived: node.isArchived, status }, query.due, today);
     },
   };

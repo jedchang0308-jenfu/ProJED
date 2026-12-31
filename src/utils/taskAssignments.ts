@@ -26,8 +26,8 @@ export const normalizeTaskAssignmentSelection = (
   const collaborators = uniqueNonEmptyIds(collaboratorIds);
   if (!primary.length || !collaborators.length) return { primaryIds: primary, collaboratorIds: collaborators };
   // Primary membership wins when legacy data contains the same person in both roles.
-  const primarySet = new Set(primary);
-  return { primaryIds: primary, collaboratorIds: collaborators.filter(id => !primarySet.has(id)) };
+  const primarySet = primary.length > 1 ? new Set(primary) : null;
+  return { primaryIds: primary, collaboratorIds: collaborators.filter(id => primarySet ? !primarySet.has(id) : id !== primary[0]) };
 };
 
 export const normalizeTaskAssignmentNode = <T extends TaskNode>(node: T): T => {
