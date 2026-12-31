@@ -243,7 +243,7 @@ async (page) => {
     });
     const recordClose = page.locator('[data-record-composer-close]').first();
     if (await recordClose.count()) await recordClose.click();
-    await page.locator('[data-ai-analysis-open="true"]').click();
+    await page.evaluate(async () => (await import('/src/store/useRagStore.ts')).default.getState().togglePanel());
     const ragInput = page.locator('textarea').last();
     await ragInput.waitFor({ state: 'visible', timeout: 15000 });
     await ragInput.fill('請提供 DEV114 任務引用');

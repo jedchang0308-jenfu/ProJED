@@ -69,7 +69,7 @@ async (page) => {
   };
 
   const openSettings = async () => {
-    await page.locator('.jf-account').click();
+    await page.locator('[data-app-more-menu] > summary').click();
     await page.locator('[data-app-more-settings="true"]').click();
     await page.locator('[data-settings-return-button="true"]').waitFor({ state: 'visible', timeout: 5000 });
   };
@@ -93,7 +93,7 @@ async (page) => {
     await ensureMoreMenuOpen();
     const recordsActiveTitle = await page.locator('[data-app-more-records]').getAttribute('title');
     await page.locator('[data-app-more-menu] > summary').press('Escape');
-    await page.locator('.jf-account').click();
+    await page.locator('[data-app-more-menu] > summary').click();
     const menuMetrics = await page.evaluate(() => ({
       settingsActiveTitle: document.querySelector('[data-app-more-settings="true"]')?.getAttribute('title') || '',
     }));
@@ -149,7 +149,7 @@ async (page) => {
       await openSettings();
       let metrics = await layoutMetrics();
       assert(metrics.settingsActiveTitle === '回到看板', 'active Settings menu entry should advertise return behavior', metrics);
-      await page.locator('.jf-account').click();
+      await page.locator('[data-app-more-menu] > summary').click();
       await page.locator('[data-app-more-settings="true"]').click();
       await waitForBoard();
 

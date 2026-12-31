@@ -84,7 +84,7 @@ async (page) => {
   assert(await share.getAttribute('aria-label') === '分享看板，2 位成員', 'share count should be preserved');
   assert(await meeting.count() === 1, 'meeting record action should appear in the menu');
   assert((await meeting.textContent())?.trim() === '開始會議模式', 'meeting action should use the approved label');
-  assert(await personalRecord.count() === 1 && await personalRecord.isDisabled(), 'unavailable personal record should remain disabled in the menu');
+  assert(await personalRecord.count() === 0, 'unavailable personal record should stay hidden');
   assert(await page.locator('nav [data-board-share-open]').count() === 1, 'share action should have one menu entry and no topbar duplicate');
   await page.screenshot({ path: `${OUTPUT_DIR}/menu-open.png`, fullPage: false });
 
@@ -107,6 +107,6 @@ async (page) => {
   console.log(JSON.stringify({
     ok: true,
     viewport: '1280x760',
-    checks: ['update badge appears and clears with update state', 'actions moved from topbar', 'share member count preserved', 'share dialog opens', 'disabled personal-record state preserved', 'meeting starts and reports active state in menu'],
+    checks: ['update badge appears and clears with update state', 'actions moved from topbar', 'share member count preserved', 'share dialog opens', 'unavailable personal-record entry hidden', 'meeting starts and reports active state in menu'],
   }));
 };

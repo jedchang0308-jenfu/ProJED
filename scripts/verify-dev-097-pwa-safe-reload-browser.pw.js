@@ -141,7 +141,7 @@ async (page) => {
   const ownerMatrix = {};
 
   // RAG query + dual-tab isolation.
-  await page.locator('[data-ai-analysis-open="true"]').click();
+  await page.evaluate(async () => (await import('/src/store/useRagStore.ts')).default.getState().togglePanel());
   const ragInput = page.locator('textarea[placeholder="詢問這個專案..."]');
   await ragInput.fill('DEV-097 QA 未送出查詢');
   const ragDirty = await waitForOwner(page, 'rag-query', 'dirty');

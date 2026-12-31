@@ -22,7 +22,7 @@ const checks = [
   {
     path: 'src/components/account-menu.tsx',
     label: 'account settings entry',
-    snippets: ['data-app-more-settings="true"', '設定'],
+    snippets: ['data-app-more-settings="true"', 'onClick={settings}', '{settingsTitle}'],
     forbiddenSnippets: [],
   },
   {
@@ -34,16 +34,15 @@ const checks = [
       'data-app-more-share="true"',
       '開始會議模式',
       'data-app-more-meeting-record="true"',
-      '新增個人紀錄',
-      'data-work-log-unavailable="true"',
       'data-active-record-kind="meeting"',
       'data-active-record-kind="work-log"',
       '紀錄中',
       '已開啟會議紀錄；離開請使用右側紀錄欄的離開紀錄。',
       '已開啟個人紀錄；若要開始會議模式，請先離開目前紀錄。',
-      '!isMeetingMode && !isRecordOpen',
     ],
     forbiddenSnippets: [
+      '新增個人紀錄',
+      'data-work-log-unavailable="true"',
       'BookOpenText',
       'LockKeyhole',
       '<Settings size=',
@@ -57,7 +56,7 @@ const checks = [
       'data-app-more-records="true"',
       'data-sidebar-records-button="true"',
       '紀錄庫',
-      'settings={onOpenSettings}',
+      'settings={() => { closeMenu(); onOpenSettings(); }}',
     ],
     forbiddenSnippets: [
       "label: '紀錄庫(開發中)'",
