@@ -52,19 +52,21 @@ const hasOnlyKeys = (value: Record<string, unknown>, keys: readonly string[]) =>
 const hasOnlyOptionalKeys = (value: Record<string, unknown>, keys: readonly string[]) => Object.keys(value).every(key => keys.includes(key));
 const sameCanonical = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
 
-const normalizeStringArray = (value: unknown): string[] => Array.isArray(value)
-  ? Array.from(new Set(value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).map(item => item.trim()))).sort((left, right) => left < right ? -1 : left > right ? 1 : 0)
-  : [];
+const normalizeStringArray = (value: unknown): string[] => {
+  if (!Array.isArray(value)) return [];
+  const ids = new Set<string>();
+  for (const item of value) {
+    const id = typeof item === 'string' && item.trim();
+    if (id) ids.add(id);
+  }
+  return [...ids].sort();
+};
 const isDays = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 365;
 const normalizeDays = (value: unknown, fallback: number | null = null): number | null => value === null || value === undefined || value === '' ? fallback : isDays(value) ? value : fallback;
-const normalizeStatuses = (value: unknown): ManualTaskStatus[] => {
-  const selected = new Set(Array.isArray(value) ? value.filter((item): item is ManualTaskStatus => STATUS_ORDER.includes(item as ManualTaskStatus)) : []);
-  return STATUS_ORDER.filter(status => selected.has(status));
-};
-const normalizeBuckets = (value: unknown): TaskFilterDateBucket[] => {
-  const selected = new Set(Array.isArray(value) ? value.filter((item): item is TaskFilterDateBucket => DATE_BUCKET_ORDER.includes(item as TaskFilterDateBucket)) : []);
-  return DATE_BUCKET_ORDER.filter(bucket => selected.has(bucket));
-};
+const normalizeStatuses = (value: unknown): ManualTaskStatus[] =>
+  Array.isArray(value) ? STATUS_ORDER.filter(status => value.includes(status)) : [];
+const normalizeBuckets = (value: unknown): TaskFilterDateBucket[] =>
+  Array.isArray(value) ? DATE_BUCKET_ORDER.filter(bucket => value.includes(bucket)) : [];
 const normalizeMode = (value: unknown): TaskFilterSelectionMode => ALL_MODES.includes(value as TaskFilterSelectionMode) ? value as TaskFilterSelectionMode : 'all';
 const canonicalSelection = <T extends string>(modeValue: unknown, values: T[]): { mode: TaskFilterSelectionMode; values: T[] } => {
   const mode = normalizeMode(modeValue);
@@ -152,8 +154,8 @@ export const normalizeTaskFilters = (value?: Partial<TaskFilterQuery> | null): T
     version: 6,
     statuses,
     due,
-    people: { mode: peopleMode, ids: peopleMode === 'selected' ? normalizeStringArray(peopleSource.ids) : [], includeUnassigned: peopleMode === 'selected' && peopleSource.includeUnassigned === true },
-    tags: { mode: tagsMode, ids: tagsMode === 'selected' ? normalizeStringArray(tagsSource.ids) : [], includeUntagged: tagsMode === 'selected' && tagsSource.includeUntagged === true },
+    people: { mode: peopleMode, ids: people.values, includeUnassigned: peopleMode === 'selected' && peopleSource.includeUnassigned === true },
+    tags: { mode: tagsMode, ids: tags.values, includeUntagged: tagsMode === 'selected' && tagsSource.includeUntagged === true },
     keyword: typeof source.keyword === 'string' ? source.keyword.trim() : '',
   };
 };

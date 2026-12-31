@@ -82,6 +82,6 @@ export function changedAssignmentFields(node: TaskNode, primary: string[], colla
   const others = node.collaboratorIds ?? [];
   return {
     ...(previous.length !== primary.length || primary.some((id,i) => previous[i] !== id) ? { assigneeIds: primary } : {}),
-    ...(others.length !== collaborators.length || collaborators.some(id => !others.includes(id)) ? { collaboratorIds: collaborators } : {}),
+    ...(others.length !== collaborators.length || collaborators.some((id, i) => id !== others[i] && !others.includes(id)) ? { collaboratorIds: collaborators } : {}),
   };
 }

@@ -70,8 +70,12 @@ const boardAliases = (board: CalendarFilterBoardIdentity) =>
 const workspaceAliases = (board: CalendarFilterBoardIdentity) =>
   Array.from(new Set([board.workspaceId, board.storageWorkspaceId].filter((value): value is string => Boolean(value))));
 
-const hasAlias = (ids: string[] | undefined, aliases: string[]) =>
-  Boolean(ids?.some(id => aliases.includes(id)));
+const matchesAlias = (ids?: string[]) => {
+  const included = Array.isArray(ids) ? new Set(ids) : null;
+  return (aliases: string[]) => included
+    ? aliases.some(id => included.has(id))
+    : Boolean(ids?.some(id => aliases.includes(id)));
+};
 
 const findRecordByAlias = <T>(record: Record<string, T> | undefined, aliases: string[]): T | undefined => {
   if (!record) return undefined;
@@ -103,27 +107,18 @@ export const materializeCalendarBoardFilters = (
   }
 
   const isV4 = filters.version === 4 || filters.v4_scope_type === 'per_board_filter_snapshot' || filters.v3_scope_type === 'per_board_filter_snapshot' && Object.values(filters.board_filters ?? {}).some(snapshot => 'filters' in snapshot && 'due' in snapshot.filters);
-  const isV3 = !isV4 && (filters.version === 3 || filters.v3_scope_type === 'per_board_filter_snapshot');
+  const perBoard = isV4 || filters.version === 3 || filters.v3_scope_type === 'per_board_filter_snapshot';
   const isV2 = filters.version === 2 || filters.v2_scope_type === 'all_accessible_boards_snapshot';
   const legacyFilters = createLegacyTaskFilters(filters, currentUserId);
   const legacyDateTypes = normalizeDateTypes(filters.date_types);
 
+  const workspaceScope = !isV2 && (filters.scope_type ?? 'workspace') === 'workspace';
+  const matchesProject = matchesAlias(filters.project_ids);
+  const matchesWorkspace = workspaceScope && !perBoard ? matchesAlias(filters.workspace_ids) : null;
   return Object.fromEntries(boards.map(board => {
     const aliases = boardAliases(board);
-    const projectIncluded = hasAlias(filters.project_ids, aliases);
-
-    if (isV4) {
-      const snapshot = findRecordByAlias(filters.board_filters, aliases);
-      return [board.id, snapshot
-        ? {
-          included: snapshot.included,
-          date_types: normalizeDateTypes(snapshot.date_types ?? filters.date_types),
-          filters: cloneFilters(normalizePersistedTaskFiltersV5(snapshot.filters)),
-        }
-        : { included: false, date_types: ['due_date'], filters: cloneFilters(safeDefault) }];
-    }
-
-    if (isV3) {
+    const projectIncluded = matchesProject(aliases);
+    if (perBoard) {
       const snapshot = findRecordByAlias(filters.board_filters, aliases);
       return [board.id, snapshot
         ? {
@@ -136,17 +131,17 @@ export const materializeCalendarBoardFilters = (
 
     if (isV2) {
       const override = findRecordByAlias(filters.board_overrides, aliases);
-      const included = projectIncluded && override?.enabled !== false;
       const effectiveFilters = override?.enabled !== false && override
         ? normalizeLegacyBoardOverride(override)
-        : normalizePersistedTaskFiltersV5(filters.global_filter);
-      return [board.id, { included, date_types: [...legacyDateTypes], filters: cloneFilters(effectiveFilters) }];
+        : filters.global_filter ? legacyFilters : normalizePersistedTaskFiltersV5(filters.global_filter);
+      return [board.id, {
+        included: projectIncluded && override?.enabled !== false,
+        date_types: [...legacyDateTypes],
+        filters: cloneFilters(effectiveFilters),
+      }];
     }
 
-    const scopeType = filters.scope_type ?? 'workspace';
-    const included = scopeType === 'workspace'
-      ? hasAlias(filters.workspace_ids, workspaceAliases(board))
-      : projectIncluded;
+    const included = matchesWorkspace ? matchesWorkspace(workspaceAliases(board)) : projectIncluded;
     return [board.id, { included, date_types: [...legacyDateTypes], filters: cloneFilters(legacyFilters) }];
   }));
 };

@@ -109,13 +109,13 @@ export const assertTrackingReferenceInvariant = (
   sourceTask: TaskNode,
   input: { boardId: string; parentPlacementId: string | null },
 ) => {
-  if (sourceTask.workspaceId !== references.find(reference => reference.taskId === sourceTask.id)?.workspaceId
-      && references.some(reference => reference.taskId === sourceTask.id)) {
+  const first = references.find(reference => reference.taskId === sourceTask.id);
+  if (first && sourceTask.workspaceId !== first.workspaceId) {
     throw new TaskTrackingError('CROSS_WORKSPACE_UNSUPPORTED', '追蹤副本必須位於同一工作區。');
   }
   if (input.boardId.trim() === '') throw new TaskTrackingError('NOT_FOUND', '目標看板不存在。');
-  const duplicate = activeTrackingReferences(references).some(reference =>
-    reference.taskId === sourceTask.id
+  const duplicate = first && references.some(reference =>
+    !reference.removedAt && reference.taskId === sourceTask.id
     && reference.boardId === input.boardId
     && reference.parentPlacementId === input.parentPlacementId
   );
