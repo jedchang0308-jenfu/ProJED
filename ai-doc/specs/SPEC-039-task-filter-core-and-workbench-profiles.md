@@ -53,13 +53,13 @@ RD 先移除自動選板 effect 的持久化副作用，此切片可在現有 v6
 兩切片已實作。新版選板、各看板 v6 條件及升級完成標記分鍵保存，使用 Web Locks 排序同帳號首次升級，完成後只讀新版。舊來源保留；讀到損壞格式時鎖定編輯並提示。Firebase／Supabase 與本機資料來源提供帳號綁定的看板載入狀態；同步停用的 Firebase hook 已移除清空共用清單的副作用。舊整包寫回函式已移除。
 
 - [DEV-039 瀏覽器驗收程式](../../scripts/verify-dev-039-filter-persistence.mjs) 已以隔離的無視窗 Edge 執行，案例 1–5 全部通過。包含重整、載入失敗、空清單、看板消失與恢復、跨板寫入、同板最後寫入者、跨分頁同步、跨分頁同時升級、升級中斷、清單外舊日期條件、損壞 JSON 與錯誤格式、儲存失敗與正常點擊重試、復原重做及切換帳號後的舊復原操作。
-- 結果與資料讀回見 [本機結果 JSON](../../output/dev039-filter-persistence.json)，畫面見 [截圖](../../output/dev039-filter-persistence.png)。產物位於本機忽略目錄。重現命令為 `node scripts/verify-dev-039-filter-persistence.mjs`；使用既有驗證慣例，透過 `PROJED_PLAYWRIGHT_MODULE` 指定已安裝的 Playwright 套件路徑。程式自行啟動測試模式 Vite，結束時關閉該服務與隔離瀏覽器。
+- 結果與資料讀回見 本機結果 JSON（當時本機位置 `../../output/dev039-filter-persistence.json`），畫面見 截圖（當時本機位置 `../../output/dev039-filter-persistence.png`）。產物位於本機忽略目錄。重現命令為 `node scripts/verify-dev-039-filter-persistence.mjs`；使用既有驗證慣例，透過 `PROJED_PLAYWRIGHT_MODULE` 指定已安裝的 Playwright 套件路徑。程式自行啟動測試模式 Vite，結束時關閉該服務與隔離瀏覽器。
 - 最終來源的 `tsc --noEmit`、受影響來源及驗收程式 ESLint、`vite build --mode test --outDir output/dev039-build` 均通過。建置保留既有 bundle 大小與 Browserslist 資料過期警告。第一次建置在沙箱內建立產物目錄遇到 EPERM，核准後以相同命令重跑成功。
 - 初次寫入失敗案例發現重試按鈕被浮層遮住，已改在開啟中的面板內顯示重試入口，正常點擊與重整讀回通過。帳號隔離案例曾以 JSON 字串比較誤判物件列舉順序差異，已以實際寫入追蹤與物件內容比較驗證。
 - 2026-12-02 正式發布已完成。[PR #78](https://github.com/jedchang0308-jenfu/ProJED/pull/78) 合併至 main，來源 `dc25c03fcba8f61473931cbe646e21a2b2d646bd`。與最新 main 整合後保留現行篩選錯誤及未歸位任務邏輯，補齊 `useHttpSync` 的帳號綁定載入狀態；整合來源的五組本機 Edge 驗收、TypeScript 與 HTTP hook ESLint 通過。
 - 正式服務為 `jenfu-platform-prod / asia-east1 / projed-prod`，revision `projed-prod-dev039-20261202-r2` 承接 100% 流量，既有 `dev139-origin-cutover` 標籤指向同一 revision。Cloud Build `078eadbc-e100-42f9-9d3f-e9ac4d4e09d9` 成功，映像 digest `sha256:b27287a081cbfbba63fb51ec815c9c30f0791c03ba3e75a5b16e8298e23a9459`。正式 Cloud Run 與既有 Firebase 入口均已讀回新版，主站／Quick HTML 雜湊及 16 個入口資產通過，隔離無視窗 Edge 匿名入口通過，發布後查無新 revision 的錯誤或 5xx 紀錄。
 - 發布前核對 managed profile 與全部 55 項 migration 雜湊一致，前版資產已驗證並保留。第一輪因 Windows CRLF 封存造成契約雜湊差異，在部署前拒絕；改用 `git -c core.autocrlf=false archive` 取得 Git 的 LF 原始位元組後重建成功。沒有執行資料庫 migration。復原參照為 `projed-prod-date-feedback-r1`，必要時可將流量與既有入口標籤回指該 revision。
-- [發布收據](../../output/release/dev039-20261202/result.json) 保留候選、正式回查及失敗原因，屬本機忽略產物。Edge「AI測試」正式登入頁面的控制連線反覆逾時，正式登入態過濾器操作仍待驗收；原 DEV-039 的具名雙裝置 smoke 也維持未完成。匿名入口及本機案例各自保留原證據範圍。
+- 發布收據（當時本機位置 `../../output/release/dev039-20261202/result.json`） 保留候選、正式回查及失敗原因，屬本機忽略產物。Edge「AI測試」正式登入頁面的控制連線反覆逾時，正式登入態過濾器操作仍待驗收；原 DEV-039 的具名雙裝置 smoke 也維持未完成。匿名入口及本機案例各自保留原證據範圍。
 
 <a id="dev-118-selection-matrix-v6-20261019"></a>
 
