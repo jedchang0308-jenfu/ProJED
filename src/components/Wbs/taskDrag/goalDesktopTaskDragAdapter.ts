@@ -149,7 +149,7 @@ export const resolveGoalTaskRowDropGeometry = ({
     return bottom;
   }, Math.max(anchor.bottom, anchor.visibleSubtreeBottom));
   const visibleSubtreeBottom = getVisibleSubtreeBottom(candidate);
-  const candidateIndex = rows.findIndex(row => row.nodeId === candidate.nodeId);
+  const candidateIndex = orderingPosition === 'before' ? rows.findIndex(row => row.nodeId === candidate.nodeId) : -1;
   const previousVisibleSibling = orderingPosition === 'before' && candidateIndex > 0
     ? rows.slice(0, candidateIndex).reverse().find(row => {
       const rowNode = nodesRecord[row.nodeId];
@@ -158,7 +158,7 @@ export const resolveGoalTaskRowDropGeometry = ({
       return Math.abs(getVisibleSubtreeBottom(row) - candidate.top) <= 1;
     })
     : undefined;
-  const visibleParentAnchor = orderingPosition === 'before' && targetNode.parentId
+  const visibleParentAnchor = !previousVisibleSibling && orderingPosition === 'before' && targetNode.parentId
     ? rows.find(row => {
       if (row.nodeId !== targetNode.parentId) return false;
       if (row.nodeId === sourceNodeId || isDescendant(row.nodeId, sourceNodeId, nodesRecord)) return false;

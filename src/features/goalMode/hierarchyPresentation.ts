@@ -18,24 +18,16 @@ type HierarchyItem = Pick<HierarchicalTaskViewItem, 'id' | 'parentId' | 'level'>
 
 const parentKey = (parentId: string | null | undefined): string | null => parentId || null;
 
-const hasUniqueIdsAndValidLevels = (items: readonly HierarchyItem[]): boolean => {
-  const seen = new Set<string>();
-  for (const item of items) {
-    if (seen.has(item.id) || !Number.isInteger(item.level) || item.level < 0) return false;
-    seen.add(item.id);
-  }
-  return true;
-};
-
+// A subsequence of a validated full projection already has unique IDs and valid levels.
 const hasValidDfsParents = (items: readonly HierarchyItem[]): boolean => {
   const stack: string[] = [];
   for (const item of items) {
-    if (item.level > stack.length || item.level > 0 && !stack[item.level - 1]) return false;
+    if (item.level > stack.length) return false;
     stack.length = item.level;
-    if (item.level > 0 && parentKey(item.parentId) !== stack[item.level - 1]) return false;
+    if (item.level > 0 && (!stack[item.level - 1] || parentKey(item.parentId) !== stack[item.level - 1])) return false;
     stack.push(item.id);
   }
-  return items.length === 0 || items[0].level === 0;
+  return true;
 };
 
 const isRenderedSubsequence = (
@@ -53,24 +45,28 @@ const isRenderedSubsequence = (
   return true;
 };
 
-const buildEligibleDescendantCounts = (items: readonly HierarchyItem[]): Map<string, number> => {
-  const stack: Array<{ id: string; level: number; subtreeSize: number }> = [];
+// In valid preorder, the first row outside a subtree gives its exact size.
+const buildEligibleDescendantCounts = (items: readonly HierarchyItem[]) => {
+  const starts: number[] = [];
   const counts = new Map<string, number>();
-  const closeThroughLevel = (level: number) => {
-    while (stack.length > 0 && stack[stack.length - 1].level >= level) {
-      const completed = stack.pop();
-      if (!completed) break;
-      counts.set(completed.id, completed.subtreeSize - 1);
-      const parent = stack[stack.length - 1];
-      if (parent && parent.level === completed.level - 1) parent.subtreeSize += completed.subtreeSize;
+  const close = (level: number, end: number) => {
+    while (starts.length > level) {
+      const start = starts.pop()!;
+      counts.set(items[start].id, end - start - 1);
     }
   };
-
-  for (const item of items) {
-    closeThroughLevel(item.level);
-    stack.push({ id: item.id, level: item.level, subtreeSize: 1 });
+  const seen = new Set<string>();
+  for (const [i, item] of items.entries()) {
+    if (seen.has(item.id) || !Number.isInteger(item.level) || item.level < 0 || item.level > starts.length) return null;
+    seen.add(item.id);
+    close(item.level, i);
+    if (item.level) {
+      const parent = items[starts[item.level - 1]];
+      if (!parent.id || parent.id !== parentKey(item.parentId)) return null;
+    }
+    starts.push(i);
   }
-  closeThroughLevel(-1);
+  close(0, items.length);
   return counts;
 };
 
@@ -86,21 +82,14 @@ export const buildGoalHierarchyDecorations = ({
   renderedItems: readonly HierarchyItem[];
   fullyExpandedItems: readonly HierarchyItem[];
 }>): ReadonlyMap<string, GoalHierarchyDecoration> => {
-  if (!hasUniqueIdsAndValidLevels(renderedItems) || !hasUniqueIdsAndValidLevels(fullyExpandedItems)) return new Map();
-  if (!hasValidDfsParents(fullyExpandedItems) || !hasValidDfsParents(renderedItems)) return new Map();
-  if (!isRenderedSubsequence(renderedItems, fullyExpandedItems)) return new Map();
+  const eligibleDescendantCounts = buildEligibleDescendantCounts(fullyExpandedItems);
+  if (!eligibleDescendantCounts) return new Map();
+  if (renderedItems !== fullyExpandedItems
+    && (!isRenderedSubsequence(renderedItems, fullyExpandedItems) || !hasValidDfsParents(renderedItems))) return new Map();
 
   const lastVisibleSiblingByParent = new Map<string | null, string>();
-  const renderedParentById = new Map<string, string | null>();
-  const visibleParentIds = new Set<string>();
-  for (const item of renderedItems) {
-    const normalizedParentId = parentKey(item.parentId);
-    lastVisibleSiblingByParent.set(normalizedParentId, item.id);
-    renderedParentById.set(item.id, normalizedParentId);
-    if (normalizedParentId) visibleParentIds.add(normalizedParentId);
-  }
+  for (const item of renderedItems) lastVisibleSiblingByParent.set(parentKey(item.parentId), item.id);
 
-  const eligibleDescendantCounts = buildEligibleDescendantCounts(fullyExpandedItems);
   const decorations = new Map<string, GoalHierarchyDecoration>();
   const visibleStack: string[] = [];
 
@@ -110,7 +99,7 @@ export const buildGoalHierarchyDecorations = ({
     const ancestorContinuations: GoalHierarchyContinuation[] = [];
     for (let ancestorLevel = 1; ancestorLevel < item.level; ancestorLevel += 1) {
       const ancestorId = visibleStack[ancestorLevel];
-      const ownerTaskId = ancestorId ? renderedParentById.get(ancestorId) : null;
+      const ownerTaskId = visibleStack[ancestorLevel - 1];
       if (ancestorId && ownerTaskId && lastVisibleSiblingByParent.get(ownerTaskId) !== ancestorId) {
         ancestorContinuations.push(Object.freeze({
           guideLevel: ancestorLevel - 1,
@@ -122,7 +111,7 @@ export const buildGoalHierarchyDecorations = ({
     decorations.set(item.id, Object.freeze({
       parentId: parentKey(item.parentId),
       isLastVisibleSibling: lastVisibleSiblingByParent.get(parentKey(item.parentId)) === item.id,
-      hasVisibleChildren: visibleParentIds.has(item.id),
+      hasVisibleChildren: Boolean(item.id) && lastVisibleSiblingByParent.has(item.id),
       ancestorTaskIds: Object.freeze(ancestorTaskIds),
       ancestorContinuations: Object.freeze(ancestorContinuations),
       eligibleDescendantCount: eligibleDescendantCounts.get(item.id) || 0,

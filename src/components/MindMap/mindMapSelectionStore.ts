@@ -43,8 +43,8 @@ const normalizeSelection = (
   requestedPrimary: string | null | undefined,
   previousPrimary: string | null,
 ) => {
-  const selectedPlacementIds = Array.from(new Set(placementIds.filter(Boolean)));
-  const selected = new Set(selectedPlacementIds);
+  const selected = new Set(placementIds.filter(Boolean));
+  const selectedPlacementIds = Array.from(selected);
   const primaryPlacementId = requestedPrimary && selected.has(requestedPrimary)
     ? requestedPrimary
     : previousPrimary && selected.has(previousPrimary)
@@ -97,14 +97,14 @@ export const createMindMapSelectionStore = (): MindMapSelectionStore => {
     primaryPlacementId = next.primaryPlacementId;
     commitCount += 1;
 
-    const changedMembership = new Set<string>();
+    const changedMembership: string[] = [];
     previousSelected.forEach(placementId => {
-      if (!selected.has(placementId)) changedMembership.add(placementId);
+      if (!selected.has(placementId)) changedMembership.push(placementId);
     });
     selected.forEach(placementId => {
-      if (!previousSelected.has(placementId)) changedMembership.add(placementId);
+      if (!previousSelected.has(placementId)) changedMembership.push(placementId);
     });
-    const notified = [...changedMembership].reduce((count, placementId) => count + notifyPlacement(placementId), 0);
+    const notified = changedMembership.reduce((count, placementId) => count + notifyPlacement(placementId), 0);
     notifiedNodeCount += notified;
 
     return {

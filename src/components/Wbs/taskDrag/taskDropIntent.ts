@@ -57,6 +57,11 @@ export const buildTaskParentIndex = (nodesRecord: Record<string, TaskNode>) => {
   return parentIndex;
 };
 
+const taskIdsInScope = (nodes: Record<string, TaskNode>, key: string) =>
+  Object.values(nodes)
+    .filter(node => !node.isArchived && getPlacementScopeKey(getTaskPlacementScope(node)) === key)
+    .map(node => node.id);
+
 export const isTaskDropIntentOrigin = (
   draggedNodeId: string,
   intent: TaskDropIntent | null,
@@ -68,29 +73,19 @@ export const isTaskDropIntentOrigin = (
   if ((intent.nodeType ?? draggedNode.nodeType) !== draggedNode.nodeType) return false;
 
   const originalScopeKey = getPlacementScopeKey(getTaskPlacementScope(draggedNode));
-  const movedNode = {
-    ...draggedNode,
-    parentId: intent.parentId,
-    nodeType: intent.nodeType ?? draggedNode.nodeType,
-    order: intent.order,
-  };
-  const movedScopeKey = getPlacementScopeKey(getTaskPlacementScope(movedNode));
-  if (originalScopeKey !== movedScopeKey) return false;
-  const originalOrder = buildTaskParentIndex(nodesRecord)[originalScopeKey] || [];
-  const movedOrder = buildTaskParentIndex({
-    ...nodesRecord,
-    [draggedNodeId]: movedNode,
-  })[movedScopeKey] || [];
-
-  return originalOrder.length === movedOrder.length
-    && originalOrder.every((nodeId, index) => nodeId === movedOrder[index]);
+  const siblings = taskIdsInScope(nodesRecord, originalScopeKey);
+  const rank = (id: string) => nodesRecord[id]?.order ?? 0;
+  const movedRank = (id: string) => id === draggedNodeId ? intent.order ?? 0 : rank(id);
+  const originalOrder = siblings.slice().sort((a, b) => rank(a) - rank(b));
+  const movedOrder = siblings.sort((a, b) => movedRank(a) - movedRank(b));
+  return originalOrder.every((id, i) => id === movedOrder[i]);
 };
 
 export const getTaskAppendOrder = (
   parentId: string,
   excludeId: string | undefined,
   nodesRecord: Record<string, TaskNode>,
-  parentIndex = buildTaskParentIndex(nodesRecord),
+  parentIndex?: Record<string, string[]>,
 ) => {
   const parentNode = nodesRecord[parentId];
   if (!parentNode) return 0;
@@ -98,7 +93,9 @@ export const getTaskAppendOrder = (
     ownership: getTaskOwnershipRef(parentNode),
     parentId,
   };
-  return (parentIndex[getPlacementScopeKey(scope)] || []).reduce((max, id) => {
+  const key = getPlacementScopeKey(scope);
+  const childIds = parentIndex ? parentIndex[key] ?? [] : taskIdsInScope(nodesRecord, key);
+  return childIds.reduce((max, id) => {
     if (id === excludeId) return max;
     const node = nodesRecord[id];
     return node ? Math.max(max, node.order ?? 0) : max;
@@ -257,11 +254,10 @@ export const resolveTaskDropOutcome = ({
   )) {
     return { kind: 'move', intent };
   }
-  return classifyTaskDropOutcome({
-    draggedNodeId: source.nodeId,
-    intent,
-    nodesRecord,
-  });
+  // resolveTaskDropIntent already rejected invalid and cyclic placements.
+  return isTaskDropIntentOrigin(source.nodeId, intent, nodesRecord)
+    ? { kind: 'origin', intent }
+    : { kind: 'move', intent };
 };
 
 export const getTaskMoveOrderingPlan = (
