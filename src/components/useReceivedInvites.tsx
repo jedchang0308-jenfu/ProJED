@@ -15,6 +15,24 @@ type Guard = {accountId:string; contextId:string}
 
 export const InvitationContext = createContext<ReturnType<typeof useReceivedInvites>|null>(null)
 
+function InvitationGroup({ rows, render }: { rows: Invitation[]; render: (item: Invitation) => React.ReactNode }) {
+  const [expanded, setExpanded] = useState(false)
+  const limit = 2
+  return <section aria-label="看板邀請">
+    <div className="flex min-h-11 items-center justify-between px-4">
+      <h3 className="font-bold">看板邀請</h3>
+      {rows.length > limit && <button type="button" aria-expanded={expanded}
+        className="min-h-11 font-semibold text-primary-700 hover:underline"
+        onClick={() => setExpanded(value => !value)}>
+        {expanded ? '收合邀請' : '查看全部 '+rows.length+' 封邀請'}
+      </button>}
+    </div>
+    <ul className="divide-y divide-slate-100">
+      {(expanded ? rows : rows.slice(0, limit)).map(render)}
+    </ul>
+  </section>
+}
+
 export function useReceivedInvites() {
   const paused = useSyncExternalStore(watchWrites, writesPaused)
   const user = useAuthStore(s=>s.user)
@@ -177,6 +195,7 @@ export function useReceivedInvites() {
 
 
   const rows=items.filter(i=>Number(i.expires)>Date.now())
+    .sort((a,b)=>Number(a.approval==='PENDING')-Number(b.approval==='PENDING') || Number(a.expires)-Number(b.expires))
   const active=selected && rows.find(row=>row.id===selected.id)
   useEffect(()=>{
     if (selected && !active) close()
@@ -194,21 +213,19 @@ export function useReceivedInvites() {
     {error && <button type="button" className="p-4 text-sm text-red-700" onClick={reload}>無法更新邀請，點此重試</button>}
     {destination && <button type="button" className="px-4 pb-3 text-primary-700" onClick={()=>enter(destination)}>更新權限並開啟看板</button>}
     {retry && <button type="button" className="p-4 text-primary-700" disabled={paused||busy||error} onClick={()=>act(retry,true)}>重試婉拒及撤回通知</button>}
-    <ul className="divide-y divide-slate-100">
-    {!error && rows.map(i=><li key={i.id}>
+    {!error && rows.length>0 && <InvitationGroup key={rows.length>2?"many":"few"} rows={rows} render={i=><li key={i.id}>
       <button type="button" data-invitation-notice aria-haspopup="dialog" disabled={paused||busy}
-        className="group flex w-full items-center gap-3 px-4 py-3 text-left text-sm hover:bg-slate-50"
+        className="group flex w-full items-center gap-3 px-4 py-2 text-left text-sm hover:bg-slate-50"
         onClick={()=>show(i)}>
         <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-          <span className="block font-bold text-slate-800">{i.approval==='PENDING'?'等候核准':'看板邀請'}{i.title && ' · '+i.title}</span>
+          <span className="block font-bold text-slate-800">{i.title || '未命名看板'}{i.approval==='PENDING' && ' · 等候核准'}</span>
           <span className="text-slate-600">{i.sender || 'ProJet 使用者'} 邀請您加入</span>
           <span className="ml-2 inline-block font-semibold text-primary-700 group-hover:underline">查看邀請</span>
         </span>
         <time className="shrink-0 text-xs tabular-nums text-slate-500">{new Date(Number(i.created)).toLocaleDateString('zh-TW',{month:'numeric',day:'numeric'})}</time>
         <ChevronRight className="shrink-0 text-slate-600" size={16}/>
       </button>
-    </li>)}
-    </ul>
+    </li>} />}
   </>
   const dialog=selected && active && <SystemNoticeDetailsDialog date={new Date(Number(selected.created)).toLocaleDateString('zh-TW')}
       title={selected.title|| (selected.external?'外部協作邀請':'看板邀請')} onClose={close}>

@@ -30,7 +30,7 @@ export function Notifications({ calendar, close }: {calendar: () => void; close?
   const [guide, setGuide] = useState(false);
   const target = state.targetVersion || state.latestVersion;
   return <div className="divide-y divide-slate-200 bg-white text-sm leading-6 text-slate-800">
-    {inbox?.content}
+    {service && <section className="px-4 py-3"><h3 className="font-bold">服務狀態</h3><p className="text-amber-800">{service}</p></section>}
     {presentation.showUpdate && target && <section className="px-4 py-3">
       <h3 className="font-bold">ProJet 有新版本</h3>
       <p className="text-slate-600">更新會重新載入畫面，請先儲存工作。</p>
@@ -56,7 +56,7 @@ export function Notifications({ calendar, close }: {calendar: () => void; close?
       </div>
     </section>}
     {reminder?.failed && <button type="button" className="min-h-11 px-4 text-red-700" onClick={reminder.check}>未能確認行事曆提醒，點此重查</button>}
-    {service && <section className="px-4 py-3"><h3 className="font-bold">服務狀態</h3><p className="text-amber-800">{service}</p></section>}
+    {inbox?.content}
     <NoticeArchive calendar={calendar} guide={guide} setGuide={setGuide}/>
   </div>;
 }

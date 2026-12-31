@@ -10,7 +10,7 @@ const cliPlaywright = (process.env.PATH || '').split(path.delimiter)
   .map(dir => path.resolve(dir, '..', 'playwright'))
   .find(dir => fs.existsSync(path.join(dir, 'package.json')));
 const { chromium } = require(process.env.PROJED_PLAYWRIGHT_MODULE || cliPlaywright || 'playwright');
-const dir = path.resolve('output/dev152/brand/test-dist');
+const dir = path.resolve('output/dev152/grouped/test-dist');
 if (!process.argv.includes('--reuse')) {
   process.env.VITE_DATA_BACKEND = 'http';
   await build({mode: 'test', logLevel: 'error', build: {outDir: dir, minify: false}});
@@ -114,11 +114,29 @@ try {
       await page.waitForFunction(()=>{const el=document.querySelector('[data-notification-panel]');return el && el.scrollHeight<=el.clientHeight+1});
       await number('4');
       await shot('all');
-      await page.setViewportSize({width,height:1480});
       invites=11;await focus();await number('9+');
-      await shot('everything');
+      const rows=panel.locator('[data-invitation-notice]');
+      const expand=panel.getByRole('button',{name:'查看全部 11 封邀請'});
+      await expand.waitFor();
+      assert.equal(await rows.count(),2);
+      assert.match(await bell.getAttribute('aria-label'),/13 件/);
+      await shot('grouped');
       await page.setViewportSize({width,height:760});
       await shot('overflow');
+      const update=panel.getByText('立即更新');
+      const calendar=panel.getByText('前往設定',{exact:true});
+      const positions=async()=>Promise.all([update,calendar,rows.first()].map(async el=>(await el.boundingBox()).y));
+      const before=await positions();
+      assert.ok(before[0]<before[1] && before[1]<before[2]);
+      await expand.click();
+      assert.equal(await rows.count(),11);
+      assert.deepEqual(await positions(),before);
+      await number('9+');
+      await page.setViewportSize({width,height:1480});
+      await shot('everything');
+      await panel.getByRole('button',{name:'收合邀請'}).click();
+      assert.equal(await rows.count(),2);
+      await page.setViewportSize({width,height:760});
       invites=2;await focus();await number('4');
       service=null;
       await page.evaluate(()=>window.dispatchEvent(new Event('pageshow')));
@@ -213,6 +231,8 @@ try {
       await page.locator('[data-app-more-settings]').click();
       await page.locator('[data-settings-section-tab="notifications"]').click();
       await page.locator('[data-system-notifications] [data-system-notice="optional-icon-reinstall-20260929"]').waitFor();
+      assert.equal(await page.locator('[data-invitation-notice]').count(),2);
+      await page.getByRole('button',{name:'查看全部 11 封邀請'}).click();
       assert.equal(await page.locator('[data-invitation-notice]').count(),11);
       assert.deepEqual(errors,[]);
       assert.deepEqual([...missed],[]);
