@@ -92,7 +92,8 @@ export default defineConfig(({ mode }) => {
               && /^\/quick-task(?:\/|$)/.test(url.pathname) && !url.searchParams.has('projed_update_latest'),
             handler: 'CacheFirst',
             options: {
-              cacheName: 'projed-quick-entry',
+              // Leave the legacy offline copy intact, but stop serving its pre-recovery bootstrap.
+              cacheName: 'projed-quick-entry-v2',
               // Only the public shell is cached. Existing per-tab version pins
               // still choose the bundle; explicit update navigation bypasses it.
               plugins: [{ cachedResponseWillBeUsed: async ({ cachedResponse }) => cachedResponse
