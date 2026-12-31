@@ -807,7 +807,33 @@ try {
   });
   if (process.env.PROJED_DEV139_BROWSER_SMOKE === '1') {
     for (const scenario of ['http-ui', 'rag-ui', 'quick-http-binding', 'board-share-scope'] as const) {
-      await runIndependent(scenario, () => runBrowserSmoke(base, scenario));
+      await runIndependent(scenario, async () => {
+        if (scenario !== 'rag-ui') return runBrowserSmoke(base, scenario);
+        // #194 retired the RAG launcher. Exercise the real panel and real HTTP
+        // with a test-only store opener as in #195. Never alter the release dist.
+        const { build } = await import('vite');
+        const previous = httpConfig.staticRoot;
+        const outDir = resolve('output/dev139-rag-fixture');
+        await build({
+          mode: 'test', envDir: false, logLevel: 'error',
+          define: { 'import.meta.env.VITE_DATA_BACKEND': JSON.stringify('http') },
+          build: { outDir, minify: false },
+          plugins: [{
+            name: 'isolated-rag-opener', enforce: 'pre',
+            transform(code, id) {
+              if (id.endsWith('/src/store/useRagStore.ts')) {
+                return code + '\nwindow.__qaOpenRag = () => useRagStore.getState().setIsOpen(true);';
+              }
+            },
+          }],
+        });
+        try {
+          httpConfig.staticRoot = outDir;
+          await runBrowserSmoke(base, scenario);
+        } finally {
+          httpConfig.staticRoot = previous;
+        }
+      });
     }
     await runIndependent('calendar-ui-and-postgres-readback', async () => {
       assert.ok(browserActor);

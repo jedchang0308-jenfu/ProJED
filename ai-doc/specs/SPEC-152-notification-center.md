@@ -147,7 +147,7 @@
 | N02 | 隔離通過，正式對象辨識未完成。測無名單、修訂不符、符合、非本人、重複確認及另一用戶端讀回。展開教學保留計數。未觀察 Google 抓取。 |
 | N03 | 通過。全站、停寫、收起與中心回查、修訂及取消由服務狀態測試和主站瀏覽器驗證。 |
 | N04 | 隔離通過。維護及降級停寫、讀取、禁止重送、任務草稿和 Quick 保留輸入。 |
-| N05 | 任務與 Quick 通過，無修改時安靜退場，身分不符不解鎖。工作紀錄套用同一草稿保護，未獨立實測該編輯器。 |
+| N05 | 任務與 Quick 通過，無修改時安靜退場，身分不符不解鎖。另於會議與個人工作紀錄側欄實測停寫時修改標題、恢復、還原，提示正確退場。 |
 | N06 | 通過。三版建置驗證手動採用、啟動、舊版保留、延後與操作頁更新。 |
 | N07 | 隔離通過。明細、稍後、婉拒確認與接受、撤回、逾期，原生邀請權限另驗。 |
 | N08 | 通過。兩封邀請、更新、日曆合計 4，逐筆降至隱藏。驗證邀請先完成及更新先完成。 |
@@ -161,6 +161,8 @@
 - [通知整合](../../scripts/verify-dev-152-notifications.mjs)用 `npm run verify:dev-152:notifications`。圖檔在本機 `output/dev152/`。另跑 [收件匣撤權及競態](../../qa/dev-139/s2/inboxRevocation.browser.mjs)。
 - 主站 TypeScript、S1 型別、`verify:dev-139:s2` 659 項、`verify:dev-139:s3:frontend` 287 項通過。隔離資料庫 `verify:dev-139:s3:db:isolated` 和 `verify:dev-144:pg` 通過，本機結果目錄分別為 `output/qa/dev-139/s3/20261231T054024Z-8b02e176`、`20261231T053903Z-6a2336b6`。
 - 版本驗收見 `output/playwright/dev-141/dev141-27476fde-recheck-7ef38717/result.json`，共 12 組。任務草稿 28 項見 `output/dev-152-maintenance/modal-isolated.json`。上述輸出留本機，不隨原始碼提交。
+
+首次隔離 CI [52911130285](https://github.com/jedchang0308-jenfu/ProJED/actions/runs/52911130285) 的通知整合與 Quick 升級通過。HTTP 權限與行事曆驗證在重新進入設定時誤按「回到看板」，改依現有按鈕標題判斷。RAG 驗證等待 #194 已移除的 AI 按鈕，依 #195 改由隔離建置開啟既有側欄。RAG 仍驗真實 HTTP、回應、草稿與身分切換，證據僅代表側欄，沒有恢復產品入口。其他案例仍使用原候選建置。後續 CI 狀態見 [PR #197](https://github.com/jedchang0308-jenfu/ProJED/pull/197)。
 
 ### 適用對象與回復
 
