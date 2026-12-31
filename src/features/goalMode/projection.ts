@@ -75,4 +75,3 @@ export const buildGoalSparseProjection = (
   });
   return { rows, hasDescriptionColumn, hasMeetingColumn };
 };
-};
