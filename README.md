@@ -2,13 +2,7 @@
 
 ProJet is a WBS/project planning application.
 
-AI-facing project context, architecture rules, validation plans, and Supabase/Gemini migration notes are consolidated in `.ai-docs/`.
-
-Start with:
-
-- `.ai-docs/00_DOCS_INDEX.md`
-- `.ai-docs/11_SUPABASE_GEMINI_MIGRATION_TASK.md`
-- `.ai-docs/10_P8_PRODUCTION_CUTOVER_EXECUTION.md`
+[功能與架構](ai-doc/documentation_map.md) · [交付進度](ai-doc/dev_task.md) · [專案規則](AGENTS.md)
 
 ## Development
 
@@ -38,27 +32,11 @@ npm run lint
 這些例外不屬於 `dev:local` 或 `verify:daily`。遠端 parity／release 驗證仍須依
 ADR-037 使用 `ProJED-TEST`、備份與 cleanup gate；不得自動改用 production。
 
-## Supabase Migration
+## 資料與部署
 
-Current Supabase/PostgreSQL migration references:
+[現行系統邊界](ai-doc/decisions/ADR-054-projed-cloud-run-cloud-sql-boundary.md) · [平台接入與回復](ai-doc/specs/SPEC-139-projed-jenfu-platform-onboarding.md) · [既有資料移轉](ai-doc/specs/SPEC-142-projed-production-data-migration.md)
 
-- `supabase/migrations/202605140001_initial_projed_schema.sql`
-- `.ai-docs/04_SUPABASE_MIGRATION_PLAN.md`
-- `.ai-docs/10_P8_PRODUCTION_CUTOVER_EXECUTION.md`
-- `.ai-docs/11_SUPABASE_GEMINI_MIGRATION_TASK.md`
-- `src/services/supabase/`
-
-Historical phase notes are archived under `.ai-docs/archive/`.
-
-Use `VITE_DATA_BACKEND=firebase` for the current safe default, or `VITE_DATA_BACKEND=supabase` to exercise the Supabase adapter. Supabase mode also requires `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_SUPABASE_AUTH_REDIRECT_URL`, the P3 migration applied, and an auth path compatible with RLS.
-
-Browser diagnostics must stay disabled unless running the P8 manual OAuth smoke:
-
-```bash
-VITE_ENABLE_SUPABASE_DIAGNOSTICS=true
-```
-
-Production Supabase cutover remains blocked until P8 production readiness passes.
+舊 Supabase P8 路徑仍受原 readiness 限制，僅其人工 OAuth smoke 可啟用瀏覽器診斷。參閱[舊環境設定及限制](https://github.com/jedchang0308-jenfu/ProJED/blob/70a76f682ae102108f2252e55caafb6aed04125c/README.md#supabase-migration)。
 
 ### DEV-021 local modes
 
