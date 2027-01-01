@@ -18,11 +18,24 @@ async (page) => {
       return response;
     };
   }, taskPath);
+  // Keep this PostgreSQL UI scenario independent of the external calendar's publication date.
+  const year = await page.evaluate(() => new Date().getFullYear());
+  const calendar = 'https://cdn.jsdelivr.net/gh/ruyut/TaiwanCalendar/data/';
+  const holidays = [1, 2, 3].map(day => ({ date: year + '010' + day, isHoliday: true }));
+  let projected = false;
+  await page.route(calendar + '*.json', async route => {
+    const request = route.request();
+    if (request.method() !== 'GET') return route.fallback();
+    if (request.url() === calendar + year + '.json') return route.fulfill({ json: holidays });
+    if (request.url() === calendar + (year + 1) + '.json') return route.fulfill({ json: [] });
+    return route.fallback();
+  });
   const consoleErrors = [];
   const pageErrors = [];
   const responseErrors = [];
   const sameOriginResponses = [];
   page.on('console', message => {
+    if (message.type() === 'info' && message.text().startsWith('[Calendar] ' + (year + 1) + ' 年官方資料尚未提供')) projected = true;
     if (message.type() === 'error') consoleErrors.push(message.text());
   });
   page.on('pageerror', error => pageErrors.push(error.message));
@@ -888,6 +901,7 @@ async (page) => {
     assert(apiPaths.includes('/api/v1/workspaces'), 'normal UI did not load HTTP workspaces', { apiPaths });
     assert(apiPaths.some(path => path.endsWith('/tasks')), 'normal UI did not load HTTP tasks', { apiPaths });
     assert(apiPaths.some(path => path.endsWith('/access')), 'normal UI did not load the Session permission projection', { apiPaths });
+    assert(projected, 'missing next-year calendar did not trigger the normal projection');
     assert(consoleErrors.length === 0 && pageErrors.length === 0 && responseErrors.length === 0,
       'browser diagnostics were not clean', { consoleErrors, pageErrors, responseErrors });
 
@@ -935,6 +949,7 @@ async (page) => {
       },
       personalWorkspaceBoardTaskPersistedAfterReload: true,
       collaboratorPrivateTaskStatus: denied.status(),
+      calendarProjection: projected,
       normalBoardTransfer: { sidebarEntry: true, sameSession: true, taskReloaded: true,
         privateMeetingDraftPreserved: true, collaboratorStatus: deniedMoved.status() },
       manualMeetingDraft,
