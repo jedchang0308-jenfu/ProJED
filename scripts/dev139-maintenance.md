@@ -70,3 +70,7 @@ gcloud.cmd auth print-access-token --quiet | node scripts/plan-dev139-maintenanc
 ## DEV-144 / DEV-151 · 70 → 72
 
 現役 70 筆只作前版核對，pre-admission 綁定既有 profile 與 Git 來源每筆雜湊。候選仍須完整 72 筆與成對映像證明。先準備可讀 70 筆的相容版本，再沿既有維護流程追加 0069、0070。升級後回復僅可使用支援 72 筆的相容映像，禁止降版資料庫。
+
+## 看板權限升級
+
+pre-privacy 僅核對 72 筆前版，逐筆比對來源與固定 profile。新候選須證明完整 74 筆，維護期間依序追加 0071、0072。升級後只可回復至支援 74 筆的映像，不降版資料庫。
