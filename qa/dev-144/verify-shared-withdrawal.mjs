@@ -33,11 +33,12 @@ async function install({handle,connect}) {
     const sql=read(path)
     return {version,sql,checksum:hash(sql)}
   })
-  assert.equal(migrations.length,72)
-  assert.equal(migrations.at(-1).checksum,'bb11c5e0673bd69f12eefadc37d4c71017a98023e85ef30a11fc8fb79dbd04f7')
+  assert.equal(migrations.length,73)
+  assert.equal(migrations.at(-1).checksum,'7feacada9deb1ec0dedca5fab8bde4bf9823e47ea35ff4fdc1aac821f1c79cee')
+  assert.equal(migrations.at(-2).checksum,'bb11c5e0673bd69f12eefadc37d4c71017a98023e85ef30a11fc8fb79dbd04f7')
   await migrator.query("SELECT pg_advisory_lock(hashtextextended('projed:migration:dev139',0))")
   try {
-    for(const count of [71,72,72]) await applySourceMigrations(migrator,migrations.slice(0,count),'projed_owner_disposable')
+    for(const count of [71,72,72,73,73]) await applySourceMigrations(migrator,migrations.slice(0,count),'projed_owner_disposable')
   } finally {await migrator.query('SELECT pg_advisory_unlock_all()')}
   await admin.query(`REVOKE CREATE ON DATABASE ${db.db} FROM projed_owner_disposable`)
   await admin.query(read('qa/dev-139/s3/seed.sql'))

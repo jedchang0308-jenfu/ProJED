@@ -48,18 +48,18 @@ function source(revision:Revision) {
   assert.equal(git(dir,'status','--porcelain','--untracked-files=no'),'');
   const bytes=readFileSync(join(dir,profilePath));
   const profile=JSON.parse(bytes.toString()) as SourceProfile;
-  assert.equal(profile.migrations.length,revision==='checked'||revision==='receipt'?72:revision==='locking'?71:70);
+  assert.equal(profile.migrations.length,revision==='checked'?73:revision==='receipt'?72:revision==='locking'?71:70);
   const hashes=Object.fromEntries(profile.migrations.map(m=>[m.path,sha256(readFileSync(join(dir,m.path)))]));
   for(const [file,checksum] of Object.entries(config.binding.migrationSha256))assert.equal(hashes[file],checksum,file);
   if(profile.migrations.length>=71)assert.equal(hashes['db/migrations/0069_ai_admission_fence_v1.sql'],
     'e31457f7a1aa30bd525d4699fc77f703b0e98c66a49d13ddbf895f936420dfb3');
-  if(profile.migrations.length===72)assert.equal(hashes['db/migrations/0070_external_withdrawal_receipt_v1.sql'],
+  if(profile.migrations.length>=72)assert.equal(hashes['db/migrations/0070_external_withdrawal_receipt_v1.sql'],
     'bb11c5e0673bd69f12eefadc37d4c71017a98023e85ef30a11fc8fb79dbd04f7');
   const binding={...config.binding,profileSha256:sha256(bytes),migrationSha256:hashes};
   return {dir,binding,expected:profile.migrations.map(m=>({version:m.version,checksum:hashes[m.path]!}))};
 }
 
-async function open(revision:Revision,count:70|71|72,rejected=false) {
+async function open(revision:Revision,count:70|71|72|73,rejected=false) {
   const {dir,binding,expected}=source(revision);
   const module=(name:string)=>import(pathToFileURL(join(dir,'server',name+'.ts')).href);
   const {loadRuntimeConfig:load}=await module('config') as typeof import('../../server/config.js');
@@ -226,7 +226,7 @@ markers.push('old-and-new-no-deadlock-in-both-orders','task-and-command-receipt-
 const staged=(await open('receipt',71))!;
 await staged.list(before,'persisted');
 const live=await staged.enroll();
-const updated=source('checked');
+const updated=source('receipt');
 const expansion=join(dirname(config.bindingPath),'forward-72.json');
 writeFileSync(expansion,JSON.stringify(updated.binding),{flag:'wx'});
 for(let i=0;i<2;i++)execFileSync(process.execPath,['scripts/migrate-dev-139-s1.mjs'],{cwd:updated.dir,stdio:'inherit',
@@ -249,4 +249,25 @@ for(const revision of ['checked','receipt','checked'] as const){
   } finally {await current.close();}
 }
 markers.push('ledger-72-rollback-reentry-preserves-task-receipt-private-denial-and-revocation');
+// Only this privacy-aware build is a recovery target after 0071.
+const privacy=source('checked');
+const current72=(await open('checked',72))!;
+const retained=await current72.enroll();
+const privacyBinding=join(dirname(config.bindingPath),'forward-73.json');
+writeFileSync(privacyBinding,JSON.stringify(privacy.binding),{flag:'wx'});
+for(let i=0;i<2;i++)execFileSync(process.execPath,['scripts/migrate-dev-139-s1.mjs'],{cwd:privacy.dir,stdio:'inherit',
+  env:{...process.env,PROJED_RUNTIME_BINDING_FILE:privacyBinding,PROJED_SOURCE_PROFILE:profilePath}});
+await current72.ready();
+await current72.list(retained,'persisted');
+await current72.close();
+await open('receipt',73,true);
+const current73=(await open('checked',73))!;
+try {
+  await rejectLegacy(current73,live);
+  await current73.list(retained,'persisted');
+  await current73.list(await current73.enroll(),'persisted');
+  assert.deepEqual(await current73.call('invoke',command,refreshed),saved);
+  await current73.enroll(first,401);
+} finally {await current73.close();}
+markers.push('forward-73-retains-direct-access-denies-legacy-and-private-board');
 console.log(JSON.stringify({status:'PASS',checks:markers,recovery:{sources,locks,contention,receiptSha256:updated.binding.migrationSha256['db/migrations/0070_external_withdrawal_receipt_v1.sql'],forwardSha256:target.binding.migrationSha256['db/migrations/0069_ai_admission_fence_v1.sql']}}));

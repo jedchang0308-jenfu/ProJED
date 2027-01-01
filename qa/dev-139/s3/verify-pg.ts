@@ -346,6 +346,19 @@ const cBoard = await runActorTransaction(database, config, actorC, port => (
   collaborationCommands.createBoard(port, 'ws-b', { title: 'C managed board' })
 ));
 assert.equal(cBoard.title, 'C managed board');
+// B owns ws-b. C created the board. Exercise the database directly without a
+// login snapshot so that the application filter cannot mask inherited access.
+await runActorTransaction(database, config, actorB, async port => {
+  const result = await port.query(`
+    SELECT projed_core.actor_has_board_capability_v1($1,$2,'read_board') AS visible,
+           projed_core.actor_can_configure_role_permissions_v1($1,$2) AS manage,
+           EXISTS (SELECT FROM projed_core.projects WHERE id=$2) AS listed,
+           projed_core.session_effective_permissions_v1(
+             '{"boards":{"old":{"capabilities":["read_board"]}},"workspaces":{}}',
+             '{"boards":{},"workspaces":{}}')->'boards' AS legacy
+  `, ['12222222-2222-4222-8222-222222222222', cBoard.id]);
+  assert.deepEqual(result.rows,[{visible:false,manage:false,listed:false,legacy:{}}]);
+});
 assert.equal((await runActorTransaction(database, config, actorC, port => (
   collaborationCommands.updateBoard(port, 'ws-b', cBoard.id, { title: 'C renamed board', order: 4 })
 ))).title, 'C renamed board');
@@ -451,6 +464,30 @@ await runActorTransaction(database, config, actorB, port => collaborationCommand
   port, 'ws-b', 'board-shared', suspendedInvite.id,
 ));
 
+// Simulate an outstanding link from before the owner-only rule. A failed
+// acceptance must roll back all membership inserts before the valid retry.
+const fixtureUrl = new URL(process.env.PROJED_QA_MEETING_ADMIN_URL!);
+const runtimeUrl = new URL(config.databaseUrl);
+assert.ok(config.env==='disposable' && fixtureUrl.hostname==='127.0.0.1'
+  && fixtureUrl.host===runtimeUrl.host && fixtureUrl.pathname===runtimeUrl.pathname
+  && !fixtureUrl.search && /^\/dev139_s3_[a-f0-9]{32}$/.test(fixtureUrl.pathname));
+const fixture = new Client({connectionString:fixtureUrl.href});
+await fixture.connect();
+try {
+  const replaceSender = async (userId:string) => assert.equal((await fixture.query(
+    "UPDATE projed_core.board_invites SET invited_by=$1 WHERE id=$2 AND status='pending'",
+    [userId,eInvite.id])).rowCount,1);
+  await replaceSender(actorA.localUserId);
+  const reports = await fixture.query(readFileSync('scripts/audit-board-authority.sql','utf8')) as unknown as pg.QueryResult[];
+  const findings = reports.find(result => result.command==='SELECT')!.rows;
+  assert.ok(findings.some(row=>row.reason==='pending_invite_not_from_owner' && row.user_id===actorA.localUserId));
+  assert.ok(findings.some(row=>row.reason==='review_direct_member' && row.user_id===actorA.localUserId));
+  await assert.rejects(runActorTransaction(database,config,actorE,port =>
+    collaborationCommands.acceptInvite(port,inviteToken)),{code:'DOMAIN_DATA_INVALID'});
+  assert.equal((await fixture.query('SELECT 1 FROM projed_core.project_members WHERE user_id=$1 AND project_id=$2',
+    [actorE.localUserId,'22222222-2222-4222-8222-222222222222'])).rowCount,0);
+  await replaceSender(actorB.localUserId);
+} finally {await fixture.end();}
 const acceptedInvite = await runActorTransaction(database, config, actorE, port => (
   collaborationCommands.acceptInvite(port, inviteToken)
 ));

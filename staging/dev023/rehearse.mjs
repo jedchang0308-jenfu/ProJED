@@ -47,8 +47,9 @@ try {
     return {version,sql,checksum:createHash('sha256').update(sql).digest('hex')};
   });
   assert.equal(migrations.length,currentCount);
-  assert.equal(migrations.at(-2).checksum,'e31457f7a1aa30bd525d4699fc77f703b0e98c66a49d13ddbf895f936420dfb3');
-  assert.equal(migrations.at(-1).checksum,'bb11c5e0673bd69f12eefadc37d4c71017a98023e85ef30a11fc8fb79dbd04f7');
+  assert.equal(migrations.at(-3).checksum,'e31457f7a1aa30bd525d4699fc77f703b0e98c66a49d13ddbf895f936420dfb3');
+  assert.equal(migrations.at(-1).checksum,'7feacada9deb1ec0dedca5fab8bde4bf9823e47ea35ff4fdc1aac821f1c79cee');
+  assert.equal(migrations.at(-2).checksum,'bb11c5e0673bd69f12eefadc37d4c71017a98023e85ef30a11fc8fb79dbd04f7');
   for(let round=0;round<2;round++){
     await db.query('SET SESSION AUTHORIZATION "' + migrator + '"');
     await db.query('SET ROLE projed_migrator_disposable');

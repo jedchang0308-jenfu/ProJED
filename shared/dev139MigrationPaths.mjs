@@ -77,6 +77,7 @@ export const S3_MIGRATION_PATHS = Object.freeze([
   'db/migrations/0068_meeting_asr_budget_lookup_v1.sql',
   'db/migrations/0069_ai_admission_fence_v1.sql',
   'db/migrations/0070_external_withdrawal_receipt_v1.sql',
+  'db/migrations/0071_direct_board_authority_v1.sql',
 ]);
 
 export function matchesMigrationList(entries, paths) {

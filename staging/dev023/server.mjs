@@ -22,8 +22,9 @@ const migrations=config.profile.migrations.map(({version,path})=>{
  return {version,sql,checksum};
 });
 assert.deepEqual(Object.keys(binding.migrationSha256).sort(),config.profile.migrations.map(m=>m.path).sort());
-assert.equal(migrations.at(-1).version,'0070_external_withdrawal_receipt_v1');
-export const currentCount=migrations.length,preReceiptCount=currentCount-1;
+assert.equal(migrations.at(-1).version,'0071_direct_board_authority_v1');
+assert.equal(migrations.at(-2).version,'0070_external_withdrawal_receipt_v1');
+export const currentCount=migrations.length,preReceiptCount=currentCount-2;
 const expected=migrations.map(({version,checksum})=>({version,checksum}));
 
 async function verifyLedger(client,phase){
@@ -46,7 +47,7 @@ async function verifyLedger(client,phase){
   }
   assert.equal(guard.can_create,phase==='bootstrap-result','STG_OWNER_NOT_SEALED');
   const ledger=await client.query('SELECT version,checksum FROM projed_core.schema_migrations ORDER BY version COLLATE "C"');
-  assert(ledger.rowCount===currentCount||((phase==='before'||phase==='inspect')&&ledger.rowCount===preReceiptCount),'STG_LEDGER_LENGTH');
+  assert(ledger.rowCount===currentCount||((phase==='before'||phase==='inspect')&&[preReceiptCount,currentCount-1].includes(ledger.rowCount)),'STG_LEDGER_LENGTH');
   assert.deepEqual(ledger.rows,expected.slice(0,ledger.rowCount).toSorted((a,b)=>a.version<b.version?-1:1),'STG_LEDGER_CONTENT_MISMATCH');
   const view='projed_contract.v_external_withdrawal_receipts_v1';
   const receipt=await client.query(`SELECT c.relkind='v' AND c.relowner=current_user::regrole
