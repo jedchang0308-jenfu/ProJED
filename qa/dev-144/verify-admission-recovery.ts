@@ -192,9 +192,14 @@ await candidate.list(oldToken,'persisted');
 await bridge.list(newToken,'persisted');
 await bridge.close();
 const checked=(await open('checked',71))!;
-await checked.list(before,'persisted');
+const rejectLegacy = async (app:App, token:string) => {
+  await app.call('invoke',{operation:'tasks.list',input:{workspaceId:'ws-a',boardId:'board-a'}},token,403);
+};
+await rejectLegacy(checked,before);
+const refreshed=await checked.enroll(pending);
+await checked.list(refreshed,'persisted');
 await checked.call('invoke-checked',{operation:'tasks.open.mine',input:{pageSize:1},
-  expectedDescriptorVersion:'projed.ai.2026-12-07.v7',expectedKind:'query'},newToken);
+  expectedDescriptorVersion:'projed.ai.2026-12-07.v7',expectedKind:'query'},await checked.enroll(first));
 await candidate.close();
 await checked.close();
 const rollback=(await open('bridge',71))!;
@@ -207,11 +212,12 @@ const back=await rollback.enroll();
 await rollback.call('connections/revoke',{connectionId:first.connectionId,connectionGeneration:1});
 await rollback.call('invoke',{operation:'tasks.open.mine',input:{}},newToken,401);
 const again=(await open('checked',71))!;
-await again.list(back,'persisted');
-await again.list(original,'persisted');
+await rejectLegacy(again,back);
+await rejectLegacy(again,original);
+await again.list(refreshed,'persisted');
 await again.enroll(first,401);
 await again.call('invoke',{operation:'tasks.open.mine',input:{}},newToken,401);
-assert.deepEqual(await again.call('invoke',command,before),saved);
+assert.deepEqual(await again.call('invoke',command,refreshed),saved);
 await overlap(again,rollback);
 await rollback.close();await again.close();
 markers.push('old-and-new-no-deadlock-in-both-orders','task-and-command-receipt-survive','private-board-denied','revocation-survives-reentry');
@@ -233,9 +239,11 @@ await open('locking',72,true);
 for(const revision of ['checked','receipt','checked'] as const){
   const current=(await open(revision,72))!;
   try {
-    await current.list(live,'persisted');
+    if(revision==='checked') await rejectLegacy(current,live);
+    else await current.list(live,'persisted');
+    await current.list(refreshed,'persisted');
     await current.list(await current.enroll(),'persisted');
-    assert.deepEqual(await current.call('invoke',command,before),saved);
+    assert.deepEqual(await current.call('invoke',command,refreshed),saved);
     await current.enroll(first,401);
     await current.call('invoke',{operation:'tasks.open.mine',input:{}},newToken,401);
   } finally {await current.close();}
