@@ -197,7 +197,34 @@ export async function verifyBoundBoardTransferPostgres(config: RuntimeConfig): P
           (error: unknown) => error instanceof HttpApiError && error.status === 404 && error.code === 'RESOURCE_NOT_FOUND');
       });
 
-      await observe('inherited-only-owner-retains-the-same-role-source', async () => {
+      await observe('owner-handoff-fences-previous-login-and-grants-fresh-recipient', async () => {
+        const sender = await newSession();
+        actors.set('fixture-bound-transfer=sender',sender);
+        const senderClient = clientFor(sender,'fixture-bound-transfer=sender');
+        const create = createHttpCollaborationAdapter(senderClient);
+        const shared = await create.createBoard(source.id,'Handoff via inbox');
+        await create.upsertBoardMember(source.id,shared.id,memberUserId,'viewer');
+        const receiver = await newSession('employeeCollaborator');
+        actors.set('fixture-bound-transfer=receiver',receiver);
+        const receiverClient = clientFor(receiver,'fixture-bound-transfer=receiver');
+        const offer = await senderClient.request<{data:{id:string}}>('/api/v1/board-handoffs',{
+          method:'POST',body:{action:'offer',workspaceId:source.id,boardId:shared.id,recipientId:memberUserId,keepAccess:false}
+        });
+        const inbox = await receiverClient.request<{handoffs:{id:string}[]}>('/api/v1/invites:inbox',{method:'POST',body:{}});
+        assert.ok(inbox.handoffs.some(row=>row.id===offer.data.id));
+        const decision = await receiverClient.request<{data:{status:string}}>('/api/v1/board-handoffs',{
+          method:'POST',body:{action:'accept',id:offer.data.id}
+        });
+        assert.equal(decision.data.status,'accepted');
+        await assert.rejects(createHttpDomainReadAdapter(senderClient).listTasks(source.id,shared.id),
+          (error:unknown)=>error instanceof HttpApiError && [401,403,404].includes(error.status));
+        assert.equal(await boundGrant(await newSession(),shared.id),null);
+        assert.equal((await boundGrant(await newSession('employeeCollaborator'),shared.id)).role,'owner');
+        const history=await admin.query('SELECT status,keep_access,decided_at IS NOT NULL AS decided FROM projed_core.board_handoffs WHERE id=$1',[offer.data.id]);
+        assert.deepEqual(history.rows,[{status:'accepted',keep_access:false,decided:true}]);
+      });
+
+      await observe('workspace-owner-without-direct-membership-cannot-transfer', async () => {
         // The preceding member-initiated move correctly revoked the earlier
         // owner's separate Session. Fixture creation must use a fresh login.
         const preparer = await newSession();
@@ -213,12 +240,12 @@ export async function verifyBoundBoardTransferPostgres(config: RuntimeConfig): P
         const inheritedReads = createHttpDomainReadAdapter(inheritedClient);
         const inheritedCommands = createHttpCollaborationAdapter(inheritedClient);
         const before = await boundGrant(inherited, inheritedBoard.id);
-        assert.equal(before.role, null);
-        assert.equal(before.inheritedRole, 'owner');
-        await inheritedCommands.moveBoardToWorkspace(source.id, inheritedBoard.id, target.id, inheritedBoard.title);
-        assert.deepEqual(await inheritedReads.listTasks(target.id, inheritedBoard.id), []);
-        assert.deepEqual(await boundGrant(inherited, inheritedBoard.id), { ...before, workspaceId: target.id });
-        await rejectOutsideBoard(inheritedReads);
+        assert.equal(before, null);
+        const denied = (error: unknown) => error instanceof HttpApiError && [403,404].includes(error.status);
+        await assert.rejects(inheritedReads.listTasks(source.id, inheritedBoard.id), denied);
+        await assert.rejects(inheritedCommands.moveBoardToWorkspace(source.id, inheritedBoard.id, target.id, inheritedBoard.title), denied);
+        const unchanged = await admin.query('SELECT tenant_id FROM projed_core.projects WHERE id=$1',[inheritedBoard.id]);
+        assert.equal(unchanged.rows[0]?.tenant_id,source.id);
       });
 
       await observe('changed-inheritance-does-not-carry-source-owner-authority', async () => {
@@ -242,22 +269,12 @@ export async function verifyBoundBoardTransferPostgres(config: RuntimeConfig): P
         const reducedCommands = createHttpCollaborationAdapter(reducedClient);
         const reducedReads = createHttpDomainReadAdapter(reducedClient);
         const before = await boundGrant(reduced, reducedBoard.id);
-        assert.equal(before.role, null);
-        assert.equal(before.inheritedRole, 'owner');
-        await reducedCommands.moveBoardToWorkspace(ownedSource.id, reducedBoard.id, target.id, reducedBoard.title);
-        const stored = await sessions.readSession(reduced.sessionTokenHash!);
-        assert.equal(stored !== null && stored.revokedAtMs !== null, true, 'reduced inheritance kept the old Session valid');
-        await assert.rejects(reducedReads.listTasks(target.id, reducedBoard.id),
-          (error: unknown) => error instanceof HttpApiError && error.status === 403 && error.code === 'ACCESS_DENIED');
-        const freshMember = await newSession('employeeCollaborator');
-        actors.set('fixture-bound-transfer=reduced-fresh', freshMember);
-        const freshMemberReads = createHttpDomainReadAdapter(clientFor(freshMember, 'fixture-bound-transfer=reduced-fresh'));
-        await assert.rejects(freshMemberReads.listTasks(target.id, reducedBoard.id),
-          (error: unknown) => error instanceof HttpApiError && error.status === 404 && error.code === 'RESOURCE_NOT_FOUND');
-        const targetOwner = await newSession();
-        actors.set('fixture-bound-transfer=target-owner', targetOwner);
-        const targetOwnerReads = createHttpDomainReadAdapter(clientFor(targetOwner, 'fixture-bound-transfer=target-owner'));
-        assert.deepEqual(await targetOwnerReads.listTasks(target.id, reducedBoard.id), []);
+        assert.equal(before, null);
+        const denied = (error: unknown) => error instanceof HttpApiError && [403,404].includes(error.status);
+        await assert.rejects(reducedReads.listTasks(ownedSource.id, reducedBoard.id), denied);
+        await assert.rejects(reducedCommands.moveBoardToWorkspace(ownedSource.id, reducedBoard.id, target.id, reducedBoard.title), denied);
+        const unchanged = await admin.query('SELECT tenant_id FROM projed_core.projects WHERE id=$1',[reducedBoard.id]);
+        assert.equal(unchanged.rows[0]?.tenant_id,ownedSource.id);
       });
     } finally { await admin.end(); }
   } catch (error) {

@@ -274,20 +274,7 @@ export class CollaborationWriteRepository {
     const workspace = await resolveWorkspace(port, workspaceRef);
     await assertWorkspaceCapability(port, workspace.id, 'create_board');
     const profile = await currentProfile(port);
-    const membership = await port.query<{ role: CollaborationRole }>(`
-      SELECT CASE WHEN projed_core.actor_is_application_admin_v1()
-        THEN COALESCE((SELECT role FROM projed_core.tenant_members
-          WHERE tenant_id=$1::uuid AND user_id=$2::uuid AND status='active'),'admin')
-        WHEN nullif(current_setting('projed.session_permissions',true),'') IS NOT NULL
-        THEN current_setting('projed.session_permissions')::jsonb->'workspaces'->($1::uuid)::text->>'role'
-        ELSE (SELECT role FROM projed_core.tenant_members
-               WHERE tenant_id=$1::uuid AND user_id=$2::uuid AND status='active')
-      END AS role
-    `, [workspace.id, profile.id]);
-    const creatorRole = membership.rows[0]?.role;
-    if (!creatorRole || !COLLABORATION_ROLES.includes(creatorRole)) {
-      throw new KernelError('ACCESS_DENIED', 'Actor is not authorized', 403);
-    }
+    const creatorRole: CollaborationRole = 'owner';
     const id = randomUUID();
     const boardTitle = input.title === undefined ? '未命名看板' : title(input.title, 'board title');
     await port.query(`
@@ -448,6 +435,10 @@ export class CollaborationWriteRepository {
        WHERE tenant_id = $1::uuid AND project_id = $2::uuid AND user_id = $3::uuid
     `, [board.tenantId, board.id, userId]);
     if (result.rowCount !== 1) notFound();
+    if(await this.handoffReady(port)) await port.query(`
+      UPDATE projed_core.board_handoffs SET status='cancelled'
+       WHERE project_id=$1 AND recipient_id=$2 AND status='pending'
+    `,[board.id,userId]);
     const removedScope = await port.query(`
       UPDATE projed_core.actor_scope_access
          SET active = false, scope_revision = scope_revision + 1, updated_at = clock_timestamp()
@@ -504,13 +495,10 @@ export class CollaborationWriteRepository {
     if (input.external) {
       const owner = await port.query(`
         WITH bound AS (SELECT nullif(current_setting('projed.session_permissions',true),'')::jsonb AS permissions)
-        SELECT 1 FROM bound WHERE projed_core.actor_is_application_admin_v1() OR CASE WHEN permissions IS NOT NULL
-          THEN permissions->'workspaces'->($1::uuid)::text->>'role'='owner'
-            OR (permissions->'boards'->($2::uuid)::text->>'role'='owner'
-              AND NOT ((permissions->'boards'->($2::uuid)::text) ? 'approvedRole'))
-          ELSE EXISTS (SELECT 1 FROM projed_core.tenants
-            WHERE id=$1::uuid AND owner_id=projed_core.current_actor_user_id_v1())
-            OR EXISTS (SELECT 1 FROM projed_core.project_members WHERE tenant_id=$1::uuid
+        SELECT 1 FROM bound WHERE CASE WHEN permissions IS NOT NULL
+          THEN permissions->'boards'->($2::uuid)::text->>'role'='owner'
+            AND NOT ((permissions->'boards'->($2::uuid)::text) ? 'approvedRole')
+          ELSE EXISTS (SELECT 1 FROM projed_core.project_members WHERE tenant_id=$1::uuid
               AND project_id=$2::uuid AND user_id=projed_core.current_actor_user_id_v1() AND role='owner') END
       `, [board.tenantId, board.id]);
       if (!owner.rows.length) throw new KernelError('ACCESS_DENIED', 'External invitations require the resource owner', 403);
@@ -593,6 +581,79 @@ export class CollaborationWriteRepository {
     }
     await bumpRevision(port, board.tenantId, board.id);
     return result.rows[0]!.external;
+  }
+
+  private async handoffReady(port: ActorQueryPort) {
+    // During a rolling upgrade the prior ledger must still serve ordinary invitations.
+    return (await port.query("SELECT to_regclass('projed_core.board_handoffs') IS NOT NULL AS ready")).rows[0]?.ready===true;
+  }
+
+  async receivedHandoffs(port: ActorQueryPort) {
+    if (!await this.handoffReady(port)) return [];
+    return (await port.query(`
+      SELECT h.id,p.title,m.member_display_name AS sender,h.keep_access AS "keepAccess",
+             p.legacy_board_id AS "boardId",t.legacy_workspace_id AS "workspaceId"
+        FROM projed_core.board_handoffs h
+        JOIN projed_core.projects p ON p.id=h.project_id
+        JOIN projed_core.tenants t ON t.id=p.tenant_id
+        JOIN projed_core.project_members m ON m.project_id=p.id AND m.user_id=h.sender_id AND m.role='owner'
+        JOIN projed_core.project_members recipient ON recipient.project_id=p.id AND recipient.user_id=h.recipient_id
+       WHERE h.status='pending' AND h.recipient_id=projed_core.current_actor_user_id_v1()
+       ORDER BY h.created_at,h.id
+    `)).rows;
+  }
+
+  async handoff(port: ActorQueryPort, body: Record<string,unknown>) {
+    const {action,id,workspaceId,boardId,recipientId,keepAccess}=body;
+    if (!await this.handoffReady(port)) throw new KernelError('DB_BOUNDARY_INVALID','Handoff not available',503);
+    if (action==='offer' || action==='pending') {
+      if (typeof workspaceId!=='string' || typeof boardId!=='string') invalid('Missing board');
+      const board=await resolveBoard(port,workspaceId,boardId);
+      await port.authorizeBoardMutation(board.tenantId,board.id,'manage-members');
+      const pending=(await port.query(`SELECT id,recipient_id AS "recipientId",keep_access AS "keepAccess"
+        FROM projed_core.board_handoffs WHERE project_id=$1 AND status='pending'
+        AND sender_id=projed_core.current_actor_user_id_v1()`,[board.id])).rows[0];
+      if(action==='pending' && pending) return {pending,eligible:[]};
+      if(pending) invalid('A transfer is pending',409);
+      const eligible=(await port.query<{user_id:string}>(`
+        SELECT m.user_id
+          FROM projed_core.project_members m
+          JOIN projed_core.tenant_members t ON t.tenant_id=m.tenant_id AND t.user_id=m.user_id
+          JOIN projed_core.board_role_permissions r ON r.project_id=m.project_id AND r.role=m.role
+         WHERE m.project_id=$1 AND t.status='active' AND m.role<>'owner'
+           AND 'read_board'=ANY(r.capabilities)
+           AND (SELECT count(*) FROM projed_core.project_members WHERE project_id=$1 AND role='owner')=1
+           AND NOT EXISTS (SELECT FROM projed_core.board_invites i WHERE i.project_id=m.project_id
+             AND i.external_recipient_user_id=m.user_id AND i.status='accepted' AND i.external_access_revoked_at IS NULL)
+      `,[board.id])).rows.map(row=>row.user_id);
+      if(action==='pending') return {pending:null,eligible};
+      if(typeof recipientId!=='string'||!UUID_RE.test(recipientId)||typeof keepAccess!=='boolean') invalid('Invalid transfer');
+      if(!eligible.includes(recipientId)) invalid('Ineligible recipient',409);
+      const result=await port.query(`
+        INSERT INTO projed_core.board_handoffs(id,project_id,sender_id,recipient_id,keep_access)
+        VALUES ($1,$2,projed_core.current_actor_user_id_v1(),$3,$4)
+        ON CONFLICT DO NOTHING RETURNING id,recipient_id AS "recipientId",keep_access AS "keepAccess"
+      `,[randomUUID(),board.id,recipientId,keepAccess]);
+      if(!result.rowCount) invalid('Ineligible recipient or pending transfer',409);
+      return result.rows[0];
+    }
+    if(typeof id!=='string'||!UUID_RE.test(id)) invalid('Invalid handoff id');
+    const status=action==='accept'?'accepted':action==='decline'?'declined':action==='cancel'?'cancelled':null;
+    if(!status) invalid('Invalid action');
+    const result=await port.query<{project_id:string}>(`
+      UPDATE projed_core.board_handoffs SET status=$2
+       WHERE id=$1 AND status='pending' AND projed_core.current_actor_user_id_v1()=
+         CASE WHEN $2='cancelled' THEN sender_id ELSE recipient_id END
+       RETURNING project_id
+    `,[id,status]);
+    if(!result.rowCount) invalid('Transfer no longer available',409);
+    if(status==='accepted') {
+      const projectId=result.rows[0]!.project_id;
+      const project=(await port.query<{tenant_id:string}>('SELECT tenant_id FROM projed_core.projects WHERE id=$1',[projectId])).rows[0];
+      if(!project) notFound();
+      await bumpRevision(port,project.tenant_id,projectId);
+    }
+    return {status};
   }
 
   async inbox(port: ActorQueryPort, actor?: ServerActorV1) {
@@ -934,12 +995,6 @@ export class CollaborationWriteRepository {
       SELECT user_id::text,role, member_email, member_display_name
         FROM projed_core.tenant_members
        WHERE tenant_id = $1::uuid AND user_id = $2::uuid AND status = 'active' AND role IN ('owner','admin')
-      UNION ALL SELECT member.user_id::text,member.role,member.member_email,member.member_display_name
-        FROM projed_core.tenants tenant JOIN projed_core.tenant_members member
-          ON member.tenant_id=tenant.id AND member.user_id=tenant.owner_id AND member.status='active'
-        WHERE tenant.id=$1::uuid AND projed_core.actor_is_application_admin_v1()
-          AND NOT EXISTS(SELECT 1 FROM projed_core.tenant_members WHERE tenant_id=$1::uuid AND user_id=$2::uuid
-            AND status='active' AND role IN ('owner','admin'))
     `, [target.id, profile.id]);
     if (targetMembership.rows.length !== 1 || !['owner', 'admin'].includes(targetMembership.rows[0]!.role)) {
       throw new KernelError('ACCESS_DENIED', 'Actor is not authorized', 403);
@@ -1058,23 +1113,13 @@ export class CollaborationWriteRepository {
        WHERE tenant_id = $1::uuid AND project_id = $2::uuid
     `, [target.id, board.id, target.legacyWorkspaceId]);
 
-    const managers = await port.query(`
+    // A workspace move must not silently grant the target administrator membership.
+    const owner = await port.query(`
       SELECT 1 FROM projed_core.project_members
-       WHERE tenant_id = $1::uuid AND project_id = $2::uuid AND role IN ('owner', 'admin', 'project_manager')
+       WHERE tenant_id=$1::uuid AND project_id=$2::uuid AND role='owner'
        LIMIT 1
     `, [target.id, board.id]);
-    if (managers.rows.length === 0) {
-      const member = targetMembership.rows[0]!;
-      await port.query(`
-        INSERT INTO projed_core.project_members(
-          tenant_id, project_id, user_id, role, member_email, member_display_name
-        ) VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6)
-        ON CONFLICT (project_id, user_id) DO UPDATE
-          SET member_email = EXCLUDED.member_email, member_display_name = EXCLUDED.member_display_name,
-              role = EXCLUDED.role,
-              updated_at = now()
-      `, [target.id, board.id, member.user_id, member.role, member.member_email, member.member_display_name]);
-    }
+    if (!owner.rows.length) throw new KernelError('ACCESS_DENIED', 'Transfer must retain the board owner', 403);
     await port.query(`
       INSERT INTO projed_core.actor_scope_access(local_user_id, tenant_id, project_id, active, scope_revision)
       VALUES ($1::uuid, $2::uuid, $3::uuid, true, 1)

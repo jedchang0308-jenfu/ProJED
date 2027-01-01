@@ -9,6 +9,7 @@ import { watchWrites, writesPaused } from '../services/httpApi/serviceAvailabili
 import { SystemNoticeDetailsDialog } from './SystemNoticeDetailsDialog'
 import { ChevronRight } from 'lucide-react'
 
+type Handoff = { id:string; title:string; sender:string|null; keepAccess:boolean; workspaceId:string; boardId:string }
 type Invitation = {created:string;id:string; sender:string|null; title:string|null; external:boolean; role:string; expires:string;approval?:'PENDING'|'ACTIVE'}
 type Result = {recipientEmail?:string;message?:string|null;status:string; workspaceId:string; boardId:string}
 type Guard = {accountId:string; contextId:string}
@@ -37,6 +38,7 @@ export function useReceivedInvites() {
   const paused = useSyncExternalStore(watchWrites, writesPaused)
   const user = useAuthStore(s=>s.user)
   const actor = useRef<Guard|null>(null)
+  const [handoffs,setHandoffs]=useState<Handoff[]>([])
   const [items,setItems] = useState<Invitation[]>([])
   const [selected,select] = useState<Invitation|null>(null)
   const [letter,setLetter] = useState<Result|null>(null)
@@ -57,7 +59,7 @@ export function useReceivedInvites() {
   },[])
   const post = useCallback(<T,>(operation:string, id?:string) => {
     if (!current() || !actor.current) throw Error('Changed account')
-    return httpApiClient.request<{data:T;externalNotificationPending?:boolean}>('/api/v1/invites:'+operation,{
+    return httpApiClient.request<{data:T;handoffs?:Handoff[];externalNotificationPending?:boolean}>('/api/v1/invites:'+operation,{
       method:'POST', body:id?{id}:{}, expectedActor:actor.current, signal:AbortSignal.timeout(30000)
     })
   },[current])
@@ -65,13 +67,15 @@ export function useReceivedInvites() {
     if (!current() || document.hidden || writesPaused() || running.current) return
     const ticket=++seq.current
     try {
-      const {data}=await post<Invitation[]>('inbox')
+      const {data,handoffs:incoming}=await post<Invitation[]>('inbox')
       if (!current() || ticket!==seq.current) return
+      setHandoffs(incoming??[])
       setItems(Array.from(new Map(data.map(row=>[row.id,row])).values()))
       setError(false)
     } catch (failure) {
       if (current() && ticket===seq.current) {
         if (failure instanceof HttpApiError && [401,403,404].includes(failure.status)) {
+          setHandoffs([])
           setItems([])
           setNotice('')
           setDestination(null)
@@ -208,8 +212,43 @@ export function useReceivedInvites() {
     setLetter(null)
     select(i)
   }
-  const count=rows.filter(row=>row.approval!=='PENDING').length
+  async function decideHandoff(item:Handoff,action:'accept'|'decline') {
+    if(!actor.current || running.current || writesPaused() || !current() || error)return
+    const expectedActor=actor.current
+    ++seq.current
+    running.current=true
+    setBusy(true)
+    try {
+      await httpApiClient.request('/api/v1/board-handoffs',{
+        method:'POST',body:{action,id:item.id},expectedActor,signal:AbortSignal.timeout(30000)
+      })
+      if(!current() || actor.current!==expectedActor)return
+      setHandoffs(old=>old.filter(h=>h.id!==item.id))
+      if(action==='accept') {
+        const target={...item,status:'accepted'}
+        setNotice('已接任看板擁有者，正在更新權限。')
+        setDestination(target)
+        enter(target)
+      } else setNotice('已拒絕移交，原擁有者維持不變。')
+    } catch {
+      if(current() && actor.current===expectedActor)setNotice('無法確認移交結果，請重新整理邀請或重新登入查看。')
+    } finally {
+      running.current=false
+      setBusy(false)
+      void reload()
+    }
+  }
+  const count=handoffs.length+rows.filter(row=>row.approval!=='PENDING').length
   const content=<>{!selected && feedback}
+    {!error && handoffs.map(item=><section key={item.id} className="space-y-2 border-b border-slate-100 px-4 py-3 text-sm">
+      <h3 className="font-semibold text-slate-900">看板所有權移交</h3>
+      <p className="break-words">{item.sender||'目前擁有者'} 邀請你接任「{item.title}」的擁有者。</p>
+      <p className="text-xs text-slate-500">接受後，原擁有者將{item.keepAccess?'保留協作權限':'退出看板'}。</p>
+      <div className="flex justify-end gap-4">
+        <button type="button" disabled={paused||busy} onClick={()=>void decideHandoff(item,'decline')}>拒絕</button>
+        <button type="button" disabled={paused||busy} className="rounded bg-primary px-3 py-2 text-white" onClick={()=>void decideHandoff(item,'accept')}>接受移交</button>
+      </div>
+    </section>)}
     {error && <button type="button" className="p-4 text-sm text-red-700" onClick={reload}>無法更新邀請，點此重試</button>}
     {destination && <button type="button" className="px-4 pb-3 text-primary-700" onClick={()=>enter(destination)}>更新權限並開啟看板</button>}
     {retry && <button type="button" className="p-4 text-primary-700" disabled={paused||busy||error} onClick={()=>act(retry,true)}>重試婉拒及撤回通知</button>}

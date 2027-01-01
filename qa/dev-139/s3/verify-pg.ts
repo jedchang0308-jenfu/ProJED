@@ -160,6 +160,46 @@ async function runIndependent(name:string,verify:()=>Promise<void>):Promise<void
     console.error(error);
   }
 }
+await runIndependent('board-ownership-handoff',async()=>{
+  const board=await runActorTransaction(database,config,actorB,port=>collaborationCommands.createBoard(port,'ws-b',{title:'Ownership transfer'}));
+  const run=(actor:ServerActorV1,action:string,fields:Record<string,unknown>)=>
+    runActorTransaction(database,config,actor,port=>collaborationCommands.handoff(port,{action,...fields}));
+  const base={workspaceId:'ws-b',boardId:board.id};
+  const offer={...base,recipientId:actorA.localUserId,keepAccess:true};
+  const members=(actor:ServerActorV1)=>runActorTransaction(database,config,actor,port=>repository.listBoardMembers(port,'ws-b',board.id));
+  const add=()=>runActorTransaction(database,config,actorB,port=>collaborationCommands.upsertBoardMember(port,'ws-b',board.id,actorA.localUserId,'viewer'));
+  await assert.rejects(run(actorB,'offer',offer));
+  await add();
+  await assert.rejects(run(actorA,'offer',{...offer,recipientId:actorB.localUserId}));
+  const first=await run(actorB,'offer',offer);
+  assert.ok(first?.id);
+  await assert.rejects(run(actorB,'offer',offer));
+  await assert.rejects(run(actorB,'accept',{id:first.id}));
+  await assert.rejects(run(actorC,'accept',{id:first.id}));
+  await assert.rejects(run(actorA,'cancel',{id:first.id}));
+  assert.equal((await members(actorB)).find(m=>m.role==='owner')?.userId,actorB.localUserId);
+  await run(actorB,'cancel',{id:first.id});
+  await assert.rejects(run(actorA,'accept',{id:first.id}));
+  const declined=await run(actorB,'offer',offer);
+  await run(actorA,'decline',{id:declined!.id});
+  const removed=await run(actorB,'offer',offer);
+  await runActorTransaction(database,config,actorB,port=>collaborationCommands.removeBoardMember(port,'ws-b',board.id,actorA.localUserId));
+  await add();
+  await assert.rejects(run(actorA,'accept',{id:removed!.id}));
+  const final=await run(actorB,'offer',offer);
+  const inbox=await runActorTransaction(database,config,actorA,port=>collaborationCommands.receivedHandoffs(port));
+  assert.ok(inbox.some(item=>item.id===final!.id));
+  await run(actorA,'accept',{id:final!.id});
+  await assert.rejects(run(actorA,'accept',{id:final!.id}));
+  const retained=await members(actorA);
+  assert.equal(retained.find(m=>m.userId===actorB.localUserId)?.role,'member');
+  assert.equal(retained.find(m=>m.userId===actorA.localUserId)?.role,'owner');
+  const back=await run(actorA,'offer',{...base,recipientId:actorB.localUserId,keepAccess:false});
+  await run(actorB,'accept',{id:back!.id});
+  await assert.rejects(members(actorA));
+  assert.deepEqual((await members(actorB)).map(m=>m.role),['owner']);
+  await runActorTransaction(database,config,actorB,port=>collaborationCommands.deleteBoard(port,'ws-b',board.id));
+});
 await runIndependent('actor-serialization',()=>verifyActorSerializationPostgres(database,config,actorA,actorB));
 await runIndependent('production-sized-read-burst',()=>verifyReadBurstPostgres(database,config,actorB,actorA));
 await runIndependent('task-order-notes',()=>verifyTaskOrderNotesPostgres(config,actorB,actorA,actorD));
@@ -346,6 +386,19 @@ const cBoard = await runActorTransaction(database, config, actorC, port => (
   collaborationCommands.createBoard(port, 'ws-b', { title: 'C managed board' })
 ));
 assert.equal(cBoard.title, 'C managed board');
+// B owns ws-b. C created the board. Exercise the database directly without a
+// login snapshot so that the application filter cannot mask inherited access.
+await runActorTransaction(database, config, actorB, async port => {
+  const result = await port.query(`
+    SELECT projed_core.actor_has_board_capability_v1($1,$2,'read_board') AS visible,
+           projed_core.actor_can_configure_role_permissions_v1($1,$2) AS manage,
+           EXISTS (SELECT FROM projed_core.projects WHERE id=$2) AS listed,
+           projed_core.session_effective_permissions_v1(
+             '{"boards":{"old":{"capabilities":["read_board"]}},"workspaces":{}}',
+             '{"boards":{},"workspaces":{}}')->'boards' AS legacy
+  `, ['12222222-2222-4222-8222-222222222222', cBoard.id]);
+  assert.deepEqual(result.rows,[{visible:false,manage:false,listed:false,legacy:{}}]);
+});
 assert.equal((await runActorTransaction(database, config, actorC, port => (
   collaborationCommands.updateBoard(port, 'ws-b', cBoard.id, { title: 'C renamed board', order: 4 })
 ))).title, 'C renamed board');
@@ -451,6 +504,30 @@ await runActorTransaction(database, config, actorB, port => collaborationCommand
   port, 'ws-b', 'board-shared', suspendedInvite.id,
 ));
 
+// Simulate an outstanding link from before the owner-only rule. A failed
+// acceptance must roll back all membership inserts before the valid retry.
+const fixtureUrl = new URL(process.env.PROJED_QA_MEETING_ADMIN_URL!);
+const runtimeUrl = new URL(config.databaseUrl);
+assert.ok(config.env==='disposable' && fixtureUrl.hostname==='127.0.0.1'
+  && fixtureUrl.host===runtimeUrl.host && fixtureUrl.pathname===runtimeUrl.pathname
+  && !fixtureUrl.search && /^\/dev139_s3_[a-f0-9]{32}$/.test(fixtureUrl.pathname));
+const fixture = new Client({connectionString:fixtureUrl.href});
+await fixture.connect();
+try {
+  const replaceSender = async (userId:string) => assert.equal((await fixture.query(
+    "UPDATE projed_core.board_invites SET invited_by=$1 WHERE id=$2 AND status='pending'",
+    [userId,eInvite.id])).rowCount,1);
+  await replaceSender(actorA.localUserId);
+  const reports = await fixture.query(readFileSync('scripts/audit-board-authority.sql','utf8')) as unknown as pg.QueryResult[];
+  const findings = reports.find(result => result.command==='SELECT')!.rows;
+  assert.ok(findings.some(row=>row.reason==='pending_invite_not_from_owner' && row.user_id===actorA.localUserId));
+  assert.ok(findings.some(row=>row.reason==='review_direct_member' && row.user_id===actorA.localUserId));
+  await assert.rejects(runActorTransaction(database,config,actorE,port =>
+    collaborationCommands.acceptInvite(port,inviteToken)),{code:'DOMAIN_DATA_INVALID'});
+  assert.equal((await fixture.query('SELECT 1 FROM projed_core.project_members WHERE user_id=$1 AND project_id=$2',
+    [actorE.localUserId,'22222222-2222-4222-8222-222222222222'])).rowCount,0);
+  await replaceSender(actorB.localUserId);
+} finally {await fixture.end();}
 const acceptedInvite = await runActorTransaction(database, config, actorE, port => (
   collaborationCommands.acceptInvite(port, inviteToken)
 ));
@@ -516,9 +593,9 @@ const boardManagerBoard = await runActorTransaction(database, config, actorB, po
 await runActorTransaction(database, config, actorB, port => collaborationCommands.upsertBoardMember(
   port, 'ws-b', boardManagerBoard.id, actorA.localUserId, 'admin',
 ));
-assert.equal((await runActorTransaction(database, config, actorA, port => collaborationCommands.upsertBoardMember(
+await assert.rejects(runActorTransaction(database, config, actorA, port => collaborationCommands.upsertBoardMember(
   port, 'ws-b', boardManagerBoard.id, actorE.localUserId, 'viewer',
-))).userId, actorE.localUserId);
+)), {code:'ACCESS_DENIED'});
 await runActorTransaction(database, config, actorA, port => collaborationCommands.deleteBoard(
   port, 'ws-b', boardManagerBoard.id,
 ));

@@ -48,18 +48,18 @@ function source(revision:Revision) {
   assert.equal(git(dir,'status','--porcelain','--untracked-files=no'),'');
   const bytes=readFileSync(join(dir,profilePath));
   const profile=JSON.parse(bytes.toString()) as SourceProfile;
-  assert.equal(profile.migrations.length,revision==='checked'||revision==='receipt'?72:revision==='locking'?71:70);
+  assert.equal(profile.migrations.length,revision==='checked'?74:revision==='receipt'?72:revision==='locking'?71:70);
   const hashes=Object.fromEntries(profile.migrations.map(m=>[m.path,sha256(readFileSync(join(dir,m.path)))]));
   for(const [file,checksum] of Object.entries(config.binding.migrationSha256))assert.equal(hashes[file],checksum,file);
   if(profile.migrations.length>=71)assert.equal(hashes['db/migrations/0069_ai_admission_fence_v1.sql'],
     'e31457f7a1aa30bd525d4699fc77f703b0e98c66a49d13ddbf895f936420dfb3');
-  if(profile.migrations.length===72)assert.equal(hashes['db/migrations/0070_external_withdrawal_receipt_v1.sql'],
+  if(profile.migrations.length>=72)assert.equal(hashes['db/migrations/0070_external_withdrawal_receipt_v1.sql'],
     'bb11c5e0673bd69f12eefadc37d4c71017a98023e85ef30a11fc8fb79dbd04f7');
   const binding={...config.binding,profileSha256:sha256(bytes),migrationSha256:hashes};
   return {dir,binding,expected:profile.migrations.map(m=>({version:m.version,checksum:hashes[m.path]!}))};
 }
 
-async function open(revision:Revision,count:70|71|72,rejected=false) {
+async function open(revision:Revision,count:70|71|72|73|74,rejected=false) {
   const {dir,binding,expected}=source(revision);
   const module=(name:string)=>import(pathToFileURL(join(dir,'server',name+'.ts')).href);
   const {loadRuntimeConfig:load}=await module('config') as typeof import('../../server/config.js');
@@ -192,9 +192,14 @@ await candidate.list(oldToken,'persisted');
 await bridge.list(newToken,'persisted');
 await bridge.close();
 const checked=(await open('checked',71))!;
-await checked.list(before,'persisted');
+const rejectLegacy = async (app:App, token:string) => {
+  await app.call('invoke',{operation:'tasks.list',input:{workspaceId:'ws-a',boardId:'board-a'}},token,403);
+};
+await rejectLegacy(checked,before);
+const refreshed=await checked.enroll(pending);
+await checked.list(refreshed,'persisted');
 await checked.call('invoke-checked',{operation:'tasks.open.mine',input:{pageSize:1},
-  expectedDescriptorVersion:'projed.ai.2026-12-07.v7',expectedKind:'query'},newToken);
+  expectedDescriptorVersion:'projed.ai.2026-12-07.v7',expectedKind:'query'},await checked.enroll(first));
 await candidate.close();
 await checked.close();
 const rollback=(await open('bridge',71))!;
@@ -207,11 +212,12 @@ const back=await rollback.enroll();
 await rollback.call('connections/revoke',{connectionId:first.connectionId,connectionGeneration:1});
 await rollback.call('invoke',{operation:'tasks.open.mine',input:{}},newToken,401);
 const again=(await open('checked',71))!;
-await again.list(back,'persisted');
-await again.list(original,'persisted');
+await rejectLegacy(again,back);
+await rejectLegacy(again,original);
+await again.list(refreshed,'persisted');
 await again.enroll(first,401);
 await again.call('invoke',{operation:'tasks.open.mine',input:{}},newToken,401);
-assert.deepEqual(await again.call('invoke',command,before),saved);
+assert.deepEqual(await again.call('invoke',command,refreshed),saved);
 await overlap(again,rollback);
 await rollback.close();await again.close();
 markers.push('old-and-new-no-deadlock-in-both-orders','task-and-command-receipt-survive','private-board-denied','revocation-survives-reentry');
@@ -220,7 +226,7 @@ markers.push('old-and-new-no-deadlock-in-both-orders','task-and-command-receipt-
 const staged=(await open('receipt',71))!;
 await staged.list(before,'persisted');
 const live=await staged.enroll();
-const updated=source('checked');
+const updated=source('receipt');
 const expansion=join(dirname(config.bindingPath),'forward-72.json');
 writeFileSync(expansion,JSON.stringify(updated.binding),{flag:'wx'});
 for(let i=0;i<2;i++)execFileSync(process.execPath,['scripts/migrate-dev-139-s1.mjs'],{cwd:updated.dir,stdio:'inherit',
@@ -233,12 +239,35 @@ await open('locking',72,true);
 for(const revision of ['checked','receipt','checked'] as const){
   const current=(await open(revision,72))!;
   try {
-    await current.list(live,'persisted');
+    if(revision==='checked') await rejectLegacy(current,live);
+    else await current.list(live,'persisted');
+    await current.list(refreshed,'persisted');
     await current.list(await current.enroll(),'persisted');
-    assert.deepEqual(await current.call('invoke',command,before),saved);
+    assert.deepEqual(await current.call('invoke',command,refreshed),saved);
     await current.enroll(first,401);
     await current.call('invoke',{operation:'tasks.open.mine',input:{}},newToken,401);
   } finally {await current.close();}
 }
 markers.push('ledger-72-rollback-reentry-preserves-task-receipt-private-denial-and-revocation');
+// Only this privacy-aware build is a recovery target after 0071.
+const privacy=source('checked');
+const current72=(await open('checked',72))!;
+const retained=await current72.enroll();
+const privacyBinding=join(dirname(config.bindingPath),'forward-74.json');
+writeFileSync(privacyBinding,JSON.stringify(privacy.binding),{flag:'wx'});
+for(let i=0;i<2;i++)execFileSync(process.execPath,['scripts/migrate-dev-139-s1.mjs'],{cwd:privacy.dir,stdio:'inherit',
+  env:{...process.env,PROJED_RUNTIME_BINDING_FILE:privacyBinding,PROJED_SOURCE_PROFILE:profilePath}});
+await current72.ready();
+await current72.list(retained,'persisted');
+await current72.close();
+await open('receipt',74,true);
+const current74=(await open('checked',74))!;
+try {
+  await rejectLegacy(current74,live);
+  await current74.list(retained,'persisted');
+  await current74.list(await current74.enroll(),'persisted');
+  assert.deepEqual(await current74.call('invoke',command,refreshed),saved);
+  await current74.enroll(first,401);
+} finally {await current74.close();}
+markers.push('forward-74-retains-direct-access-denies-legacy-and-private-board');
 console.log(JSON.stringify({status:'PASS',checks:markers,recovery:{sources,locks,contention,receiptSha256:updated.binding.migrationSha256['db/migrations/0070_external_withdrawal_receipt_v1.sql'],forwardSha256:target.binding.migrationSha256['db/migrations/0069_ai_admission_fence_v1.sql']}}));

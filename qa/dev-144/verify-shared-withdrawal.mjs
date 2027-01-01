@@ -33,11 +33,13 @@ async function install({handle,connect}) {
     const sql=read(path)
     return {version,sql,checksum:hash(sql)}
   })
-  assert.equal(migrations.length,72)
-  assert.equal(migrations.at(-1).checksum,'bb11c5e0673bd69f12eefadc37d4c71017a98023e85ef30a11fc8fb79dbd04f7')
+  assert.equal(migrations.length,74)
+  assert.equal(migrations.at(-1).checksum,'0792b3b265046d0e75dddf851387a6279ca15cc3abac5eca0f36d56014fc9812')
+  assert.equal(migrations.at(-2).checksum,'7feacada9deb1ec0dedca5fab8bde4bf9823e47ea35ff4fdc1aac821f1c79cee')
+  assert.equal(migrations.at(-3).checksum,'bb11c5e0673bd69f12eefadc37d4c71017a98023e85ef30a11fc8fb79dbd04f7')
   await migrator.query("SELECT pg_advisory_lock(hashtextextended('projed:migration:dev139',0))")
   try {
-    for(const count of [71,72,72]) await applySourceMigrations(migrator,migrations.slice(0,count),'projed_owner_disposable')
+    for(const count of [71,72,72,73,73,74,74]) await applySourceMigrations(migrator,migrations.slice(0,count),'projed_owner_disposable')
   } finally {await migrator.query('SELECT pg_advisory_unlock_all()')}
   await admin.query(`REVOKE CREATE ON DATABASE ${db.db} FROM projed_owner_disposable`)
   await admin.query(read('qa/dev-139/s3/seed.sql'))

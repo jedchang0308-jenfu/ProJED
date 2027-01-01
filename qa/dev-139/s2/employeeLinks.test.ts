@@ -62,28 +62,29 @@ test('immutable employee kind does not substitute for central employment, and ex
  }
 });
 
-test('a personal App administrator retains both verified employee linkage and full App authority in one snapshot', async () => {
+test('administrator retains employment and explicit viewer membership only', async () => {
   const administration: ApplicationAdministratorGrant = { applicationId:'projed',roleCode:'application_system_admin',
     principalId:identity.principalId,employeeId:row.employee_id,grantId:'exact-app-grant',administrationVersion:'12',
     definitionVersion:PROJED_ADMINISTRATION_VERSION,profileId:PROJED_ADMINISTRATION_PROFILE,
     definitionSha256:PROJED_ADMINISTRATION_SHA256,expiresAtMs:Number.MAX_SAFE_INTEGER };
-  let primed=false,employeeReads=0;
+  let employeeReads=0;
   const database={query:async(sql:string,values?:unknown[])=>{
-    if(sql.includes('set_config')){assert.deepEqual(JSON.parse(values![0] as string).applicationAdministration,administration);primed=true;return {rows:[]};}
-    assert.equal(primed,true,'App authority is available before scope capture');
+    assert.ok(!sql.includes('set_config'));
     if(sql.includes('to_regprocedure'))return {rows:[{available:true}]};
     if(sql.includes('read_projed_employee_relationship_v1')){employeeReads++;assert.deepEqual(values,[identity.principalId,identity.googleSubject]);return {rows:[row]};}
     if(sql.includes('FROM projed_core.tenants')){assert.equal(values![1],true);return {rows:[{id:'workspace',role:'admin',capabilities:['read_workspace','create_board']}]};}
-    if(sql.includes('FROM projed_core.projects'))return {rows:[{id:'private-board',workspace_id:'workspace',owns_workspace:false,created_board:false,board_role:null,external_invite_id:null}]};
+    if(sql.includes('FROM projed_core.projects'))return {rows:[
+      {id:'private-board',workspace_id:'workspace',board_role:null,capabilities:['read_board']},
+      {id:'shared',workspace_id:'workspace',board_role:'viewer',capabilities:['read_board']},
+      {id:'revoked',workspace_id:'workspace',board_role:'member',capabilities:['read_board'],external_revoked_at:new Date()},
+    ]};
     throw Error('Unexpected permission capture query');
   }} as unknown as PoolClient;
   const snapshot=await captureSessionPermissions(database,{...identity,principalKind:'personal'},administration);
-  assert.deepEqual(snapshot.applicationAdministration,administration);
+  assert.equal(snapshot.applicationAdministration?.grantId,administration.grantId);
   assert.deepEqual(snapshot.employeeLink,{...identity,employeeId:row.employee_id,revision:'2'});
-  const board=snapshot.boards['private-board'];assert.ok(board);
-  assert.equal(board.role,'admin');
-  assert.ok(board.capabilities.includes('edit_task'));
-  assert.ok(board.capabilities.includes('configure_permissions'));
+  assert.equal(snapshot.boardAccessPolicy,2);
+  assert.deepEqual(snapshot.boards,{shared:{role:'viewer',workspaceId:'workspace',inheritedRole:null,capabilities:['read_board']}});
   assert.equal(employeeReads,1);
 });
 

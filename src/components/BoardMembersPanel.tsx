@@ -1,4 +1,5 @@
 import React from 'react';
+import { BoardHandoff } from './BoardHandoff';
 import {
   Check,
   Clock,
@@ -532,6 +533,8 @@ const ScopedBoardShareDialog: React.FC<BoardShareDialogProps> = ({ open, onOpenC
                 onClick={() => handleRevokeInvite(invite)}>重試撤回資格</button>
             </div>
           ))}
+          {dataBackend==='http' && currentAccess?.boardRole==='owner' && canManageBoardMembers && activeWorkspaceId && activeBoardId &&
+            <BoardHandoff workspaceId={activeWorkspaceId} boardId={activeBoardId} members={boardMembers}/>}
           <div className="mt-5 border-b border-slate-200">
             <div className="flex gap-4">
               <button
@@ -632,7 +635,7 @@ const MemberRows: React.FC<{
               aria-label={`${getMemberLabel(member)} 的看板角色`}
               title={!canManage ? '你沒有管理看板成員的權限。' : isOwner ? '擁有者角色不可在此變更。' : undefined}
             >
-              {ROLE_OPTIONS.map(role => (
+              {(isOwner ? ROLE_OPTIONS : INVITE_ROLE_OPTIONS).map(role => (
                 <option key={role} value={role}>{ROLE_LABELS[role]}</option>
               ))}
             </select>
@@ -844,6 +847,9 @@ export const BoardMembersPanel: React.FC<BoardMembersPanelProps> = () => {
             onRoleChange={handleRoleChange}
             onRemove={handleRemove}
           />
+          {dataBackend==='http' && currentBoardAccess?.boardRole==='owner' && canManageBoardMembers && activeWorkspaceId &&
+            <BoardHandoff key={JSON.stringify([activeWorkspaceId,activeBoardId,currentBoardAccess])}
+              workspaceId={activeWorkspaceId} boardId={activeBoardId} members={boardMembers}/>}
         </div>
 
         <div>

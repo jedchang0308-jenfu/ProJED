@@ -109,8 +109,7 @@ export class CollaborationReadRepository {
   }
 
   async listResourceRevisions(port: ActorQueryPort): Promise<DomainResourceRevision[]> {
-    // Only an ordinary App Session has an exhaustive set of board IDs. Global
-    // administrators and snapshot-free disposable actors use the full RLS read.
+    // All bound sessions use the same board scope.
     const scope = await port.query<{ workspaces: string[]; boards: string[] }>(`
       WITH snapshot AS MATERIALIZED (
         SELECT nullif(current_setting('projed.session_permissions', true), '')::jsonb AS permissions
@@ -118,7 +117,7 @@ export class CollaborationReadRepository {
       SELECT ARRAY(SELECT jsonb_array_elements_text(permissions->'visibleWorkspaces')) AS workspaces,
              ARRAY(SELECT jsonb_object_keys(permissions->'boards')) AS boards
         FROM snapshot
-       WHERE permissions IS NOT NULL AND NOT projed_core.actor_is_application_admin_v1()
+       WHERE permissions IS NOT NULL
     `);
     const visible = scope.rows[0];
     const result = await port.query<{

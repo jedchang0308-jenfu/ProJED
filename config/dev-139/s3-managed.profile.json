@@ -316,6 +316,14 @@
     {
       "version": "0070_external_withdrawal_receipt_v1",
       "path": "db/migrations/0070_external_withdrawal_receipt_v1.sql"
+    },
+    {
+      "version": "0071_direct_board_authority_v1",
+      "path": "db/migrations/0071_direct_board_authority_v1.sql"
+    },
+    {
+      "version": "0072_board_ownership_transfer_v1",
+      "path": "db/migrations/0072_board_ownership_transfer_v1.sql"
     }
   ],
   "objectAllowlist": [
@@ -516,6 +524,12 @@
     "projed_core.accepted_invite_revision_v1",
     "projed_core.revocable_resource_sessions_v1",
     "projed_core.prunable_sessions_v1",
+    "projed_core.invitation_owner_proof_v1",
+    "projed_core.board_handoffs",
+    "projed_core.board_handoffs_pending",
+    "projed_core.board_handoffs_inbox",
+    "projed_core.decide_board_handoff_v1",
+    "projed_core.require_inviting_owner_v1",
     "projed_core.prune_deleted_board_v1",
     "projed_core.guard_invite_rotation_v1",
     "projed_core.revoke_reduced_permissions_v1",

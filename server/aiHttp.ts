@@ -45,7 +45,6 @@ const capabilityFor = (name: string) => ({
 } as Record<string,string>)[name] ?? 'edit_task';
 
 async function authorizeReplay(port: ActorQueryPort, name: string, input: Record<string,unknown>,receiptResult?:unknown) {
-  if((await port.query('SELECT projed_core.actor_is_application_admin_v1() AS allowed')).rows[0]?.allowed===true)return;
   if(name.startsWith('calendar.')||name.startsWith('session.profile.')||name==='preferences.layout.update')return;
   if(name.startsWith('preferences.filters.')){await readTaskFilter(port,text(input.boardId));return;}
   // Empty destructive receipts disclose only this Principal's already submitted
@@ -220,7 +219,6 @@ export function createAiHttpDispatcher(config: RuntimeConfig,database: RuntimeDa
         const visibleForActor = await transact(async port => {
           const rows=await port.query("SELECT current_setting('projed.session_permissions')::jsonb AS permissions");
           const permissions=object(rows.rows[0]?.permissions);
-          const all=Boolean(permissions.applicationAdministration);
           const caps=new Set(Object.values(object(permissions.boards)).flatMap(scope=>object(scope).capabilities as string[]));
           const workspaceCaps=new Set(Object.values(object(permissions.workspaces)).flatMap(scope=>object(scope).capabilities as string[]));
           const visible=new Set(Object.keys(queries));
@@ -229,7 +227,7 @@ export function createAiHttpDispatcher(config: RuntimeConfig,database: RuntimeDa
               ||name.startsWith('calendar.')||name.startsWith('session.profile.')||name==='preferences.layout.update';
             const workspaceCapability=name==='boards.create'?'create_board':name==='workspaces.delete'?'delete_workspace'
               :name==='workspaces.update'?'manage_workspace_settings':name.startsWith('tags.')?'write_tags':null;
-            if(all||own||(workspaceCapability?workspaceCaps.has(workspaceCapability):caps.has(capabilityFor(name)))
+            if(own||(workspaceCapability?workspaceCaps.has(workspaceCapability):caps.has(capabilityFor(name)))
               ||['activity.create','audit.create'].includes(name)&&workspaceCaps.has(name==='activity.create'?'read_activity':'write_audit')
               ||name==='backup.import'&&workspaceCaps.has('create_board'))visible.add(name);
           }
