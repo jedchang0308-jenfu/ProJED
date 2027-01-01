@@ -303,13 +303,14 @@ try{
    port=>revisions.listResourceRevisions(port),{readOnly:true});
  assert.equal(personalAdmin.identity.principalKind,'personal');assert.equal(personalAdmin.identity.employeeId,null);
  const adminSnapshot=(await admin.query('SELECT permission_snapshot FROM projed_core.app_sessions WHERE token_hash=$1',[personalAdmin.tokenHash])).rows[0].permission_snapshot;
- assert.equal(adminSnapshot.applicationAdministration.principalId,personalAdmin.identity.principalId);
- assert.equal(adminSnapshot.applicationAdministration.employeeId,'published-employee-a');
+ assert.equal(adminSnapshot.boardAccessPolicy,2);
+ assert.ok(adminSnapshot.applicationAdministration.grantId);
+ assert.equal(adminSnapshot.applicationAdministration.roleCode,undefined);
  await runActorTransaction(database,config,actor(personalAdmin),async port=>{
-  assert.equal((await port.query('SELECT projed_core.actor_is_application_admin_v1() allowed')).rows[0]!.allowed,true);
- });checks.push('personal-v4-explicit-appadmin-native-snapshot-without-identity-relink');
+  assert.equal((await port.query('SELECT projed_core.actor_is_application_admin_v1() allowed')).rows[0]!.allowed,false);
+ });checks.push('personal-v4-appadmin-continuity-without-private-board-grant');
  const adminRevisions=await readRevisions(personalAdmin);
- assert.ok(adminRevisions.some(row=>row.workspaceId==='ws-b' && row.boardId==='board-private'));
+ assert.ok(adminRevisions.every(row=>row.boardId!=='board-private'));
  await admin.query('BEGIN');try{
   await admin.query("UPDATE orgmaster_contract.projed_administration_fixture_v1 SET status='revoked' WHERE principal_id=$1",[personalAdmin.identity.principalId]);
   await admin.query('SET LOCAL ROLE projed_owner_disposable');
@@ -323,6 +324,7 @@ try{
  const ordinarySnapshot=(await admin.query('SELECT permission_snapshot FROM projed_core.app_sessions WHERE token_hash=$1',[personalOrdinary.tokenHash])).rows[0].permission_snapshot;
  assert.equal(ordinarySnapshot.applicationAdministration,undefined);
  const ordinaryRevisions=await readRevisions(personalOrdinary);
+ assert.deepEqual(adminRevisions,ordinaryRevisions);
  assert.ok(ordinaryRevisions.every(row=>row.boardId!=='board-private'));
  const quickOrdinary=await enroll('quick',true,false,administratorStore);
  assert.deepEqual(await readRevisions(quickOrdinary),ordinaryRevisions);
