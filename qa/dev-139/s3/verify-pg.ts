@@ -160,6 +160,46 @@ async function runIndependent(name:string,verify:()=>Promise<void>):Promise<void
     console.error(error);
   }
 }
+await runIndependent('board-ownership-handoff',async()=>{
+  const board=await runActorTransaction(database,config,actorB,port=>collaborationCommands.createBoard(port,'ws-b',{title:'Ownership transfer'}));
+  const run=(actor:ServerActorV1,action:string,fields:Record<string,unknown>)=>
+    runActorTransaction(database,config,actor,port=>collaborationCommands.handoff(port,{action,...fields}));
+  const base={workspaceId:'ws-b',boardId:board.id};
+  const offer={...base,recipientId:actorA.localUserId,keepAccess:true};
+  const members=(actor:ServerActorV1)=>runActorTransaction(database,config,actor,port=>repository.listBoardMembers(port,'ws-b',board.id));
+  const add=()=>runActorTransaction(database,config,actorB,port=>collaborationCommands.upsertBoardMember(port,'ws-b',board.id,actorA.localUserId,'viewer'));
+  await assert.rejects(run(actorB,'offer',offer));
+  await add();
+  await assert.rejects(run(actorA,'offer',{...offer,recipientId:actorB.localUserId}));
+  const first=await run(actorB,'offer',offer);
+  assert.ok(first?.id);
+  await assert.rejects(run(actorB,'offer',offer));
+  await assert.rejects(run(actorB,'accept',{id:first.id}));
+  await assert.rejects(run(actorC,'accept',{id:first.id}));
+  await assert.rejects(run(actorA,'cancel',{id:first.id}));
+  assert.equal((await members(actorB)).find(m=>m.role==='owner')?.userId,actorB.localUserId);
+  await run(actorB,'cancel',{id:first.id});
+  await assert.rejects(run(actorA,'accept',{id:first.id}));
+  const declined=await run(actorB,'offer',offer);
+  await run(actorA,'decline',{id:declined!.id});
+  const removed=await run(actorB,'offer',offer);
+  await runActorTransaction(database,config,actorB,port=>collaborationCommands.removeBoardMember(port,'ws-b',board.id,actorA.localUserId));
+  await add();
+  await assert.rejects(run(actorA,'accept',{id:removed!.id}));
+  const final=await run(actorB,'offer',offer);
+  const inbox=await runActorTransaction(database,config,actorA,port=>collaborationCommands.receivedHandoffs(port));
+  assert.ok(inbox.some(item=>item.id===final!.id));
+  await run(actorA,'accept',{id:final!.id});
+  await assert.rejects(run(actorA,'accept',{id:final!.id}));
+  const retained=await members(actorA);
+  assert.equal(retained.find(m=>m.userId===actorB.localUserId)?.role,'member');
+  assert.equal(retained.find(m=>m.userId===actorA.localUserId)?.role,'owner');
+  const back=await run(actorA,'offer',{...base,recipientId:actorB.localUserId,keepAccess:false});
+  await run(actorB,'accept',{id:back!.id});
+  await assert.rejects(members(actorA));
+  assert.deepEqual((await members(actorB)).map(m=>m.role),['owner']);
+  await runActorTransaction(database,config,actorB,port=>collaborationCommands.deleteBoard(port,'ws-b',board.id));
+});
 await runIndependent('actor-serialization',()=>verifyActorSerializationPostgres(database,config,actorA,actorB));
 await runIndependent('production-sized-read-burst',()=>verifyReadBurstPostgres(database,config,actorB,actorA));
 await runIndependent('task-order-notes',()=>verifyTaskOrderNotesPostgres(config,actorB,actorA,actorD));

@@ -197,6 +197,33 @@ export async function verifyBoundBoardTransferPostgres(config: RuntimeConfig): P
           (error: unknown) => error instanceof HttpApiError && error.status === 404 && error.code === 'RESOURCE_NOT_FOUND');
       });
 
+      await observe('owner-handoff-fences-previous-login-and-grants-fresh-recipient', async () => {
+        const sender = await newSession();
+        actors.set('fixture-bound-transfer=sender',sender);
+        const senderClient = clientFor(sender,'fixture-bound-transfer=sender');
+        const create = createHttpCollaborationAdapter(senderClient);
+        const shared = await create.createBoard(source.id,'Handoff via inbox');
+        await create.upsertBoardMember(source.id,shared.id,memberUserId,'viewer');
+        const receiver = await newSession('employeeCollaborator');
+        actors.set('fixture-bound-transfer=receiver',receiver);
+        const receiverClient = clientFor(receiver,'fixture-bound-transfer=receiver');
+        const offer = await senderClient.request<{data:{id:string}}>('/api/v1/board-handoffs',{
+          method:'POST',body:{action:'offer',workspaceId:source.id,boardId:shared.id,recipientId:memberUserId,keepAccess:false}
+        });
+        const inbox = await receiverClient.request<{handoffs:{id:string}[]}>('/api/v1/invites:inbox',{method:'POST',body:{}});
+        assert.ok(inbox.handoffs.some(row=>row.id===offer.data.id));
+        const decision = await receiverClient.request<{data:{status:string}}>('/api/v1/board-handoffs',{
+          method:'POST',body:{action:'accept',id:offer.data.id}
+        });
+        assert.equal(decision.data.status,'accepted');
+        await assert.rejects(createHttpDomainReadAdapter(senderClient).listTasks(source.id,shared.id),
+          (error:unknown)=>error instanceof HttpApiError && [401,403,404].includes(error.status));
+        assert.equal(await boundGrant(await newSession(),shared.id),null);
+        assert.equal((await boundGrant(await newSession('employeeCollaborator'),shared.id)).role,'owner');
+        const history=await admin.query('SELECT status,keep_access,decided_at IS NOT NULL AS decided FROM projed_core.board_handoffs WHERE id=$1',[offer.data.id]);
+        assert.deepEqual(history.rows,[{status:'accepted',keep_access:false,decided:true}]);
+      });
+
       await observe('workspace-owner-without-direct-membership-cannot-transfer', async () => {
         // The preceding member-initiated move correctly revoked the earlier
         // owner's separate Session. Fixture creation must use a fresh login.

@@ -48,7 +48,7 @@ function source(revision:Revision) {
   assert.equal(git(dir,'status','--porcelain','--untracked-files=no'),'');
   const bytes=readFileSync(join(dir,profilePath));
   const profile=JSON.parse(bytes.toString()) as SourceProfile;
-  assert.equal(profile.migrations.length,revision==='checked'?73:revision==='receipt'?72:revision==='locking'?71:70);
+  assert.equal(profile.migrations.length,revision==='checked'?74:revision==='receipt'?72:revision==='locking'?71:70);
   const hashes=Object.fromEntries(profile.migrations.map(m=>[m.path,sha256(readFileSync(join(dir,m.path)))]));
   for(const [file,checksum] of Object.entries(config.binding.migrationSha256))assert.equal(hashes[file],checksum,file);
   if(profile.migrations.length>=71)assert.equal(hashes['db/migrations/0069_ai_admission_fence_v1.sql'],
@@ -59,7 +59,7 @@ function source(revision:Revision) {
   return {dir,binding,expected:profile.migrations.map(m=>({version:m.version,checksum:hashes[m.path]!}))};
 }
 
-async function open(revision:Revision,count:70|71|72|73,rejected=false) {
+async function open(revision:Revision,count:70|71|72|73|74,rejected=false) {
   const {dir,binding,expected}=source(revision);
   const module=(name:string)=>import(pathToFileURL(join(dir,'server',name+'.ts')).href);
   const {loadRuntimeConfig:load}=await module('config') as typeof import('../../server/config.js');
@@ -253,21 +253,21 @@ markers.push('ledger-72-rollback-reentry-preserves-task-receipt-private-denial-a
 const privacy=source('checked');
 const current72=(await open('checked',72))!;
 const retained=await current72.enroll();
-const privacyBinding=join(dirname(config.bindingPath),'forward-73.json');
+const privacyBinding=join(dirname(config.bindingPath),'forward-74.json');
 writeFileSync(privacyBinding,JSON.stringify(privacy.binding),{flag:'wx'});
 for(let i=0;i<2;i++)execFileSync(process.execPath,['scripts/migrate-dev-139-s1.mjs'],{cwd:privacy.dir,stdio:'inherit',
   env:{...process.env,PROJED_RUNTIME_BINDING_FILE:privacyBinding,PROJED_SOURCE_PROFILE:profilePath}});
 await current72.ready();
 await current72.list(retained,'persisted');
 await current72.close();
-await open('receipt',73,true);
-const current73=(await open('checked',73))!;
+await open('receipt',74,true);
+const current74=(await open('checked',74))!;
 try {
-  await rejectLegacy(current73,live);
-  await current73.list(retained,'persisted');
-  await current73.list(await current73.enroll(),'persisted');
-  assert.deepEqual(await current73.call('invoke',command,refreshed),saved);
-  await current73.enroll(first,401);
-} finally {await current73.close();}
-markers.push('forward-73-retains-direct-access-denies-legacy-and-private-board');
+  await rejectLegacy(current74,live);
+  await current74.list(retained,'persisted');
+  await current74.list(await current74.enroll(),'persisted');
+  assert.deepEqual(await current74.call('invoke',command,refreshed),saved);
+  await current74.enroll(first,401);
+} finally {await current74.close();}
+markers.push('forward-74-retains-direct-access-denies-legacy-and-private-board');
 console.log(JSON.stringify({status:'PASS',checks:markers,recovery:{sources,locks,contention,receiptSha256:updated.binding.migrationSha256['db/migrations/0070_external_withdrawal_receipt_v1.sql'],forwardSha256:target.binding.migrationSha256['db/migrations/0069_ai_admission_fence_v1.sql']}}));

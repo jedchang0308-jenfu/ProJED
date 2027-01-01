@@ -27,6 +27,7 @@ export interface CollaborationWriteHttpResult {
 }
 
 type Operation =
+  | { kind:'handoff' }
   | { kind: 'workspace-create' }
   | { kind: 'workspace-update' | 'workspace-delete' | 'board-create'; workspaceRef: string }
   | { kind: 'board-update' | 'board-delete' | 'permissions-update' | 'invite-create'; workspaceRef: string; boardRef: string }
@@ -56,6 +57,7 @@ function operationFor(rawUrl: string | undefined, method: string | undefined): O
   if (!rawUrl || rawUrl.length > 8 * 1024 || rawUrl.includes('?') || rawUrl.includes('#') || rawUrl.includes('\\')) return null;
   if (rawUrl === '/api/v1/workspaces' && method === 'POST') return { kind: 'workspace-create' };
   if (method === 'POST') {
+    if (rawUrl === '/api/v1/board-handoffs') return {kind:'handoff'};
     if (rawUrl === '/api/v1/invites:letter') return { kind: 'invite-letter' };
     if (rawUrl === '/api/v1/invites:inbox') return { kind: 'inbox' };
     if (rawUrl === '/api/v1/invites:join') return { kind: 'inbox-accept' };
@@ -182,6 +184,7 @@ export function createCollaborationWriteHttpDispatcher(
           await publishExternal({ action: 'bind', requestId: invite.requestId, principalId: actor.principalId, googleSubject: actor.googleSubject });
         }
       }
+      let handoffs: unknown;
       let withdrawals: string[] = [];
       let notification: Parameters<ExternalInvitationPublisher>[0] | undefined;
       const data = await runActorTransaction(database, config, actor, async (port) => {
@@ -241,7 +244,10 @@ export function createCollaborationWriteHttpDispatcher(
               notification = { action: 'withdraw', requestId: operation.itemRef };
             }
             return null;
-          case 'inbox': return repository.inbox(port, actor);
+          case 'handoff': return repository.handoff(port,body);
+          case 'inbox':
+            handoffs = await repository.receivedHandoffs(port);
+            return repository.inbox(port, actor);
           case 'inbox-decline':
             if (await repository.decline(port, id!)) notification = {action:'withdraw', requestId:id!};
             return null;
@@ -275,7 +281,7 @@ export function createCollaborationWriteHttpDispatcher(
         }
       }
       const created = operation.kind === 'workspace-create' || operation.kind === 'board-create' || operation.kind === 'invite-create';
-      return { matched: true, status: created ? 201 : 200, body: { data: data ?? null } };
+      return { matched: true, status: created ? 201 : 200, body: { data: data ?? null, ...(handoffs ? {handoffs} : {}) } };
     } catch (error) {
       return errorResult(error, requestId);
     }

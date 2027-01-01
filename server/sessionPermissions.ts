@@ -48,13 +48,12 @@ export async function captureSessionPermissions(client: PoolClient, identity: Pi
 
   const boardRows = await client.query<{
     id: string; workspace_id: string; board_role: string | null;
-    capabilities: string[]; owns_workspace: boolean; created_board: boolean; external_invite_id: string | null;
+    capabilities: string[]; owns_workspace: boolean; external_invite_id: string | null;
     approved_role: string | null; direct_capabilities: string[] | null; approved_capabilities: string[] | null;
     external_revoked_at: Date | null;
   }>(`
     SELECT board.id::text, board.tenant_id::text AS workspace_id, direct.role AS board_role,
            tenant.owner_id=actor.id AS owns_workspace,
-           board.created_by=actor.id AS created_board,
            invite.id::text AS external_invite_id, invite.default_role AS approved_role,invite.external_access_revoked_at AS external_revoked_at,
            direct_matrix.capabilities AS direct_capabilities, invite_matrix.capabilities AS approved_capabilities,
            ARRAY(
@@ -102,7 +101,7 @@ export async function captureSessionPermissions(client: PoolClient, identity: Pi
   }
   for (const row of boardRows.rows) {
     if (!row.board_role || !row.capabilities.includes('read_board')) continue;
-    const ownsBoard = row.board_role === 'owner' && row.created_board;
+    const ownsBoard = row.board_role === 'owner';
     if (row.external_revoked_at) continue;
     if (!row.owns_workspace && (row.external_invite_id || !employeeAccess && !ownsBoard)) {
       if (!row.external_invite_id || !row.approved_role) continue;
