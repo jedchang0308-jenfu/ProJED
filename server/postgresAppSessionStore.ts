@@ -347,7 +347,8 @@ export class PostgresAppSessionStore implements AppSessionStore {
   async readSession(tokenHash: string): Promise<StoredAppSession | null> {
     return this.#transaction(null,tokenHash,true,async client => {
       const result = await client.query(`SELECT ${SESSION_COLUMNS} FROM projed_core.app_sessions WHERE token_hash=$1
-        AND permission_snapshot IS NOT NULL`,[tokenHash]);
+        AND permission_snapshot IS NOT NULL
+        AND permission_snapshot->>'boardAccessPolicy'='2'`,[tokenHash]);
       if (result.rows.length > 1) unavailable();
       if(!result.rows[0])return null;
       const stored=session(result.rows[0], this.#now());

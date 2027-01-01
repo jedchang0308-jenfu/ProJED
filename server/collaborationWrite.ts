@@ -274,20 +274,7 @@ export class CollaborationWriteRepository {
     const workspace = await resolveWorkspace(port, workspaceRef);
     await assertWorkspaceCapability(port, workspace.id, 'create_board');
     const profile = await currentProfile(port);
-    const membership = await port.query<{ role: CollaborationRole }>(`
-      SELECT CASE WHEN projed_core.actor_is_application_admin_v1()
-        THEN COALESCE((SELECT role FROM projed_core.tenant_members
-          WHERE tenant_id=$1::uuid AND user_id=$2::uuid AND status='active'),'admin')
-        WHEN nullif(current_setting('projed.session_permissions',true),'') IS NOT NULL
-        THEN current_setting('projed.session_permissions')::jsonb->'workspaces'->($1::uuid)::text->>'role'
-        ELSE (SELECT role FROM projed_core.tenant_members
-               WHERE tenant_id=$1::uuid AND user_id=$2::uuid AND status='active')
-      END AS role
-    `, [workspace.id, profile.id]);
-    const creatorRole = membership.rows[0]?.role;
-    if (!creatorRole || !COLLABORATION_ROLES.includes(creatorRole)) {
-      throw new KernelError('ACCESS_DENIED', 'Actor is not authorized', 403);
-    }
+    const creatorRole: CollaborationRole = 'owner';
     const id = randomUUID();
     const boardTitle = input.title === undefined ? '未命名看板' : title(input.title, 'board title');
     await port.query(`
@@ -504,13 +491,10 @@ export class CollaborationWriteRepository {
     if (input.external) {
       const owner = await port.query(`
         WITH bound AS (SELECT nullif(current_setting('projed.session_permissions',true),'')::jsonb AS permissions)
-        SELECT 1 FROM bound WHERE projed_core.actor_is_application_admin_v1() OR CASE WHEN permissions IS NOT NULL
-          THEN permissions->'workspaces'->($1::uuid)::text->>'role'='owner'
-            OR (permissions->'boards'->($2::uuid)::text->>'role'='owner'
-              AND NOT ((permissions->'boards'->($2::uuid)::text) ? 'approvedRole'))
-          ELSE EXISTS (SELECT 1 FROM projed_core.tenants
-            WHERE id=$1::uuid AND owner_id=projed_core.current_actor_user_id_v1())
-            OR EXISTS (SELECT 1 FROM projed_core.project_members WHERE tenant_id=$1::uuid
+        SELECT 1 FROM bound WHERE CASE WHEN permissions IS NOT NULL
+          THEN permissions->'boards'->($2::uuid)::text->>'role'='owner'
+            AND NOT ((permissions->'boards'->($2::uuid)::text) ? 'approvedRole')
+          ELSE EXISTS (SELECT 1 FROM projed_core.project_members WHERE tenant_id=$1::uuid
               AND project_id=$2::uuid AND user_id=projed_core.current_actor_user_id_v1() AND role='owner') END
       `, [board.tenantId, board.id]);
       if (!owner.rows.length) throw new KernelError('ACCESS_DENIED', 'External invitations require the resource owner', 403);
@@ -934,12 +918,6 @@ export class CollaborationWriteRepository {
       SELECT user_id::text,role, member_email, member_display_name
         FROM projed_core.tenant_members
        WHERE tenant_id = $1::uuid AND user_id = $2::uuid AND status = 'active' AND role IN ('owner','admin')
-      UNION ALL SELECT member.user_id::text,member.role,member.member_email,member.member_display_name
-        FROM projed_core.tenants tenant JOIN projed_core.tenant_members member
-          ON member.tenant_id=tenant.id AND member.user_id=tenant.owner_id AND member.status='active'
-        WHERE tenant.id=$1::uuid AND projed_core.actor_is_application_admin_v1()
-          AND NOT EXISTS(SELECT 1 FROM projed_core.tenant_members WHERE tenant_id=$1::uuid AND user_id=$2::uuid
-            AND status='active' AND role IN ('owner','admin'))
     `, [target.id, profile.id]);
     if (targetMembership.rows.length !== 1 || !['owner', 'admin'].includes(targetMembership.rows[0]!.role)) {
       throw new KernelError('ACCESS_DENIED', 'Actor is not authorized', 403);
@@ -1058,23 +1036,13 @@ export class CollaborationWriteRepository {
        WHERE tenant_id = $1::uuid AND project_id = $2::uuid
     `, [target.id, board.id, target.legacyWorkspaceId]);
 
-    const managers = await port.query(`
+    // A workspace move must not silently grant the target administrator membership.
+    const owner = await port.query(`
       SELECT 1 FROM projed_core.project_members
-       WHERE tenant_id = $1::uuid AND project_id = $2::uuid AND role IN ('owner', 'admin', 'project_manager')
+       WHERE tenant_id=$1::uuid AND project_id=$2::uuid AND role='owner'
        LIMIT 1
     `, [target.id, board.id]);
-    if (managers.rows.length === 0) {
-      const member = targetMembership.rows[0]!;
-      await port.query(`
-        INSERT INTO projed_core.project_members(
-          tenant_id, project_id, user_id, role, member_email, member_display_name
-        ) VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6)
-        ON CONFLICT (project_id, user_id) DO UPDATE
-          SET member_email = EXCLUDED.member_email, member_display_name = EXCLUDED.member_display_name,
-              role = EXCLUDED.role,
-              updated_at = now()
-      `, [target.id, board.id, member.user_id, member.role, member.member_email, member.member_display_name]);
-    }
+    if (!owner.rows.length) throw new KernelError('ACCESS_DENIED', 'Transfer must retain the board owner', 403);
     await port.query(`
       INSERT INTO projed_core.actor_scope_access(local_user_id, tenant_id, project_id, active, scope_revision)
       VALUES ($1::uuid, $2::uuid, $3::uuid, true, 1)

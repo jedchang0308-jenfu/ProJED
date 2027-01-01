@@ -20,6 +20,8 @@ async function captureLegacyOwnedCalendarPermissions(client: PoolClient) {
     SELECT board.id::text,board.tenant_id::text,
       projed_core.actor_has_board_capability_v1(board.tenant_id,board.id,'manage_board_members') AS can_manage
     FROM projed_core.projects board JOIN projed_core.tenants tenant ON tenant.id=board.tenant_id
+    JOIN projed_core.project_members direct ON direct.project_id=board.id AND direct.tenant_id=board.tenant_id
+      AND direct.user_id=projed_core.current_actor_user_id_v1() AND direct.role='owner'
     WHERE tenant.owner_id=projed_core.current_actor_user_id_v1()
       AND projed_core.actor_has_board_capability_v1(board.tenant_id,board.id,'read_board')
   `);

@@ -516,9 +516,9 @@ const boardManagerBoard = await runActorTransaction(database, config, actorB, po
 await runActorTransaction(database, config, actorB, port => collaborationCommands.upsertBoardMember(
   port, 'ws-b', boardManagerBoard.id, actorA.localUserId, 'admin',
 ));
-assert.equal((await runActorTransaction(database, config, actorA, port => collaborationCommands.upsertBoardMember(
+await assert.rejects(runActorTransaction(database, config, actorA, port => collaborationCommands.upsertBoardMember(
   port, 'ws-b', boardManagerBoard.id, actorE.localUserId, 'viewer',
-))).userId, actorE.localUserId);
+)), {code:'ACCESS_DENIED'});
 await runActorTransaction(database, config, actorA, port => collaborationCommands.deleteBoard(
   port, 'ws-b', boardManagerBoard.id,
 ));

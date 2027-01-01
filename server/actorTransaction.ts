@@ -142,7 +142,11 @@ export async function runActorTransaction<T>(
     }
     const result = await guardedClientQuery<{ allowed: boolean }>(`
       WITH authz AS (
-        SELECT CASE $3::text
+        SELECT ($3::text NOT IN ('manage-members','configure-permissions') OR EXISTS (
+          SELECT 1 FROM projed_core.project_members
+          WHERE tenant_id=$1::uuid AND project_id=$2::uuid
+            AND user_id=projed_core.current_actor_user_id_v1() AND role='owner'
+        )) AND CASE $3::text
           WHEN 'bootstrap' THEN projed_core.actor_has_workspace_capability_v1($1::uuid, 'create_board')
           WHEN 'edit-settings' THEN projed_core.actor_has_board_capability_v1($1::uuid, $2::uuid, 'edit_board_settings')
           WHEN 'manage-members' THEN projed_core.actor_has_board_capability_v1($1::uuid, $2::uuid, 'manage_board_members')
@@ -440,6 +444,8 @@ export async function runActorTransaction<T>(
              $7::boolean AND session_version=3 AND local_session_policy='local-unbounded'
              AND local_session_mode=$8::text))
            AND permission_snapshot IS NOT NULL
+           AND permission_snapshot->>'boardAccessPolicy'='2'
+           AND (permission_snapshot->'applicationAdministration' ? 'roleCode') IS NOT TRUE
            AND CASE
              WHEN permission_snapshot #> '{employeeLink,validUntilMs}' IS NULL THEN true
              WHEN jsonb_typeof(permission_snapshot #> '{employeeLink,validUntilMs}')='number'

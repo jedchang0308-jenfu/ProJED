@@ -65,7 +65,7 @@ test('old definitions, disabled and expired grants fail closed',() => {
   assert.throws(() => validateApplicationAdministrator(grant(),{...identity,employeeId:null}));
 });
 
-test('effective full access stays bound to the principal before any row policy runs',async () => {
+test('administrator identity remains bound without conferring private board access',async () => {
   const admin=validateApplicationAdministrator(grant(),identity);
   const actor={principalId:identity.principalId,principalKind:'employee' as const,googleSubject:'verified'};
   let calls=0;
@@ -75,5 +75,8 @@ test('effective full access stays bound to the principal before any row policy r
   }
   assert.equal(calls,0);
   const full=await captureSessionPermissions(client,actor,admin,'local');
-  assert.deepEqual(full.applicationAdministration,admin);
+  assert.equal(full.applicationAdministration?.grantId,admin.grantId);
+  assert.equal(full.applicationAdministration?.expiresAtMs,admin.expiresAtMs);
+  assert.ok(!('roleCode' in full.applicationAdministration!));
+  assert.deepEqual(full.boards,{});
 });
