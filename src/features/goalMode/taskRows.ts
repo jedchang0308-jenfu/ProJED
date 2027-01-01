@@ -24,12 +24,13 @@ export function buildGoalTaskRows({
   const visited = new Set<string>();
   const referencesByParent = new Map<string | null, TaskTrackingReference[]>();
   if (references.length) {
-    const tasksById = new Map(Object.values(nodes).map(task => [task.id, task]));
-    const isVisible = createTaskVisibilityCheck(tasksById);
+    let isVisible: ReturnType<typeof createTaskVisibilityCheck> | undefined;
     for (const reference of references) {
       if (reference.boardId !== boardId || reference.removedAt || !visibleTaskIds.has(reference.taskId)) continue;
       const task = nodes[reference.taskId];
-      if (!task || !isVisible(task)) continue;
+      if (!task) continue;
+      isVisible ??= createTaskVisibilityCheck(new Map(Object.values(nodes).map(node => [node.id, node])));
+      if (!isVisible(task)) continue;
       const group = referencesByParent.get(reference.parentPlacementId) ?? [];
       group.push(reference);
       referencesByParent.set(reference.parentPlacementId, group);

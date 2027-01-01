@@ -9,7 +9,6 @@ import {
 type HumanDraftEvidence = {
   text: string;
   fingerprint: string;
-  placement: 'task' | 'other';
 };
 
 const normalizeText = (value: string) =>
@@ -24,9 +23,7 @@ const normalizeFingerprint = (value: string) =>
     TASK_MENTION_PATTERN.lastIndex = 0;
     return normalizeText(value)
       .replace(TASK_MENTION_PATTERN, '$1')
-      .replace(/[#[\]()`*_>~-]/g, ' ')
-      .replace(/[：:，,。.!?！？、；;「」『』（）()]/g, ' ')
-      .replace(/\s+/g, ' ')
+      .replace(/[\s#[\]()`*_>~：:，,。.!?！？、；;「」『』（）-]+/g, ' ')
       .trim()
       .toLowerCase();
   };
@@ -58,15 +55,11 @@ const stripProjectChangeImportBlocks = (content: string) => {
   return normalized.replace(markerPattern, '\n');
 };
 
-const getPlacement = (text: string): HumanDraftEvidence['placement'] => {
+const isTaskEvidence = (text: string) => {
   TASK_MENTION_PATTERN.lastIndex = 0;
-  if (TASK_MENTION_PATTERN.test(text)) {
-    TASK_MENTION_PATTERN.lastIndex = 0;
-    return 'task';
-  }
+  const mentioned = TASK_MENTION_PATTERN.test(text);
   TASK_MENTION_PATTERN.lastIndex = 0;
-  if (/(任務|待辦|負責|期限|下一步|完成|進度|阻塞|風險|決議|結論)/.test(text)) return 'task';
-  return 'other';
+  return mentioned || /(任務|待辦|負責|期限|下一步|完成|進度|阻塞|風險|決議|結論)/.test(text);
 };
 
 const extractHumanDraftEvidence = (content: string): HumanDraftEvidence[] => {
@@ -89,11 +82,7 @@ const extractHumanDraftEvidence = (content: string): HumanDraftEvidence[] => {
       const fingerprint = normalizeFingerprint(text);
       if (!fingerprint || seen.has(fingerprint)) return;
       seen.add(fingerprint);
-      evidence.push({
-        text,
-        fingerprint,
-        placement: getPlacement(text),
-      });
+      evidence.push({ text, fingerprint });
     });
 
   return evidence;
@@ -133,8 +122,12 @@ const insertIntoOtherSection = (content: string, lines: string[]) => {
 };
 
 const insertMissingHumanEvidence = (content: string, missingEvidence: HumanDraftEvidence[]) => {
-  const taskEvidence = missingEvidence.filter(item => item.placement === 'task');
-  const otherEvidence = missingEvidence.filter(item => item.placement === 'other');
+  const taskEvidence: string[] = [];
+  const otherEvidence: string[] = [];
+  for (const { text } of missingEvidence) {
+    if (isTaskEvidence(text)) taskEvidence.push(`- ${text}`);
+    else otherEvidence.push(text);
+  }
   let nextContent = content;
 
   if (taskEvidence.length > 0) {
@@ -142,12 +135,12 @@ const insertMissingHumanEvidence = (content: string, missingEvidence: HumanDraft
       nextContent,
       [
         `${getNextTaskDiscussionNumber(nextContent)} 手寫補充`,
-        ...taskEvidence.map(item => `- ${item.text}`),
+        ...taskEvidence,
       ].join('\n'),
     );
   }
 
-  return insertIntoOtherSection(nextContent, otherEvidence.map(item => item.text));
+  return insertIntoOtherSection(nextContent, otherEvidence);
 };
 
 export const mergeHumanDraftWithAiSynthesis = (

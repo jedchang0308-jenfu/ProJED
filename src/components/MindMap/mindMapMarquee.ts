@@ -35,6 +35,7 @@ export const getMindMapMarqueePrimary = (
   previousPrimaryPlacementId: string | null,
   navigationPlacementIds: readonly string[],
 ) => {
+  if (hitPlacementIds.length <= 1) return hitPlacementIds[0] || null;
   if (previousPrimaryPlacementId && hitPlacementIds.includes(previousPrimaryPlacementId)) {
     return previousPrimaryPlacementId;
   }

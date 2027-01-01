@@ -60,18 +60,18 @@ export const buildGoalSparseProjection = (
 ): GoalSparseProjection => {
   const descriptionCell = createColumn();
   const meetingCell = createColumn();
+  let hasDescriptionColumn = false;
+  let hasMeetingColumn = false;
   const rows = inputRows.map(row => {
     const description = normalizeDescription(row.description);
     const meeting = normalizeDescription(row.meeting);
+    if (description) hasDescriptionColumn = true;
+    if (meeting) hasMeetingColumn = true;
     return {
       ...row, description, meeting,
       descriptionCell: descriptionCell(description, row.level),
       meetingCell: meetingCell(meeting, row.level),
     };
   });
-  return {
-    rows,
-    hasDescriptionColumn: rows.some(row => Boolean(row.description)),
-    hasMeetingColumn: rows.some(row => Boolean(row.meeting)),
-  };
+  return { rows, hasDescriptionColumn, hasMeetingColumn };
 };

@@ -55,11 +55,11 @@ const getTaskPath = (
 
   while (current && !visited.has(current.id)) {
     visited.add(current.id);
-    path.unshift({ id: current.id, title: current.title || current.id });
+    path.push({ id: current.id, title: current.title || current.id });
     current = current.parentId ? nodes[current.parentId] : undefined;
   }
 
-  return path.length ? path : [{ id: nodeId, title: fallbackTitle }];
+  return path.length ? path.reverse() : [{ id: nodeId, title: fallbackTitle }];
 };
 
 const createTask = (
@@ -296,6 +296,7 @@ export const mergeProjectChangeImportBlocks = (
 ) => {
   const preservedEvidenceBlocks = extractProjectChangeImportEvidenceBlocks(preservedContent);
   const strippedAiContent = stripProjectChangeImportBlocks(aiContent);
+  if (!preservedEvidenceBlocks.length) return strippedAiContent;
   const aiTaskMentionIds = new Set(extractTaskMentionIds(strippedAiContent));
   const aiFingerprint = normalizeProjectChangeFingerprint(strippedAiContent);
   const missingEvidence = preservedEvidenceBlocks.filter(block => {

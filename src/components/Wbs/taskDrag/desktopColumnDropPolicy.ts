@@ -55,7 +55,7 @@ export const resolveDesktopColumnTaskCacheYRange = ({
   candidateIds: string[];
 }): { top: number; bottom: number } | null => {
   const ordered = taskRects
-    .filter(rect => Number.isFinite(rect.top) && Number.isFinite(rect.bottom) && rect.bottom >= rect.top)
+    .filter(rect => candidateIds.includes(rect.id) && Number.isFinite(rect.top) && Number.isFinite(rect.bottom) && rect.bottom >= rect.top)
     .sort((left, right) => left.top - right.top || left.bottom - right.bottom);
   const candidates = candidateIds
     .map(id => ordered.find(rect => rect.id === id))

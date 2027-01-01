@@ -26,12 +26,12 @@ export const normalizeMindMapForestRoots = (
   nodes: Readonly<Record<string, TaskNode>>,
 ) => {
   const selected = new Set(selectedTaskIds);
+  const visited = new Map<string, string>();
   return Array.from(selected).filter(taskId => {
-    const visited = new Set<string>([taskId]);
-    let parentId = nodes[taskId]?.parentId || null;
-    while (parentId && nodes[parentId] && !visited.has(parentId)) {
+    let parentId = nodes[taskId]?.parentId;
+    while (parentId && nodes[parentId] && parentId !== taskId && visited.get(parentId) !== taskId) {
       if (selected.has(parentId)) return false;
-      visited.add(parentId);
+      visited.set(parentId, taskId);
       parentId = nodes[parentId].parentId;
     }
     return true;
@@ -72,12 +72,12 @@ export const createMindMapCopyClipboard = (
   dependencies: readonly Dependency[],
   createdAt = Date.now(),
 ): MindMapCopyClipboard => {
-  const forestIds = new Set(collectMindMapForestTaskIds(rootIds, nodes));
   const snapshotNodes = Object.fromEntries(
-    [...forestIds].map(id => [id, cloneSnapshotNode(nodes[id])]),
+    collectSourceForest(rootIds, nodes).map(({ id }) => [id, cloneSnapshotNode(nodes[id])]),
   );
+  const inSnapshot = (id: string) => Object.prototype.hasOwnProperty.call(snapshotNodes, id);
   const snapshotDependencies = dependencies
-    .filter(dependency => forestIds.has(dependency.fromId) && forestIds.has(dependency.toId))
+    .filter(dependency => inSnapshot(dependency.fromId) && inSnapshot(dependency.toId))
     .map(dependency => ({ ...dependency }));
   return Object.freeze({
     mode: 'copy' as const,
@@ -112,65 +112,56 @@ export type MindMapCutPastePlan = Readonly<{
   sideAfter: Readonly<Record<string, MindMapDirection | null>>;
 }>;
 
-const getSiblings = (nodes: Readonly<Record<string, TaskNode>>, boardId: string, parentId: string | null) => (
-  Object.values(nodes)
-    .filter(node => node.boardId === boardId && !node.isArchived && (node.parentId || null) === parentId)
-    .sort((left, right) => left.order - right.order || left.id.localeCompare(right.id))
-);
-
 type MindMapCutPastePlacement = 'after' | 'under';
 
-const planMindMapCutPaste = (
-  input: Readonly<{
+type MindMapCutPasteInput = Readonly<{
   clipboard: MindMapCutClipboard;
   anchorTaskId: string;
   nodes: Readonly<Record<string, TaskNode>>;
   sideOverrides: Readonly<Record<string, MindMapDirection>>;
   anchorSide: MindMapDirection;
-  }>,
+}>;
+
+const planMindMapCutPaste = (
+  input: MindMapCutPasteInput,
   placement: MindMapCutPastePlacement,
 ): MindMapCutPastePlan => {
-  const { clipboard, anchorTaskId, nodes } = input;
+  const { clipboard: { boardId, rootIds, sourceStructureFingerprint }, anchorTaskId, nodes } = input;
   const anchor = nodes[anchorTaskId];
-  if (!anchor || anchor.isArchived || anchor.boardId !== clipboard.boardId) throw new Error('貼上目標已失效。');
-  const forest = collectSourceForest(clipboard.rootIds, nodes);
-  if (cutFingerprint(clipboard.boardId, clipboard.rootIds, forest) !== clipboard.sourceStructureFingerprint) {
+  if (!anchor || anchor.isArchived || anchor.boardId !== boardId) throw new Error('貼上目標已失效。');
+  const rows = Object.values(nodes);
+  const forest = collectSourceForest(rootIds, nodes, rows);
+  if (cutFingerprint(boardId, rootIds, forest) !== sourceStructureFingerprint) {
     throw new Error('剪下來源已變更，請重新剪下。');
   }
-  const forestIds = new Set(forest.map(node => node.id));
-  if (forestIds.has(anchorTaskId)) {
+  const forestIds = forest.map(node => node.id);
+  if (forestIds.includes(anchorTaskId)) {
     throw new Error(`不能貼在剪下來源或其子任務之${placement === 'under' ? '下' : '後'}。`);
   }
   const destinationParentId = placement === 'under' ? anchorTaskId : anchor.parentId || null;
-  const affectedParents = new Set<string | null>([
-    destinationParentId,
-    ...clipboard.rootIds.map(rootId => nodes[rootId]?.parentId || null),
-  ]);
+  const siblingsByParent = new Map<string | null, TaskNode[]>([[destinationParentId, []]]);
+  for (const rootId of rootIds) siblingsByParent.set(nodes[rootId]?.parentId || null, []);
   const updatesById: Record<string, Partial<TaskNode>> = {};
   const reindexedTaskIds = new Set<string>();
 
-  const movingIds = new Set(clipboard.rootIds);
-  const siblingsByParent = new Map(Array.from(affectedParents, parentId => [parentId, [] as TaskNode[]] as const));
-  for (const node of Object.values(nodes)) {
-    if (node.boardId === clipboard.boardId && !node.isArchived && !movingIds.has(node.id)) {
+  const movingIds = new Set(rootIds);
+  for (const node of rows) {
+    if (node.boardId === boardId && !node.isArchived && !movingIds.has(node.id)) {
       siblingsByParent.get(node.parentId || null)?.push(node);
     }
   }
   siblingsByParent.forEach((siblings, parentId) => {
     let sequence = siblings.sort((left, right) => left.order - right.order || left.id.localeCompare(right.id));
     if (parentId === destinationParentId) {
-      const movingRoots = clipboard.rootIds.map(rootId => nodes[rootId]);
-      if (placement === 'under') {
-        sequence = [...sequence, ...movingRoots];
-      } else {
-        const anchorIndex = sequence.findIndex(node => node.id === anchorTaskId);
-        if (anchorIndex < 0) throw new Error('貼上錨點不在目的層級。');
-        sequence = [...sequence.slice(0, anchorIndex + 1), ...movingRoots, ...sequence.slice(anchorIndex + 1)];
-      }
+      const movingRoots = rootIds.map(rootId => nodes[rootId]);
+      const index = placement === 'under' ? sequence.length : sequence.findIndex(node => node.id === anchorTaskId) + 1;
+      if (!index && placement === 'after') throw new Error('貼上錨點不在目的層級。');
+      const tail = sequence.splice(index);
+      sequence = sequence.concat(movingRoots, tail);
     }
     sequence.forEach((node, index) => {
       if (!Number.isSafeInteger(index)) throw new Error('排序超出安全整數範圍。');
-      const nextParentId = movingIds.has(node.id) ? destinationParentId : node.parentId;
+      const nextParentId = node.parentId !== destinationParentId && movingIds.has(node.id) ? destinationParentId : node.parentId;
       if (node.order !== index || node.parentId !== nextParentId) {
         updatesById[node.id] = { parentId: nextParentId, order: index };
         reindexedTaskIds.add(node.id);
@@ -180,13 +171,13 @@ const planMindMapCutPaste = (
 
   const sideBefore: Record<string, MindMapDirection | null> = {};
   const sideAfter: Record<string, MindMapDirection | null> = {};
-  clipboard.rootIds.forEach(rootId => {
+  rootIds.forEach(rootId => {
     sideBefore[rootId] = input.sideOverrides[rootId] || null;
     sideAfter[rootId] = destinationParentId === null ? input.anchorSide : null;
   });
   return {
     updatesById,
-    rootIds: clipboard.rootIds,
+    rootIds,
     affectedTaskIds: Array.from(new Set([anchorTaskId, ...Object.keys(updatesById), ...forestIds])),
     reindexedTaskIds: [...reindexedTaskIds],
     destinationParentId,
@@ -195,21 +186,9 @@ const planMindMapCutPaste = (
   };
 };
 
-export const planMindMapCutPasteAfter = (input: Readonly<{
-  clipboard: MindMapCutClipboard;
-  anchorTaskId: string;
-  nodes: Readonly<Record<string, TaskNode>>;
-  sideOverrides: Readonly<Record<string, MindMapDirection>>;
-  anchorSide: MindMapDirection;
-}>): MindMapCutPastePlan => planMindMapCutPaste(input, 'after');
+export const planMindMapCutPasteAfter = (input: MindMapCutPasteInput) => planMindMapCutPaste(input, 'after');
 
-export const planMindMapCutPasteUnder = (input: Readonly<{
-  clipboard: MindMapCutClipboard;
-  anchorTaskId: string;
-  nodes: Readonly<Record<string, TaskNode>>;
-  sideOverrides: Readonly<Record<string, MindMapDirection>>;
-  anchorSide: MindMapDirection;
-}>): MindMapCutPastePlan => planMindMapCutPaste(input, 'under');
+export const planMindMapCutPasteUnder = (input: MindMapCutPasteInput) => planMindMapCutPaste(input, 'under');
 
 export type MindMapCopyPastePlan = Readonly<{
   clonePlan: TaskTreeClonePlan;
@@ -233,8 +212,11 @@ const planMindMapCopyPaste = (
   const anchor = input.currentNodes[input.anchorTaskId];
   if (!anchor || anchor.isArchived || anchor.boardId !== input.clipboard.boardId) throw new Error('貼上目標已失效。');
   const destinationParentId = placement === 'under' ? anchor.id : anchor.parentId || null;
-  const siblings = getSiblings(input.currentNodes, input.clipboard.boardId, destinationParentId);
-  const anchorIndex = siblings.findIndex(node => node.id === anchor.id);
+  const siblings = Object.values(input.currentNodes).filter(node =>
+    node.boardId === input.clipboard.boardId && !node.isArchived && (node.parentId || null) === destinationParentId);
+  const anchorIndex = placement === 'under' ? -1 : siblings
+    .sort((left, right) => left.order - right.order || left.id.localeCompare(right.id))
+    .findIndex(node => node.id === anchor.id);
   if (placement === 'after' && anchorIndex < 0) throw new Error('貼上錨點不在目的層級。');
   const firstRootOrder = placement === 'under'
     ? siblings.reduce((maxOrder, node) => Math.max(maxOrder, node.order), -1) + 1

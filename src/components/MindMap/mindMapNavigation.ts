@@ -27,8 +27,12 @@ export const buildMindMapNavigationIndex = (
   const rootIdsBySide: Record<MindMapDirection, string[]> = { left: [], right: [] };
   const rootPositionById = new Map<string, number>();
 
-  const visit = (node: TaskNode, side: MindMapDirection, rootId: string) => {
+  const visit = (node: TaskNode, side: MindMapDirection, rootId = node.id) => {
     if (positionByNodeId.has(node.id)) return;
+    if (rootId === node.id) {
+      rootPositionById.set(node.id, rootIdsBySide[side].length);
+      rootIdsBySide[side].push(node.id);
+    }
     positionByNodeId.set(node.id, nodeIds.length);
     sideByNodeId.set(node.id, side);
     rootIdByNodeId.set(node.id, rootId);
@@ -37,17 +41,8 @@ export const buildMindMapNavigationIndex = (
     getChildren(node.id).forEach(child => visit(child, side, rootId));
   };
 
-  const visitRoots = (side: MindMapDirection) => {
-    rootsBySide[side].forEach(root => {
-      if (positionByNodeId.has(root.id)) return;
-      rootPositionById.set(root.id, rootIdsBySide[side].length);
-      rootIdsBySide[side].push(root.id);
-      visit(root, side, root.id);
-    });
-  };
-
-  visitRoots('left');
-  visitRoots('right');
+  rootsBySide.left.forEach(root => visit(root, 'left'));
+  rootsBySide.right.forEach(root => visit(root, 'right'));
 
   return {
     nodeIds,

@@ -31,23 +31,22 @@ const getIds = (side: Record<string, unknown>, pluralKey: string, singularKey?: 
 
 const getSnapshotNames = (side: Record<string, unknown>, namesKey: string) => {
   const names = side[namesKey];
-  return Array.isArray(names)
-    ? names.map(value => typeof value === 'string' && value.trim() ? value.trim() : '')
-    : [];
+  return Array.isArray(names) ? names : [];
 };
 
 const formatEntityNames = (
   ids: string[],
-  snapshotNames: string[],
+  snapshotNames: unknown[],
   resolver: ReadonlyMap<string, string> | undefined,
   emptyLabel: string,
   unknownLabel: string,
 ) => {
   if (ids.length === 0) return emptyLabel;
 
-  return ids.map((id, index) =>
-    snapshotNames[index] || resolver?.get(id) || unknownLabel
-  ).join('、');
+  return ids.map((id, index) => {
+    const name = snapshotNames[index];
+    return (typeof name === 'string' && name.trim()) || resolver?.get(id) || unknownLabel;
+  }).join('、');
 };
 
 const formatStatus = (status: unknown) =>
@@ -55,9 +54,6 @@ const formatStatus = (status: unknown) =>
 
 const formatDateValue = (value: unknown) =>
   typeof value === 'string' && value.trim() ? value.trim() : '未設定';
-
-const formatDateRange = (value: Record<string, unknown>) =>
-  `${formatDateValue(value.startDate)} 至 ${formatDateValue(value.endDate)}`;
 
 const formatDateChange = (before: Record<string, unknown>, after: Record<string, unknown>) => {
   const beforeStart = formatDateValue(before.startDate);
@@ -78,7 +74,7 @@ const formatDateChange = (before: Record<string, unknown>, after: Record<string,
     if (beforeEnd === '未設定') return `到期日設定為「${afterEnd}」。`;
     return `到期日由「${beforeEnd}」改為「${afterEnd}」。`;
   }
-  return `日期由「${formatDateRange(before)}」改為「${formatDateRange(after)}」。`;
+  return `日期由「${beforeStart} 至 ${beforeEnd}」改為「${afterStart} 至 ${afterEnd}」。`;
 };
 
 const formatSetChange = (

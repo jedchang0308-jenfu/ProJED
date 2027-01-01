@@ -156,10 +156,7 @@ const serializeInlineMarkdown = (node: TaskNoteSerializedNode): string => {
 const serializePlainBlock = (node: TaskNoteSerializedNode): string => {
   if (node.type === 'text') return typeof node.text === 'string' ? node.text : '';
   if (node.type === 'linebreak') return '\n';
-  if (node.type === 'list') {
-    return normalizeChildren(node.children).map(serializePlainBlock).filter(Boolean).join('\n');
-  }
-  if (node.type === 'listitem') {
+  if (node.type === 'list' || node.type === 'listitem') {
     return normalizeChildren(node.children).map(serializePlainBlock).filter(Boolean).join('\n');
   }
   return normalizeChildren(node.children).map(serializePlainBlock).join('');
@@ -171,21 +168,20 @@ const serializeMarkdownList = (node: TaskNoteSerializedNode): string => {
   return normalizeChildren(node.children)
     .map((item, index) => {
       const itemChildren = normalizeChildren(item.children);
-      const inline = itemChildren
-        .filter(child => child.type !== 'list')
-        .map(serializeInlineMarkdown)
-        .join('')
-        .trim();
-      const nested = itemChildren
-        .filter(child => child.type === 'list')
-        .map(serializeMarkdownList)
+      let inline = '';
+      const sublists: string[] = [];
+      for (const child of itemChildren) {
+        if (child.type === 'list') sublists.push(serializeMarkdownList(child));
+        else inline += serializeInlineMarkdown(child);
+      }
+      const nested = sublists
         .join('\n')
         .split('\n')
         .filter(Boolean)
         .map(line => '  ' + line)
         .join('\n');
       const marker = ordered ? String(start + index) + '.' : '-';
-      return [marker + ' ' + inline, nested].filter(Boolean).join('\n').trimEnd();
+      return [marker + ' ' + inline.trim(), nested].filter(Boolean).join('\n').trimEnd();
     })
     .join('\n');
 };
@@ -223,15 +219,11 @@ export const taskNoteRichContentToMarkdown = (richContent: TaskDetailNoteRichCon
 };
 
 export const taskNoteToPlainText = (note: Pick<TaskDetailNote, 'content' | 'richContent'>): string => {
-  if (!isTaskNoteRichContent(note.richContent)) return note.content;
-  const projection = taskNoteRichContentToPlainText(note.richContent);
-  return projection || note.content;
+  return note.richContent && taskNoteRichContentToPlainText(note.richContent) || note.content;
 };
 
 export const taskNoteToAiMarkdown = (note: Pick<TaskDetailNote, 'content' | 'richContent'>): string => {
-  if (!isTaskNoteRichContent(note.richContent)) return note.content.trim();
-  const projection = taskNoteRichContentToMarkdown(note.richContent);
-  return projection || note.content.trim();
+  return note.richContent && taskNoteRichContentToMarkdown(note.richContent) || note.content.trim();
 };
 
 export const TASK_PURPOSE_NOTE_ID = 'note_default' as const;
@@ -296,8 +288,7 @@ const buildCanonicalPurposeNote = (
   const singleSource = purposeNotes.length === 1 ? purposeNotes[0] : undefined;
   const canKeepRichContent = Boolean(
     singleSource
-    && isTaskNoteRichContent(singleSource.richContent)
-    && normalizedPurposeFragment(singleSource) === content,
+    && isTaskNoteRichContent(singleSource.richContent),
   );
 
   return {

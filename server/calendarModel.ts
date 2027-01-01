@@ -81,8 +81,9 @@ const normalizeV5 = (value: unknown): TaskFilterV5 => {
   const due = record(source.due);
   const people = record(source.people);
   const rawDays = due.upcomingWithinDays;
+  const statuses = strings(source.statuses);
   return {
-    statuses: STATUS_ORDER.filter(status => strings(source.statuses).includes(status)),
+    statuses: STATUS_ORDER.filter(status => statuses.includes(status)),
     due: {
       includeOverdue: due.includeOverdue === true,
       upcomingWithinDays: typeof rawDays === 'number' && Number.isInteger(rawDays)
@@ -155,10 +156,12 @@ export function normalizeCalendarFilters(value: unknown): NormalizedCalendarFilt
   };
 }
 
+const taipeiFormatter = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit',
+});
+
 function taipeiToday(now = new Date()): string {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit',
-  }).formatToParts(now);
+  const parts = taipeiFormatter.formatToParts(now);
   const part = (type: Intl.DateTimeFormatPartTypes, fallback: string) => (
     parts.find(item => item.type === type)?.value ?? fallback
   );
@@ -171,9 +174,8 @@ function daysBetween(from: string, to: string): number {
   return Math.floor((Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / 86_400_000);
 }
 
-function assignmentIds(task: CalendarFeedTask): string[] {
-  return [...new Set([...task.assigneeIds, ...task.collaboratorIds])];
-}
+const assignedTo = (task: CalendarFeedTask, id: string) =>
+  task.assigneeIds.includes(id) || task.collaboratorIds.includes(id);
 
 function matchesV5(task: CalendarFeedTask, filter: TaskFilterV5): boolean {
   if (filter.statuses.length > 0 && !filter.statuses.includes(task.status)) return false;
@@ -183,9 +185,8 @@ function matchesV5(task: CalendarFeedTask, filter: TaskFilterV5): boolean {
     if (!(filter.due.includeOverdue && delta < 0)
         && !(filter.due.upcomingWithinDays !== null && delta >= 0 && delta <= filter.due.upcomingWithinDays)) return false;
   }
-  const assignments = assignmentIds(task);
   if (filter.people.ids.length > 0 || filter.people.includeUnassigned) {
-    if (!filter.people.ids.some(id => assignments.includes(id))
+    if (!filter.people.ids.some(id => assignedTo(task, id))
         && !(filter.people.includeUnassigned && task.assigneeIds.length === 0)) return false;
   }
   if (filter.tagIds.length > 0 && !filter.tagIds.some(id => task.tagIds.includes(id))) return false;
@@ -197,10 +198,9 @@ function matchesLegacy(task: CalendarFeedTask, filter: LegacyTaskFilter): boolea
   if (filter.dueWithinDays !== null) {
     if (!task.endDate || daysBetween(taipeiToday(), task.endDate) > filter.dueWithinDays) return false;
   }
-  const assignments = assignmentIds(task);
   if (filter.selectedAssigneeIds.length > 0
       && !filter.selectedAssigneeIds.some(id => id === UNASSIGNED
-        ? task.assigneeIds.length === 0 : assignments.includes(id))) return false;
+        ? task.assigneeIds.length === 0 : assignedTo(task, id))) return false;
   if (filter.selectedTagIds.length > 0 && !filter.selectedTagIds.some(id => task.tagIds.includes(id))) return false;
   return !filter.keyword.trim()
     || task.title.toLocaleLowerCase().includes(filter.keyword.trim().toLocaleLowerCase());
@@ -288,7 +288,6 @@ export function matchesCalendarTask(
     return override?.enabled === false ? false : matchesLegacy(task, override ?? filters.globalFilter);
   }
   const selection = legacyAssignees(filters, ownerUserId);
-  const assignments = assignmentIds(task);
-  return selection.ids.some(id => assignments.includes(id))
+  return selection.ids.some(id => assignedTo(task, id))
     || (selection.includeUnassigned && task.assigneeIds.length === 0);
 }

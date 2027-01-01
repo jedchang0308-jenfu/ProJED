@@ -27,19 +27,17 @@ export const normalizeTaskMoveUpdates = (
 ): BatchNodeUpdates => {
   const draggedNode = nodesRecord[draggedNodeId];
   if (!draggedNode) return {};
+  const updates: BatchNodeUpdates = {};
+  const rank = (id: string, order: number) => {
+    updates[id] = { order };
+  };
   if (orderingPlan) {
-    const updates: BatchNodeUpdates = {};
     const now = Date.now();
     const destinationIds = orderingPlan.destinationSiblingIds;
-    const sourceIds = orderingPlan.sourceScopeKey === orderingPlan.destinationScopeKey
-      ? destinationIds
-      : orderingPlan.sourceSiblingIds;
-    sourceIds.forEach((id, index) => {
-      updates[id] = { ...(updates[id] || {}), order: index };
-    });
-    destinationIds.forEach((id, index) => {
-      updates[id] = { ...(updates[id] || {}), order: index };
-    });
+    if (orderingPlan.sourceScopeKey !== orderingPlan.destinationScopeKey) {
+      orderingPlan.sourceSiblingIds.forEach(rank);
+    }
+    destinationIds.forEach(rank);
     updates[draggedNodeId] = {
       ...(updates[draggedNodeId] || {}),
       parentId: intent.parentId,
@@ -48,7 +46,6 @@ export const normalizeTaskMoveUpdates = (
     };
     return updates;
   }
-  const originalParentIndex = buildTaskParentIndex(nodesRecord);
   const movedNodes = {
     ...nodesRecord,
     [draggedNodeId]: {
@@ -59,20 +56,12 @@ export const normalizeTaskMoveUpdates = (
     },
   };
   const movedParentIndex = buildTaskParentIndex(movedNodes);
-  const affectedParentKeys = Array.from(new Set([
-    getPlacementScopeKey(getTaskPlacementScope(draggedNode)),
-    getPlacementScopeKey(getTaskPlacementScope(movedNodes[draggedNodeId])),
-  ]));
-  const updates: BatchNodeUpdates = {};
-
-  affectedParentKeys.forEach((parentKey) => {
-    const ids = parentKey === getPlacementScopeKey(getTaskPlacementScope(movedNodes[draggedNodeId]))
-      ? (movedParentIndex[parentKey] || [])
-      : (originalParentIndex[parentKey] || []).filter((id) => id !== draggedNodeId);
-    ids.forEach((id, index) => {
-      updates[id] = { ...(updates[id] || {}), order: index };
-    });
-  });
+  const source = getPlacementScopeKey(getTaskPlacementScope(draggedNode));
+  const destination = getPlacementScopeKey(getTaskPlacementScope(movedNodes[draggedNodeId]));
+  if (source !== destination) {
+    buildTaskParentIndex(nodesRecord)[source]?.filter(id => id !== draggedNodeId).forEach(rank);
+  }
+  movedParentIndex[destination]?.forEach(rank);
 
   updates[draggedNodeId] = {
     ...(updates[draggedNodeId] || {}),

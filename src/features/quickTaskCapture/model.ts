@@ -78,18 +78,15 @@ export const isQuickSourceWritePaused = (error: unknown) => Boolean(error && typ
 export const isQuickCaptureWritePaused = (record: Pick<QuickCaptureRecord, 'state' | 'lastErrorCode'>) =>
   record.state === 'failed_permanent' && record.lastErrorCode === QUICK_SOURCE_WRITE_PAUSED;
 
-const OUTER_TRIM_START = /^\s+/u;
-const OUTER_TRIM_END = /\s+$/u;
-
-export const normalizeQuickTitle = (value: string) => value
-  .replace(OUTER_TRIM_START, '')
-  .replace(OUTER_TRIM_END, '');
+export const normalizeQuickTitle = (value: string) => value.trim();
 
 export const quickTitleCodePointLength = (value: string) => Array.from(value).length;
 
 export const isQuickTitleValid = (value: string) => {
   const normalized = normalizeQuickTitle(value);
-  return normalized.length > 0 && quickTitleCodePointLength(normalized) <= 500;
+  // A Unicode code point occupies one or two UTF-16 units.
+  return normalized.length > 0 && (normalized.length <= 500
+    || (normalized.length <= 1000 && quickTitleCodePointLength(normalized) <= 500));
 };
 
 export const createQuickCaptureId = () => {

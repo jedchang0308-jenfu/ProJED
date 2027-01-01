@@ -34,25 +34,21 @@ interface MindMapOverlayPathBuildResult {
   hasCenter: boolean;
 }
 
-const getVisibleNodeElements = (surface: HTMLElement) =>
-  Array.from(surface.querySelectorAll<HTMLElement>(MINDMAP_NODE_SELECTOR));
-
-const getVisibleNodeIds = (visibleNodes: HTMLElement[]) =>
-  new Set(visibleNodes.map(getMindMapNodeId).filter(Boolean));
-
-const getVisibleNodeById = (visibleNodes: HTMLElement[]) =>
-  new Map(
-    visibleNodes
-      .map(element => [getMindMapNodeId(element), element] as const)
-      .filter((entry): entry is [string, HTMLElement] => Boolean(entry[0])),
-  );
+const getVisibleNodeById = (elements: NodeListOf<HTMLElement>) => {
+  const byId = new Map<string, HTMLElement>();
+  for (const element of elements) {
+    const id = getMindMapNodeId(element);
+    if (id) byId.set(id, element);
+  }
+  return byId;
+};
 
 export const buildMindMapOverlayPaths = ({
   surface,
   rootNodes,
   noteRelationships,
   getNodeSide,
-  getLocalRect,
+  getLocalRect: measure,
 }: MindMapOverlayPathBuildInput): MindMapOverlayPathBuildResult => {
   const center = surface.querySelector(MINDMAP_CENTER_SELECTOR) as HTMLElement | null;
   if (!center) {
@@ -63,11 +59,19 @@ export const buildMindMapOverlayPaths = ({
     };
   }
 
+  // All edges in one synchronous render share a single layout snapshot.
+  const rects = new Map<HTMLElement, MindMapLayoutRect>();
+  const getLocalRect: MindMapOverlayPathBuildInput['getLocalRect'] = (element, host) => {
+    const cached = rects.get(element);
+    if (cached) return cached;
+    const rect = measure(element, host);
+    rects.set(element, rect);
+    return rect;
+  };
   const centerRect = getLocalRect(center, surface);
   const connectorPaths: MindMapConnectorPath[] = [];
   const relationshipPaths: MindMapRelationshipPath[] = [];
-  const visibleNodes = getVisibleNodeElements(surface);
-  const visibleNodeIds = getVisibleNodeIds(visibleNodes);
+  const visibleNodes = surface.querySelectorAll<HTMLElement>(MINDMAP_NODE_SELECTOR);
   const visibleNodeById = getVisibleNodeById(visibleNodes);
 
   rootNodes.forEach(root => {
@@ -89,7 +93,7 @@ export const buildMindMapOverlayPaths = ({
     const childId = element.getAttribute(MINDMAP_NODE_ATTRIBUTE);
     if (!childId) return;
     const parentId = element.getAttribute(MINDMAP_PARENT_ATTRIBUTE);
-    if (!parentId || !visibleNodeIds.has(parentId)) return;
+    if (!parentId) return;
     const parentElement = visibleNodeById.get(parentId);
     if (!parentElement) return;
     const direction = getNodeSide(childId);

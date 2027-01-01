@@ -53,7 +53,7 @@ export const repairMeetingSynthesisStructure = (
       const path = taskPath(task);
       if (path.at(-1)?.id !== task.id || new Set(path.map(item => item.id)).size !== path.length ||
         path.some(item => !item.id || /[)\r\n]/.test(item.id) || !item.title) ||
-        tasks.filter(item => item.id === task.id).length !== 1) {
+        (taskById.size !== tasks.length && tasks.filter(item => item.id === task.id).length !== 1)) {
         reject('INVALID_SOURCE_TASK_PATH', [task.id]);
         return original;
       }

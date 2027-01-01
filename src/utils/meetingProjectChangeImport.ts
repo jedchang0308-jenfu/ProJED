@@ -47,12 +47,6 @@ const isMode = (value: unknown): value is MeetingProjectChangeImportMode => valu
 
 const normalizeEvidence = (value: string) => value.replace(/\r\n?/g, '\n').replace(/[ \t]+/g, ' ').replace(/\n+/g, '\n').trim();
 
-const hasEvidence = (content: string, fingerprint: string) => {
-  const normalizedContent = normalizeEvidence(content);
-  const normalizedFingerprint = normalizeEvidence(fingerprint);
-  return Boolean(normalizedFingerprint && normalizedContent.includes(normalizedFingerprint));
-};
-
 const parseBatch = (value: unknown): MeetingProjectChangeImportBatchV1 | null => {
   if (!isRecord(value)) return null;
   const sourceEventIds = value.sourceEventIds;
@@ -99,7 +93,7 @@ export const parseMeetingProjectChangeImportMetadata = (
   return {
     schemaVersion: 1,
     boardId,
-    batches: (batches as MeetingProjectChangeImportBatchV1[]).map(batch => ({ ...batch, sourceEventIds: [...batch.sourceEventIds] })),
+    batches: batches as MeetingProjectChangeImportBatchV1[],
     ...(value.effectiveCutoffAt === undefined ? {} : { effectiveCutoffAt: value.effectiveCutoffAt }),
   };
 };
@@ -137,10 +131,7 @@ export const getMeetingProjectChangeImportMetadataForSignature = (
   return {
     schemaVersion: 1,
     boardId: value.boardId,
-    batches: (batches as MeetingProjectChangeImportBatchV1[]).map(batch => ({
-      ...batch,
-      sourceEventIds: [...batch.sourceEventIds],
-    })),
+    batches: batches as MeetingProjectChangeImportBatchV1[],
   };
 };
 
@@ -148,12 +139,16 @@ export const resolveMeetingProjectChangeImportCutoff = (
   records: Array<Pick<EditableKnowledgeRecord, 'id' | 'type' | 'status' | 'boardId' | 'updatedAt' | 'metadata'>>,
   boardId: string,
 ) => {
-  const eligible = records
+  const candidates = records
     .filter(record => record.type === 'meeting' && record.status === 'published' && record.boardId === boardId)
-    .map(record => ({ record, metadata: parseMeetingProjectChangeImportMetadata(record.metadata, boardId) }))
-    .filter(({ metadata }) => Boolean(metadata?.effectiveCutoffAt && metadata.batches.some(batch => batch.sourceEventIds.length > 0)))
-    .sort((a, b) => (b.record.updatedAt ?? 0) - (a.record.updatedAt ?? 0) || b.record.id.localeCompare(a.record.id));
-  return eligible[0]?.metadata?.effectiveCutoffAt ?? null;
+    .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0) || b.id.localeCompare(a.id));
+  for (const record of candidates) {
+    const metadata = parseMeetingProjectChangeImportMetadata(record.metadata, boardId);
+    if (metadata?.effectiveCutoffAt && metadata.batches.some(batch => batch.sourceEventIds.length)) {
+      return metadata.effectiveCutoffAt;
+    }
+  }
+  return null;
 };
 
 export const resolveMeetingProjectChangeImportWindow = ({
@@ -196,11 +191,10 @@ export const listMeetingProjectChangeDelta = (
     throw new MeetingProjectChangeImportError('MISSING_EVENT_ID', '專案變更缺少穩定識別碼，未匯入任何內容。');
   }
   const seen = new Set(existingEventIds);
-  const returned = new Set<string>();
   return events.filter(event => {
     const id = event.id as string;
-    if (seen.has(id) || returned.has(id)) return false;
-    returned.add(id);
+    if (seen.has(id)) return false;
+    seen.add(id);
     return true;
   });
 };
@@ -248,8 +242,9 @@ export const reconcileMeetingProjectChangeImportMetadata = (
 ) => {
   const parsed = parseMeetingProjectChangeImportMetadata(metadata, boardId);
   if (!parsed) return metadata;
-  const blocks = extractProjectChangeImportEvidenceBlocks(content);
-  const activeBatches = parsed.batches.filter(batch => batch.representation === 'ai_integrated' || blocks.some(block => hasEvidence(block, batch.evidenceFingerprint)));
+  const blocks = extractProjectChangeImportEvidenceBlocks(content).map(normalizeEvidence);
+  const activeBatches = parsed.batches.filter(batch =>
+    batch.representation === 'ai_integrated' || blocks.some(block => block.includes(batch.evidenceFingerprint)));
   const next = { ...parsed, batches: activeBatches };
   delete next.effectiveCutoffAt;
   return { ...(metadata ?? {}), [MEETING_PROJECT_CHANGE_IMPORT_METADATA_KEY]: next };

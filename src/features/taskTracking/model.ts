@@ -109,13 +109,13 @@ export const assertTrackingReferenceInvariant = (
   sourceTask: TaskNode,
   input: { boardId: string; parentPlacementId: string | null },
 ) => {
-  if (sourceTask.workspaceId !== references.find(reference => reference.taskId === sourceTask.id)?.workspaceId
-      && references.some(reference => reference.taskId === sourceTask.id)) {
+  const first = references.find(reference => reference.taskId === sourceTask.id);
+  if (first && sourceTask.workspaceId !== first.workspaceId) {
     throw new TaskTrackingError('CROSS_WORKSPACE_UNSUPPORTED', '追蹤副本必須位於同一工作區。');
   }
   if (input.boardId.trim() === '') throw new TaskTrackingError('NOT_FOUND', '目標看板不存在。');
-  const duplicate = activeTrackingReferences(references).some(reference =>
-    reference.taskId === sourceTask.id
+  const duplicate = first && references.some(reference =>
+    !reference.removedAt && reference.taskId === sourceTask.id
     && reference.boardId === input.boardId
     && reference.parentPlacementId === input.parentPlacementId
   );
@@ -179,12 +179,13 @@ export const buildCollapsedProjectionTasks = (
   references: readonly TaskTrackingReference[],
   boardId: string,
 ): TaskNode[] => {
-  return collapsedTasksForBoards(tasks, references)(boardId);
+  return collapsedTasksForBoards(tasks, references, undefined, boardId)(boardId);
 };
 
-function groupByBoard<T extends { boardId: string }>(rows: readonly T[]) {
+function groupByBoard<T extends { boardId: string }>(rows: readonly T[], boardId?: string) {
   const groups = new Map<string, T[]>();
   for (const row of rows) {
+    if (boardId !== undefined && row.boardId !== boardId) continue;
     const group = groups.get(row.boardId);
     if (group) group.push(row);
     else groups.set(row.boardId, [row]);
@@ -195,13 +196,19 @@ function groupByBoard<T extends { boardId: string }>(rows: readonly T[]) {
 function collapsedTasksForBoards(
   tasks: readonly TaskNode[], references: readonly TaskTrackingReference[],
   compare = (a: TaskNode, b: TaskNode) => a.order - b.order || a.id.localeCompare(b.id),
+  board?: string,
 ) {
   const taskById = new Map(tasks.map(task => [task.id, task]));
   const isVisible = createTaskVisibilityCheck(taskById);
-  const tasksByBoard = groupByBoard(tasks);
+  const tasksByBoard = groupByBoard(tasks, board);
+  const firstTask = taskById.size === tasks.length ? taskById : new Map(tasks.map(task => [task.id, task] as const).reverse());
   const active = activeTrackingReferences(references);
-  const referencesByBoard = groupByBoard(active);
-  const referenceById = new Map(active.map(reference => [reference.id, reference]));
+  const referencesByBoard = groupByBoard(active, board);
+  let referenceById: Map<string, TaskTrackingReference> | undefined;
+  const referenceParent = (id: string) => {
+    referenceById ??= new Map(active.map(reference => [reference.id, reference]));
+    return referenceById.get(id)?.taskId ?? null;
+  };
   return (boardId: string) => {
     const result = new Map<string, TaskNode>();
     for (const task of tasksByBoard.get(boardId) ?? []) {
@@ -209,15 +216,13 @@ function collapsedTasksForBoards(
     }
     const boardReferences = boardId ? referencesByBoard.get(boardId) ?? [] : active;
     boardReferences.forEach(reference => {
-      const task = taskById.size === tasks.length
-        ? taskById.get(reference.taskId)
-        : tasks.find(item => item.id === reference.taskId);
+      const task = firstTask.get(reference.taskId);
       if (!task || !isVisible(task) || result.has(task.id)) return;
       const parentPlacement = reference.parentPlacementId;
       const parentId = parentPlacement
         ? parentPlacement.startsWith(PRIMARY_PLACEMENT_PREFIX)
           ? parentPlacement.slice(PRIMARY_PLACEMENT_PREFIX.length)
-          : referenceById.get(parentPlacement)?.taskId ?? null
+          : referenceParent(parentPlacement)
         : null;
       result.set(task.id, {
         ...task,
@@ -343,15 +348,15 @@ export const buildTaskFilterNodesWithTrackingReferences = (
 
   placements.forEach(reference => {
     const task = taskById.get(reference.taskId);
-    if (!task || !isVisible(task) || task.boardId === boardId) return;
-    const parentPlacementId = reference.parentPlacementId;
-    const parentId = parentPlacementId
-      ? parentPlacementId.startsWith(PRIMARY_PLACEMENT_PREFIX)
-        ? taskById.get(parentPlacementId.slice(PRIMARY_PLACEMENT_PREFIX.length))?.boardId === boardId
-          ? parentPlacementId.slice(PRIMARY_PLACEMENT_PREFIX.length)
-          : null
-        : referenceById.get(parentPlacementId)?.taskId ?? null
-      : null;
+    if (!task || task.boardId === boardId || !isVisible(task)) return;
+    const parent = reference.parentPlacementId;
+    let parentId: string | null = null;
+    if (parent && isPrimaryPlacementId(parent)) {
+      const id = parent.slice(PRIMARY_PLACEMENT_PREFIX.length);
+      if (taskById.get(id)?.boardId === boardId) parentId = id;
+    } else if (parent) {
+      parentId = referenceById.get(parent)?.taskId ?? null;
+    }
     nodes[task.id] = {
       ...task,
       boardId,

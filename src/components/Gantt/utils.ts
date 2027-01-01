@@ -3,7 +3,7 @@ import { COMPACT_DIMENSIONS } from '../ui/compactTokens';
 
 export const getX = (date: dayjs.Dayjs | string | null | undefined, colWidth: number, mode: string, gridStart: dayjs.Dayjs) => {
     if (!date) return 0;
-    const d = dayjs(date);
+    const d = dayjs.isDayjs(date) ? date : dayjs(date);
     if (!d.isValid()) return 0;
 
     if (mode === 'Day') {
@@ -37,6 +37,7 @@ export const getDateFromX = (x: number, colWidth: number, mode: string, gridStar
     const fraction = mDiff - totalMonths;
 
     const startOfMonth = gridStart.add(totalMonths, 'month');
+    if (fraction === 0) return startOfMonth.format('YYYY-MM-DD');
     const daysInMonth = startOfMonth.daysInMonth();
     // Snapping: inherently snaps to nearest integer day
     const daysPassed = Math.round(fraction * daysInMonth);

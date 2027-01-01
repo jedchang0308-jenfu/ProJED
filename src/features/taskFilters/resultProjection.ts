@@ -96,7 +96,7 @@ export const projectTaskFilterResults = <T extends TaskFilterProjectionNode>(
     if (!compiled.matches(node)) return;
     if (!matchedTaskIds.has(canonicalTaskId)) matchedTasks.push(node);
     matchedTaskIds.add(canonicalTaskId);
-    matchedPlacementIds.add(node.id);
+    if (canonicalTaskId !== node.id) matchedPlacementIds.add(node.id);
     visibleTaskIds.add(node.id);
     if (!node.parentId || expanded.has(node.id)) return;
 
@@ -116,9 +116,10 @@ export const projectTaskFilterResults = <T extends TaskFilterProjectionNode>(
     for (const id of visited) expanded.add(id);
   });
 
-  const contextOnlyContainerIds = new Set<string>(
-    Array.from(visibleContainerIds).filter(id => !matchedPlacementIds.has(id) && !matchedTaskIds.has(id)),
-  );
+  const contextOnlyContainerIds = new Set<string>();
+  for (const id of visibleContainerIds) {
+    if (!matchedPlacementIds.has(id) && !matchedTaskIds.has(id)) contextOnlyContainerIds.add(id);
+  }
 
   matchedTasks.sort((left, right) => (
     (left.order ?? 0) - (right.order ?? 0) || left.id.localeCompare(right.id)

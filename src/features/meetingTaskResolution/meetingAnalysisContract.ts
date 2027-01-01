@@ -222,21 +222,24 @@ export const createProjectionFromResolutions = (
   baseContent: string,
   resolutions: MeetingSegmentResolution[],
 ): MeetingDraftProjection => {
-  const accepted = resolutions
-    .filter(item => item.decision === 'accepted' && !item.humanEmptyDecision)
-    .flatMap(item => item.candidates.filter(candidate => candidate.source !== 'pointer').map(candidate => ({ item, candidate })));
-  const uniqueLinks = Array.from(new Map(accepted.map(({ candidate }) => [candidate.taskId, candidate])).values());
+  const links = new Set<string>();
+  for (const item of resolutions) {
+    if (item.decision !== 'accepted' || item.humanEmptyDecision) continue;
+    for (const candidate of item.candidates) {
+      if (candidate.source !== 'pointer') links.add(candidate.taskId);
+    }
+  }
   const lines = resolutions
     .filter(item => item.text.trim() && (item.decision === 'accepted' || item.humanReviewed))
     .map(item => `- [${item.startOffsetMs}ms] ${item.text.trim()}`);
   const generated = lines.length > 0 ? `${baseContent.trim()}${baseContent.trim() ? '\n\n' : ''}${lines.join('\n')}` : baseContent;
   return {
     content: generated,
-    taskLinks: uniqueLinks.map(candidate => ({ nodeId: candidate.taskId, role: 'related' as const })),
+    taskLinks: Array.from(links, nodeId => ({ nodeId, role: 'related' as const })),
     appliedRunId: null,
     appliedReviewRevision: Math.max(0, ...resolutions.map(item => item.revision)),
     manualLinkSet: resolutions.filter(item => item.humanReviewed).flatMap(item => item.candidates.map(candidate => candidate.taskId)),
-    autoLinkSet: uniqueLinks.map(candidate => candidate.taskId),
-    resolutionLinkSet: uniqueLinks.map(candidate => candidate.taskId),
+    autoLinkSet: [...links],
+    resolutionLinkSet: [...links],
   };
 };

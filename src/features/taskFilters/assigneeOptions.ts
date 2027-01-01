@@ -14,19 +14,14 @@ export const createFallbackAssigneeLabel = (userId: string) =>
 const getProfileLabel = (profile?: CollaborationMemberProfile | null) =>
   profile?.displayName?.trim() || profile?.email?.trim() || '';
 
-const createWorkspaceMemberLabels = (workspaceMembers: WorkspaceMember[]) => {
+const createWorkspaceMemberLabels = (members: WorkspaceMember[]) => {
   const labels = new Map<string, string>();
-
-  workspaceMembers.forEach(member => {
+  for (const member of members) {
     const label = getProfileLabel(member.profile);
     if (label) labels.set(member.userId, label);
-  });
-
+  }
   return labels;
 };
-
-const getBoardMemberLabel = (member: BoardMember, workspaceMemberLabels: Map<string, string>) =>
-  getProfileLabel(member.profile) || workspaceMemberLabels.get(member.userId) || createFallbackAssigneeLabel(member.userId);
 
 export const createBoardAssigneeFilterOptions = (
   boardId: string | null | undefined,
@@ -36,15 +31,17 @@ export const createBoardAssigneeFilterOptions = (
   selectedIds: readonly string[] = [],
 ): TaskAssigneeFilterOption[] => {
   const labels = new Map<string, string>();
-  const workspaceMemberLabels = createWorkspaceMemberLabels(workspaceMembers);
+  let workspaceLabels: Map<string, string> | undefined;
+  const fallback = (id: string) =>
+    (workspaceLabels ??= createWorkspaceMemberLabels(workspaceMembers)).get(id) || createFallbackAssigneeLabel(id);
 
   boardMembers.forEach(member => {
     if (boardId && member.boardId !== boardId) return;
-    labels.set(member.userId, getBoardMemberLabel(member, workspaceMemberLabels));
+    labels.set(member.userId, getProfileLabel(member.profile) || fallback(member.userId));
   });
 
   const addMissing = (assignmentId: string) => {
-    if (!labels.has(assignmentId)) labels.set(assignmentId, workspaceMemberLabels.get(assignmentId) || createFallbackAssigneeLabel(assignmentId));
+    if (!labels.has(assignmentId)) labels.set(assignmentId, fallback(assignmentId));
   };
   Object.values(nodesById).forEach(node => {
     if (!node || node.isArchived || node.boardId !== boardId) return;

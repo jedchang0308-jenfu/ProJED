@@ -52,25 +52,26 @@ const hasOnlyKeys = (value: Record<string, unknown>, keys: readonly string[]) =>
 const hasOnlyOptionalKeys = (value: Record<string, unknown>, keys: readonly string[]) => Object.keys(value).every(key => keys.includes(key));
 const sameCanonical = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
 
-const normalizeStringArray = (value: unknown): string[] => Array.isArray(value)
-  ? Array.from(new Set(value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).map(item => item.trim()))).sort((left, right) => left < right ? -1 : left > right ? 1 : 0)
-  : [];
+const normalizeStringArray = (value: unknown): string[] => {
+  if (!Array.isArray(value)) return [];
+  const ids = new Set<string>();
+  for (const item of value) {
+    const id = typeof item === 'string' && item.trim();
+    if (id) ids.add(id);
+  }
+  return [...ids].sort();
+};
 const isDays = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 365;
 const normalizeDays = (value: unknown, fallback: number | null = null): number | null => value === null || value === undefined || value === '' ? fallback : isDays(value) ? value : fallback;
-const normalizeStatuses = (value: unknown): ManualTaskStatus[] => {
-  const selected = new Set(Array.isArray(value) ? value.filter((item): item is ManualTaskStatus => STATUS_ORDER.includes(item as ManualTaskStatus)) : []);
-  return STATUS_ORDER.filter(status => selected.has(status));
-};
-const normalizeBuckets = (value: unknown): TaskFilterDateBucket[] => {
-  const selected = new Set(Array.isArray(value) ? value.filter((item): item is TaskFilterDateBucket => DATE_BUCKET_ORDER.includes(item as TaskFilterDateBucket)) : []);
-  return DATE_BUCKET_ORDER.filter(bucket => selected.has(bucket));
-};
-const normalizeMode = (value: unknown): TaskFilterSelectionMode => ALL_MODES.includes(value as TaskFilterSelectionMode) ? value as TaskFilterSelectionMode : 'all';
-const canonicalSelection = <T extends string>(modeValue: unknown, values: T[]): { mode: TaskFilterSelectionMode; values: T[] } => {
-  const mode = normalizeMode(modeValue);
-  // Empty selections and the former "none" state now mean no restriction.
-  if (mode !== 'selected' || values.length === 0) return { mode: 'all', values: [] };
-  return { mode, values };
+const normalizeStatuses = (value: unknown): ManualTaskStatus[] =>
+  Array.isArray(value) ? STATUS_ORDER.filter(status => value.includes(status)) : [];
+const normalizeBuckets = (value: unknown): TaskFilterDateBucket[] =>
+  Array.isArray(value) ? DATE_BUCKET_ORDER.filter(bucket => value.includes(bucket)) : [];
+const canonicalSelection = <T extends string>(
+  mode: unknown, raw: unknown, normalize: (value: unknown) => T[], allowEmpty = false,
+): { mode: TaskFilterSelectionMode; values: T[] } => {
+  const values = mode === 'selected' ? normalize(raw) : [];
+  return { mode: mode === 'selected' && (values.length || allowEmpty) ? 'selected' : 'all', values };
 };
 
 export const createLegacyTaskFiltersV5 = createDefaultTaskFiltersV5;
@@ -110,21 +111,22 @@ export const migrateLegacyTaskFilterStateV4 = (value?: LegacyTaskFilterStateV4 |
   };
 };
 
-export const migrateTaskFiltersV5ToV6 = (value?: Partial<LegacyTaskFilterQueryV5> | null): TaskFilterQuery => {
-  const source = normalizeTaskFiltersV5(value);
+export const migrateTaskFiltersV5ToV6 = (value?: Partial<LegacyTaskFilterQueryV5> | null): TaskFilterQuery =>
+  migrateNormalizedFilters(normalizeTaskFiltersV5(value));
+
+const migrateNormalizedFilters = (source: LegacyTaskFilterQueryV5): TaskFilterQuery => {
   const allPeople = source.people.ids.includes(ALL_ASSIGNEES_FILTER);
-  const peopleIds = source.people.ids.filter(id => id !== ALL_ASSIGNEES_FILTER);
   const dueEnabled = source.due.includeOverdue || source.due.upcomingWithinDays !== null;
-  return normalizeTaskFilters({
+  return {
     version: 6,
-    statuses: source.statuses.length === 0 ? { mode: 'all', values: [] } : { mode: 'selected', values: source.statuses },
+    statuses: source.statuses.length === 0 ? { mode: 'all', values: [] } : { mode: 'selected', values: [...source.statuses] },
     due: dueEnabled ? { mode: 'legacy-v5', ...source.due } : { mode: 'all', buckets: [], withinDays: 8 },
-    people: allPeople || (peopleIds.length === 0 && !source.people.includeUnassigned)
+    people: allPeople || (source.people.ids.length === 0 && !source.people.includeUnassigned)
       ? { mode: 'all', ids: [], includeUnassigned: false }
-      : { mode: 'selected', ids: peopleIds, includeUnassigned: source.people.includeUnassigned },
-    tags: source.tagIds.length === 0 ? { mode: 'all', ids: [], includeUntagged: false } : { mode: 'selected', ids: source.tagIds, includeUntagged: false },
+      : { mode: 'selected', ids: [...source.people.ids], includeUnassigned: source.people.includeUnassigned },
+    tags: source.tagIds.length === 0 ? { mode: 'all', ids: [], includeUntagged: false } : { mode: 'selected', ids: [...source.tagIds], includeUntagged: false },
     keyword: source.keyword,
-  });
+  };
 };
 
 export const normalizeTaskFilters = (value?: Partial<TaskFilterQuery> | null): TaskFilterQuery => {
@@ -133,27 +135,21 @@ export const normalizeTaskFilters = (value?: Partial<TaskFilterQuery> | null): T
   const dueSource: Record<string, unknown> = isRecord(source.due) ? source.due : {};
   const peopleSource: Record<string, unknown> = isRecord(source.people) ? source.people : {};
   const tagsSource: Record<string, unknown> = isRecord(source.tags) ? source.tags : {};
-  const statuses = canonicalSelection(statusSource.mode, normalizeStatuses(statusSource.values));
-  const people = canonicalSelection(peopleSource.mode, normalizeStringArray(peopleSource.ids));
-  const tags = canonicalSelection(tagsSource.mode, normalizeStringArray(tagsSource.ids));
-  const peopleMode: TaskFilterSelectionMode = peopleSource.mode === 'selected' && peopleSource.includeUnassigned === true
-    ? 'selected'
-    : people.mode;
-  const tagsMode: TaskFilterSelectionMode = tagsSource.mode === 'selected' && tagsSource.includeUntagged === true
-    ? 'selected'
-    : tags.mode;
+  const statuses = canonicalSelection(statusSource.mode, statusSource.values, normalizeStatuses);
+  const people = canonicalSelection(peopleSource.mode, peopleSource.ids, normalizeStringArray, peopleSource.includeUnassigned === true);
+  const tags = canonicalSelection(tagsSource.mode, tagsSource.ids, normalizeStringArray, tagsSource.includeUntagged === true);
   const due: TaskFilterQuery['due'] = dueSource.mode === 'legacy-v5'
     ? { mode: 'legacy-v5', includeOverdue: dueSource.includeOverdue === true, upcomingWithinDays: normalizeDays(dueSource.upcomingWithinDays) }
     : (() => {
-      const selection = canonicalSelection(dueSource.mode, normalizeBuckets(dueSource.buckets));
+      const selection = canonicalSelection(dueSource.mode, dueSource.buckets, normalizeBuckets);
       return { mode: selection.mode, buckets: selection.values, withinDays: normalizeDays(dueSource.withinDays, 8) ?? 8 };
     })();
   return {
     version: 6,
     statuses,
     due,
-    people: { mode: peopleMode, ids: peopleMode === 'selected' ? normalizeStringArray(peopleSource.ids) : [], includeUnassigned: peopleMode === 'selected' && peopleSource.includeUnassigned === true },
-    tags: { mode: tagsMode, ids: tagsMode === 'selected' ? normalizeStringArray(tagsSource.ids) : [], includeUntagged: tagsMode === 'selected' && tagsSource.includeUntagged === true },
+    people: { mode: people.mode, ids: people.values, includeUnassigned: people.mode === 'selected' && peopleSource.includeUnassigned === true },
+    tags: { mode: tags.mode, ids: tags.values, includeUntagged: tags.mode === 'selected' && tagsSource.includeUntagged === true },
     keyword: typeof source.keyword === 'string' ? source.keyword.trim() : '',
   };
 };
@@ -195,11 +191,11 @@ export const decodePersistedTaskFilters = (value: unknown, version: number | nul
   if (persistedVersion === 5) {
     if (!validateV5(value)) return { kind: 'invalid', version: 5, reason: 'invalid v5 preference payload', raw: value };
     const sourceFilters = normalizeTaskFiltersV5(value);
-    return { kind: 'valid', version: 5, filters: migrateTaskFiltersV5ToV6(sourceFilters), sourceFilters };
+    return { kind: 'valid', version: 5, filters: migrateNormalizedFilters(sourceFilters), sourceFilters };
   }
   if (!validateV4(value)) return { kind: 'invalid', version: 4, reason: 'invalid v4 preference payload', raw: value };
   const sourceFilters = migrateLegacyTaskFilterStateV4(value);
-  return { kind: 'valid', version: 4, filters: migrateTaskFiltersV5ToV6(sourceFilters), sourceFilters };
+  return { kind: 'valid', version: 4, filters: migrateNormalizedFilters(sourceFilters), sourceFilters };
 };
 
 /** Calendar-only compatibility boundary. */

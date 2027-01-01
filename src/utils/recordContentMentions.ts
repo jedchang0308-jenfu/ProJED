@@ -83,7 +83,7 @@ export const syncTaskLinksFromRecordContent = (
   for (const link of currentLinks) if (!existing.has(link.nodeId)) existing.set(link.nodeId, link);
   const next = extractTaskMentionIds(content).map<DraftTaskLink>((nodeId, index) => {
     const role = existing.get(nodeId)?.role ?? (index === 0 && !legacyNodeIds.length ? 'main' : 'related');
-    existing.delete(nodeId);
+    if (legacyNodeIds.length) existing.delete(nodeId);
     return { nodeId, role };
   });
   for (const id of legacyNodeIds) {

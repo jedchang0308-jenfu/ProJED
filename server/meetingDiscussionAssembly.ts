@@ -51,12 +51,14 @@ function fold(text:string):string{return text.normalize('NFKC').toLowerCase().re
   .replace(/\s/gu,'');}
 function punctuationOnly(text:string):boolean{return /^[\s\p{P}]*$/u.test(text);}
 
+const graphemes = new Intl.Segmenter('und', { granularity: 'grapheme' });
+
 /** Match real provider words to raw text. Only whitespace/punctuation may be
  * unanchored; a missing word fails instead of inventing a time or dropping text. */
 export function alignMeetingWordText(rawText:string,words:readonly Pick<AsrWord,'text'>[]):readonly {start:number;end:number}[]{
   if(words.length===0){if(rawText!=='')invalid();return [];}
   const starts:number[]=[],ends:number[]=[];let normalized='';
-  for(const grapheme of new Intl.Segmenter('und',{granularity:'grapheme'}).segment(rawText)){
+  for(const grapheme of graphemes.segment(rawText)){
     const text=fold(grapheme.segment);normalized+=text;
     for(let index=0;index<text.length;index++){starts.push(grapheme.index);ends.push(grapheme.index+grapheme.segment.length);}
   }
@@ -67,10 +69,10 @@ export function alignMeetingWordText(rawText:string,words:readonly Pick<AsrWord,
     const last=found+token.length-1,start=starts[found],end=ends[last];
     if(start===undefined||end===undefined||start<previousRawEnd
       ||(found>0&&starts[found-1]===start)||(last+1<starts.length&&starts[last+1]===starts[last])
-      ||!punctuationOnly(rawText.slice(previousRawEnd,start)))invalid();
+      ||(start>previousRawEnd&&!punctuationOnly(rawText.slice(previousRawEnd,start))))invalid();
     matches.push({start,end});cursor=last+1;previousRawEnd=end;
   }
-  if(!punctuationOnly(rawText.slice(previousRawEnd)))invalid();
+  if(previousRawEnd<rawText.length&&!punctuationOnly(rawText.slice(previousRawEnd)))invalid();
   return matches;
 }
 
@@ -155,14 +157,15 @@ function segment(items:readonly AlignedWord[],segmentIndex:number):MeetingDiscus
   const first=items[0]!.word,last=items[items.length-1]!.word;
   const rawText=items.map(item=>item.raw).join('');
   const wordOffsets=items.map(item=>({...item.word}));
+  const endMs = Math.max(...wordOffsets.map(word => word.end_ms));
   const sourceAudioRanges=[{source_audio_segment_id:first.source_audio_segment_id,from_word:first.source_word_index,
-    to_word:last.source_word_index,start_ms:first.start_ms,end_ms:Math.max(...wordOffsets.map(word=>word.end_ms))}];
+    to_word:last.source_word_index,start_ms:first.start_ms,end_ms:endMs}];
   const sourceHash=createHash('sha256').update(JSON.stringify({config:MEETING_DISCUSSION_CONFIG_VERSION,
     checkpointHashes:[...new Set(items.map(item=>item.checkpointHash))],rawText,wordOffsets,sourceAudioRanges})).digest('hex');
   // Identity normalization gives an exact raw mapping and preserves negation,
   // punctuation and code points. Retrieval may derive a separate query later.
   return {segmentIndex,rawText,normalizedText:rawText,startOffsetMs:Math.floor(first.start_ms),
-    endOffsetMs:Math.max(Math.floor(first.start_ms)+1,Math.ceil(Math.max(...wordOffsets.map(word=>word.end_ms)))),
+    endOffsetMs:Math.max(Math.floor(first.start_ms)+1,Math.ceil(endMs)),
     wordOffsets,sourceAudioRanges,sourceHash};
 }
 
